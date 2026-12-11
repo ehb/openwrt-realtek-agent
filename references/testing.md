@@ -10,7 +10,8 @@ The DSA set lives in `tools/testing/selftests/drivers/net/dsa/` and links to scr
 
 Setup: two pairs of switch ports connected by cable (e.g. lan4-lan5 and lan6-lan8). In each pair one port plays the
 host (put into a VRF by the test), the other is the switch port. Tests with `NUM_NETIFS=6` (`tc_police`) take a third
-pair as the last two ports. None of them may be in a bridge when the test starts. Run from a copy of the selftests tree on the device:
+pair as the last two ports. None of them may be in a bridge when the test starts. Run from a copy of the selftests
+tree on the device:
 
     export PING6="ping -6"
     cd <selftests>/drivers/net/dsa
@@ -187,6 +188,6 @@ Meaningful debugfs entries in the modules are welcome for state that only the dr
 
 ## Tools the tests need beyond the package list
 
-`bc` (sch_ets, sch_tbf_root), `dc` (bridge_mdb), `readlink -e`, `mktemp`, `seq`, `stat` from coreutils, iputils `ping`. A missing tool
-does not always stop the test: `sch_ets` ran into its time limit with 28 red cases and "bc: command not found" in the
+`bc` (sch_ets, sch_tbf_root), `dc` (bridge_mdb), `readlink -e`, `mktemp`, `seq`, `stat` from coreutils, iputils
+`ping`. A missing tool does not always stop the test: `sch_ets` ran into its time limit with 28 red cases and "bc: command not found" in the
 log. Grep the logs for "command not found" before reading results.
