@@ -189,5 +189,5 @@ Meaningful debugfs entries in the modules are welcome for state that only the dr
 ## Tools the tests need beyond the package list
 
 `bc` (sch_ets, sch_tbf_root), `dc` (bridge_mdb), `readlink -e`, `mktemp`, `seq`, `stat` from coreutils, iputils
-`ping`. A missing tool does not always stop the test: `sch_ets` ran into its time limit with 28 red cases and "bc: command not found" in the
-log. Grep the logs for "command not found" before reading results.
+`ping`. A missing tool does not always stop the test: `sch_ets` ran into its time limit with 28 red cases and
+"bc: command not found" in the log. Grep the logs for "command not found" before reading results.
