@@ -44,9 +44,27 @@ Check these before looking into the driver:
 - `readlink -e` missing: every script ends with rc=0 and not a single `TEST:` line. Count TEST lines, not rc.
 - `local_termination` (6.18) looks for `msg type :`, tcpdump 4.99 prints `msg type:`: 27 PTP cases red.
 - Sender and receiver are the same switch, so its own MACs are in its tables. Effects from that do not happen in real use.
+- **A cable loop on the switch is no test bed for routing or next hops.** Both ends share one L2 table: VLAN devices
+  on the far port inherit the switch MAC unless you give them their own, and a frame routed out of one port comes
+  back in at the other, hits the static next hop entry there and is dropped by port isolation at the second
+  ingress. The drop counter then blames the wrong hop. Use a separate host (two VLAN devices in network namespaces
+  with their own MACs) and capture on its NIC; before believing a count, check with a ping that each leg works.
 - A test stopped by a time limit looks like "passed what ran". Check that the last case of the script was reached.
+- `mausezahn` (netsniff-ng 0.6.8 and 0.6.9) builds broken VLAN frames with `-Q` on these big-endian CPUs: it copies
+  the TCI and the EtherType after the tag byte by byte in memory order, so `-Q 10` goes out as VLAN 2560 and the
+  payload as LLC (netsniff-ng issue #225, open since 2020). Every case that sends tagged frames with it is red
+  (tc_flower PCP and VLAN match, tc_actions 2nd_vlan_push, and on RTL8380 the bridge_vlan_mcast case "router port
+  only" turned green with a fixed mausezahn). Check a tagged frame with tcpdump against one sent through a VLAN
+  device. A fix (shifts instead of byte copies, not submitted upstream) is commit da9562f8c in
+  https://github.com/ehb/netsniff-ng (branch `mausezahn-vlan-byte-order`); `git format-patch` it into
+  `feeds/packages/net/netsniff-ng/patches/` of the build tree.
+- `tc_actions` mirred_egress_to_ingress needs `act_ct`, which OpenWrt does not package; leave both cases out
+  (`TESTS=`). The 2nd_vlan_push cases do not reset `RET` and inherit a failure from the case before them.
 - To tell the driver from the test, run the red case with veth pairs instead of switch ports: set `NETIF_TYPE=veth`
   and `NETIF_CREATE=yes` in `forwarding.config` (it overrides the environment). Red there too: not the switch.
+- **Narrow a red test down with the test itself first.** A hand-made script that "does the same" (namespaces instead of
+  the VRFs the selftests use, other MACs, other order) can pass while the selftest still fails, and then clears
+  suspects it never exercised. Reproduce the failure with your script, or vary one thing inside the selftest run.
 
 ### Known red cases and their cause (observed on RTL8380, 6.18)
 
@@ -55,8 +73,9 @@ The kernel interface (no driver can do it today):
   (`struct switchdev_obj_port_mdb`), neither the source nor the group IP, so no driver can offload source filtering.
   The chips do have IP multicast entries keyed by source and group, but the bridge cannot fill them.
 - Two groups with the same MAC (239.1.1.1 and 239.129.1.1): when a port leaves one, the driver takes it out of the
-  shared L2 entry and the other group stops arriving there. Needs a bridge/DSA change (openwrt#27138). Flooding hides
-  it when the driver ignores `mcast_flood`.
+  shared L2 entry and the other group stops arriving there. Needs a bridge/DSA change: the series "pair the MDB
+  additions and deletions" (netdev, v2 2026-12, see openwrt#27138) fixes it on RTL8380 (0/100 -> 100/100, the MDB
+  selftests unchanged). Flooding hides it when the driver ignores `mcast_flood`.
 
 A deliberate choice:
 - `bridge_mdb` IPv6 include/exclude: the test uses ff0e::1, whose MAC 33:33:00:00:00:01 is the one of ff02::1. The
@@ -66,8 +85,9 @@ The test on these CPUs:
 - `bridge_mld` "exclude timeout": the case works with 5 s timers, too short for these CPUs; red with veth pairs as well.
 
 Not offloaded yet (driver work, check open PRs first):
-- `bridge_vlan_mcast` "flood unknown vlan multicast packets to router port only": multicast router ports; see
-  openwrt#18780.
+- `bridge_vlan_mcast` "flood unknown vlan multicast packets to router port only": was listed here (multicast router
+  ports, openwrt#18780), but on RTL8380 it passed once mausezahn was fixed (see above; not an A/B in one image).
+  Recheck with a fixed mausezahn before working on router ports.
 - `tc_actions` `mirred redirect` with `skip_sw`, and on main also `gact ok` (the tc `pass` action).
 
 ## Hardening kernel
@@ -124,9 +144,23 @@ Meaningful debugfs entries in the modules are welcome for state that only the dr
 - Check the address calculation against a value you already know (a counter that `ethtool -S` also shows) before
   you trust a reading. A wrong offset reads zeros or another register and looks like a finding; the RTL8380 port MIB
   counters, for example, are laid out backwards from the end of each port's block.
+- **Read only registers the SDK documents, and per-port registers only for ports the chip has.** Reading the whole
+  switch block (`0x0000-0xffff`) reset an RTL8380M twice: once over an undocumented address, once in the MAC block of
+  ports 0-5, which the RTL8380M does not have. Build the address list from the SDK header (`*_ADDR` defines with their
+  port range), filter the ports, and write a progress mark to flash while dumping, so a reset shows where it happened.
+  Tables (VLAN, untagged, MSTI, portmasks, ROUTING) go through the table access registers, like `otto_table_exec()`.
 - Not every odd FDB entry is a bug. A bridge with a single port turns promiscuity off for it and syncs its static FDB
   entries into the port's unicast list (`br_fdb_sync_static()`); DSA installs those as host entries of the standalone
   database. With two ports they are gone.
+
+## Counters
+
+- **Know what a counter counts before reading it.** On rtl_otto the `tx_packets`/`rx_packets` of a switch port
+  (`/sys/class/net/<port>/statistics`, `ip -s link`) come from the hardware MIB via `get_stats64`, so they count what
+  the switch sends, not what the CPU sends. Other drivers report the kernel's own count there.
+- **Calibrate drop reason counters** (debugfs `realtek_otto_stats/drop_counters`, read-to-clear) with a drop you cause
+  on purpose before you trust a reason name; the SDK leaves several of them unnamed. A broadcast that port isolation
+  keeps from one port is no drop (the frame still goes elsewhere) and is not counted; use a unicast to a learnt address.
 
 ## Tools the tests need beyond the package list
 

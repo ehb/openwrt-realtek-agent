@@ -18,6 +18,9 @@ features, one solution for all SoC families, small reviewable PRs.
   for a later PR.
 - **Use what exists:** kernel mechanisms (DSA, switchdev, tc, devlink, ethtool helpers) and what the sister chips
   already do. Mainline drivers are the template; name the one you followed in the PR.
+- **Before a driver-side notifier or scan, read what the core already tells the driver** and which `ds->` flags gate
+  it. Example: DSA calls `port_set_host_flood()` when a port turns promiscuous (as bridge ports do when a VLAN upper of
+  the bridge has an address of its own), but only if `dsa_switch_supports_uc_filtering()`.
 - **Family differences as data or callbacks** in the family config, never as `if (family)`.
 - **Names:** `otto_` for files and types, `otto_dsa_*` in the DSA driver, `rteth_*` in the ethernet driver, the family
   as `_838x_`. A name says what the thing does.
@@ -76,6 +79,8 @@ Details and a briefing template: `references/device-and-agents.md`.
 - **One build-and-flash subagent per session**, on a cheaper model, reused via messages. It builds, flashes,
   RAM-boots and runs named test scripts, reports raw results in a few lines and does not interpret or commit.
   The main session keeps judgment, code and texts. This saves a lot of tokens per test round.
+- **Build the device image first**, start its test run, and do per-commit or other-family compile checks while the
+  device tests.
 - **A lease file per test device**, so that two runs never hit the same switch at once.
 - **Test device, not production.** Serial console attached; new kernels or big changes first as initramfs (RAM boot),
   then flash.
