@@ -70,6 +70,9 @@ reset state. Without the control that would have looked like a regression of the
   `make target/linux/compile` unpack the kernel, apply every patch and build all of it again (minutes per commit).
   For a pure compile check copy the changed driver files into the already prepared tree under
   `build_dir/.../linux-<version>/` and build only that directory with Kbuild; keep the full build for images.
+- **One build tree, one user at a time.** A compile check that copies driver files into the kernel tree of the build
+  tree changes what an image build running there compiles. Check that no build runs before a quick compile, or keep a
+  second tree for compile checks.
 - **Device image first.** When a change needs both a test image and compile checks (per-commit builds, other families
   or targets), build the image that goes onto the test device first and start the test run; the other builds follow
   while the device tests. The device run is the long pole, compile checks are not.

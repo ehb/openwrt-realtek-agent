@@ -9,8 +9,8 @@ The DSA set lives in `tools/testing/selftests/drivers/net/dsa/` and links to scr
 `min_max_mtu`, `router_*`. `tc_taprio` does not fit these chips (no TSN).
 
 Setup: two pairs of switch ports connected by cable (e.g. lan4-lan5 and lan6-lan8). In each pair one port plays the
-host (put into a VRF by the test), the other is the switch port. None of the four may be in a bridge when the test
-starts. Run from a copy of the selftests tree on the device:
+host (put into a VRF by the test), the other is the switch port. Tests with `NUM_NETIFS=6` (`tc_police`) take a third
+pair as the last two ports. None of them may be in a bridge when the test starts. Run from a copy of the selftests tree on the device:
 
     export PING6="ping -6"
     cd <selftests>/drivers/net/dsa
@@ -28,12 +28,16 @@ timeout and log the free memory after each test.
 
 busybox is not enough. As of Dec 2026 on 6.18:
 
-    bash bc jq mausezahn tcpdump ip-full ip-bridge tc-tiny ethtool-full iputils-ping net-mtools ncat
+    bash bc dc jq mausezahn tcpdump ip-full ip-bridge tc-tiny ethtool-full iputils-ping net-mtools ncat
     coreutils-timeout coreutils-sleep coreutils-date coreutils-readlink coreutils-mktemp coreutils-cut
     coreutils-seq coreutils-stat diffutils grep sed gawk iperf3
     kmod-vrf kmod-veth kmod-dummy kmod-macvlan kmod-sched kmod-sched-core kmod-sched-prio kmod-sched-red
     kmod-sched-ets kmod-sched-act-vlan kmod-sched-act-pedit kmod-sched-act-sample kmod-sched-flower
-    kmod-sched-act-police kmod-ifb
+    kmod-sched-act-police kmod-ifb kmod-gre kmod-gre6 smcroute procps-ng procps-ng-pkill coreutils-realpath
+
+`procps-ng-pkill` needs `procps-ng` itself in the list, or the build leaves it out. `dc` computes the IGMPv3/MLDv2
+checksums of `bridge_mdb` (`payload_template_calc_checksum` in lib.sh), `kmod-gre`/`kmod-gre6` give the erspan devices
+of `tc_flower`, `smcroute` and `pkill` are for `router` and `router_multicast`.
 
 Kernel: `CONFIG_NET_L3_MASTER_DEV=y` (VRF). For measurements also `KERNEL_PERF_EVENTS`, `KALLSYMS`, `DEBUG_FS`.
 
@@ -49,6 +53,21 @@ Check these before looking into the driver:
   back in at the other, hits the static next hop entry there and is dropped by port isolation at the second
   ingress. The drop counter then blames the wrong hop. Use a separate host (two VLAN devices in network namespaces
   with their own MACs) and capture on its NIC; before believing a count, check with a ping that each leg works.
+  On RTL838x and RTL839x the isolation mask also applies to frames routed in hardware (there is no
+  PORT_ISO_RESTRICT_ROUTE_CTRL as on RTL930x): a route offloaded between ports outside each other's mask drops the
+  frame in hardware, loop or not. Route offload on these families has to leave such ingress ports to the CPU.
+- **Check what a test needs before running it**, not after: every `require_command` in the test and the scripts it
+  sources, the tools it calls without checking (`dc`, `bc`), and the kernel parts behind device types and tc actions.
+  A missing piece often fails silently: without `ip_gre` both erspan cases of `tc_flower` are red, skip_hw included,
+  and looked like a missing offload. After a run, grep the logs for "command not found", "Unknown device type" and
+  "qdisc kind is unknown".
+- **An offloaded flower rule reports packets, not bytes** (the PIE counter of a rule counts one or the other, never
+  both; every family). Tests that put their measuring rule on a host port that is a switch port, as `tc_police` does,
+  then read 0 bps. Measure like a real host NIC: `ethtool -K <host port> hw-tc-offload off` for that test.
+- **The switch CPU is a weak traffic source.** mausezahn on an RTL8380 sends about 1250 frames/s of 1000 bytes (about
+  10 Mbit/s) and about 33 Mbit/s with 8000-byte frames. Rates in `tc_police` (10 Mbit/s, 2000 pps), `sch_tbf_root`
+  (400 Mbit/s) and the backlog of `sch_red` are out of reach; lower them below what the CPU sends and say so with the
+  result. A policer that drops nothing (its drop counter stays at 0) was never reached.
 - A test stopped by a time limit looks like "passed what ran". Check that the last case of the script was reached.
 - `mausezahn` (netsniff-ng 0.6.8 and 0.6.9) builds broken VLAN frames with `-Q` on these big-endian CPUs: it copies
   the TCI and the EtherType after the tag byte by byte in memory order, so `-Q 10` goes out as VLAN 2560 and the
@@ -80,6 +99,10 @@ The kernel interface (no driver can do it today):
 A deliberate choice:
 - `bridge_mdb` IPv6 include/exclude: the test uses ff0e::1, whose MAC 33:33:00:00:00:01 is the one of ff02::1. The
   driver refuses that MAC on purpose (RFC 4541, commit 64ad16993d) so that all-nodes traffic is always flooded.
+
+A limit of the chip:
+- `sch_red`: RTL838x has no RED/WRED in hardware; the test hangs a software `red` under an offloaded `tbf`, and frames
+  the switch bridges never pass the software qdisc (no backlog, no marks, a division by zero in the script).
 
 The test on these CPUs:
 - `bridge_mld` "exclude timeout": the case works with 5 s timers, too short for these CPUs; red with veth pairs as well.
@@ -164,6 +187,6 @@ Meaningful debugfs entries in the modules are welcome for state that only the dr
 
 ## Tools the tests need beyond the package list
 
-`bc` (sch_ets, sch_tbf_root), `readlink -e`, `mktemp`, `seq`, `stat` from coreutils, iputils `ping`. A missing tool
+`bc` (sch_ets, sch_tbf_root), `dc` (bridge_mdb), `readlink -e`, `mktemp`, `seq`, `stat` from coreutils, iputils `ping`. A missing tool
 does not always stop the test: `sch_ets` ran into its time limit with 28 red cases and "bc: command not found" in the
 log. Grep the logs for "command not found" before reading results.

@@ -57,7 +57,7 @@ features, one solution for all SoC families, small reviewable PRs.
 Details, package list and pitfalls: `references/testing.md`.
 
 - The DSA selftests (`tools/testing/selftests/drivers/net/dsa/`, links to `net/forwarding/`) run on the switch itself
-  with two cable loops (four ports). Run them on main and with your patch; a PR that turns tests green says so.
+  with two cable loops (four ports); a few (`tc_police`) need a third. Run them on main and with your patch; a PR that turns tests green says so.
 - **A red test is not a red driver.** Check first that the test sent anything and parsed the output right (busybox
   tools, tcpdump formats). Some red cases come from the kernel interface, a deliberate choice or the test's timing on
   these CPUs, others are features the driver does not offload yet; the list is in `references/testing.md`. Do not
