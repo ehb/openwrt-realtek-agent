@@ -6,7 +6,7 @@ are in the git history.
 | Family | Tested on | OpenWrt main | `run-all.sh` | File |
 |---|---|---|---|---|
 | RTL838x | RTL8380M, D-Link DGS-1210-10P | b46cd5b9d | 4 of 23 green, 16 with openwrt#27421 | [rtl838x.md](rtl838x.md) |
-| RTL839x | | | nobody yet | |
+| RTL839x | RTL8393M, HPE 1920-48G | b46cd5b9d | 3 of 23 green | [rtl839x.md](rtl839x.md) |
 | RTL930x | | | nobody yet | |
 | RTL931x | | | nobody yet | |
 
