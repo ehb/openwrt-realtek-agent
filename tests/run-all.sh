@@ -83,6 +83,7 @@ list() {
 	echo "l3-hw-contract 2 $R1 $P1 $R2 $P2"
 	echo "l3-ipv6-host-route 2 $R1 $P1 $R2 $P2"
 	echo "l3-mtu 2 $R1 $P1 $R2 $P2"
+	echo "l3-forwarding-off 2 $R1 $P1 $R2 $P2"
 	echo "l3-vlan-separation 2 $R1 $P1 $R2 $P2"
 	echo "l3-bridge-vid 2 $R1 $P1 $R2 $P2 $FREE"
 	echo "nexthop-conflicts 2 $R1 $P1 $R2 $P2 $FREE"
