@@ -13,6 +13,8 @@
 - **Look up what the core does when your callback fails.** With unicast filtering DSA does not bring a port up whose
   address `port_fdb_add()` refuses. Accept it if the port can trap unknown addresses instead (`l2-bucket.sh` 5 to 8).
 - `port_bridge_join()`: `-EOPNOTSUPP` leaves the bridge in software, any other error fails the enslavement.
+- On join and leave DSA passes on only learning, the three flood flags and `BR_PORT_LOCKED`. Reset what else you keep
+  per port (MAB, isolated) in `port_bridge_join()`.
 - Entries of a bridge database without a VID (the bridge's address, host and MDB entries) are not replayed when
   `vlan_filtering` changes. A driver that keeps them in a VID of its own keeps that VID as long as the bridge exists.
 - Flower rules come from nft as well (`flags offload`), with other masks than tc sends. Its VLAN key is wrong on big-endian
@@ -97,6 +99,8 @@
 - `regmap_set_bits()`/`regmap_clear_bits()` instead of `regmap_update_bits()` with the same mask; the driver's enums
   (`enum otto_l2_action`) instead of local defines; no defines left that nobody uses.
 - Guard switchdev callbacks with their change mask (`flags.mask` in `port_bridge_flags()`).
+- A timer that xmit arms under the queue lock reads the ring under that lock too: on SMP a lockless check misses the
+  frame xmit just counted, and nobody arms the timer again.
 - A list walk does not start over after every change (O(n^2)): collect with a reference, then change.
 - `dsa_is_user_port(ds, p)` dereferences `dsa_to_port()` without a NULL check: for an unchecked `p` use
   `dp = dsa_to_port(ds, p); dp && dsa_port_is_user(dp)`.

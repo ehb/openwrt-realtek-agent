@@ -181,6 +181,8 @@ tests of that area are enough, no kernel selftests.
 - **Cold caches dominate, not arithmetic.** The software flow hash takes 14 to 18 us per packet cold and 3.8 us right
   after. Making such code faster helps little, not calling it per packet does.
 - A test for one PR runs on main plus that PR, not on your stack.
+- A measurement of sending without receiving checks that the CPU receives nothing: a standalone port passes every frame
+  to the CPU. Drop the frames at a port in a bridge that is down, as `eth-tx-reclaim.sh` does.
 
 ## Reading registers
 

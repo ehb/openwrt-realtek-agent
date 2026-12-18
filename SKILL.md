@@ -36,7 +36,8 @@ Aims: hardening and refactoring before new features, one solution for all SoC fa
 - **No false promises to the kernel:** refuse what the hardware cannot do exactly. Go by what the interface allows, not by
   what the usual tool sends.
 - **No needless layers, comments or checks.** Names: `otto_` for files and types, `otto_dsa_*` in the DSA driver,
-  `rteth_*` in the ethernet driver, families as `_838x_`, or `_83xx_` for two of them.
+  `rteth_*` in the ethernet driver, families as `_838x_`, or `_83xx_` for two of them, none for a function that only
+  goes through family callbacks.
 - **Walk through orders and error paths:** delete after move, failed replace, full tables, insertion order, and the
   write that fails: who writes again, and who else writes from the state you restored (`driver-notes.md`)?
 - **Robustness before speed.** Show numbers when a hot path changes.
@@ -53,6 +54,7 @@ Aims: hardening and refactoring before new features, one solution for all SoC fa
 - Lines, trailers included, at most 100 characters, URLs excepted (OpenWrt's CI checks more than checkpatch).
   `Assisted-by: agent:model` for the AI part; the human has read the change and signs off.
 - After the last review round check every statement (function names, bits, "X does Y", numbers) against code and log.
+  Quote a commit by its subject from `git log`, not by the title of its PR.
   Measure again after you rewrote the code behind a number.
 
 ## 4. Testing
@@ -86,6 +88,7 @@ Aims: hardening and refactoring before new features, one solution for all SoC fa
   own reasoning. Let one reviewer read all stacked PRs together once. Check every finding against the code or a
   measurement. The prompt of the `openwrt-ai` bot is public (`openwrt/actions-shared-workflows`,
   `llm-review-prompts/llm-pr-review.md`, rules in `.github/llm-review-rules.md`).
+- **Fixing review findings, rebase onto main in the same push.**
 - **Before a push:** `git range-diff` against the head the PR has now, the base with `git merge-base --is-ancestor`;
   every change belongs to a review comment or the commit text; `Tested-by` only on commits whose code the tester ran.
   **After a rebase with conflicts also diff the result against the last state you tested**: only what main changed may
