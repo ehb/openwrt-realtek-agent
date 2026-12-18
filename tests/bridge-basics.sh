@@ -16,6 +16,7 @@
 #   A5     VLAN membership, untagged on one side, one address in two VLANs
 #   L1     locked port                             L2  MAB (locked entries for unknown hosts): entries, refusals
 #   L3     MAB: moving and flushing entries        L4  MAB and a tc redirect
+#   L5     MAB on a bond before its first member joins: DSA does not hand MAB down
 #   A6     a tag with another TPID is no tag
 #   A7     priority tags (VID 0) count as untagged
 #   A8     without a PVID nothing untagged gets in, however the PVID went away
@@ -63,6 +64,7 @@ cleanup() {
 	# DSA keeps the shortest ageing time, and counts the old one of the port it changes: only the second time it takes
 	for i in 1 2; do ip link set $BR type bridge ageing_time 30000 2>/dev/null || true; done
 	for p in "$S1" "$S2"; do ip link set "$p" nomaster 2>/dev/null || true; done
+	ip link del bb_bond 2>/dev/null || true
 	ip link del $BR 2>/dev/null || true
 	rm -rf "${T:?}"
 }
@@ -334,6 +336,29 @@ ip link set "$S1" nomaster; ip link set "$S1" master $BR; pause 0.5; nothing "po
 # The proof that these two found nothing because of the PVID: the same frame with a PVID
 for p in "$S1" "$S2"; do bridge vlan add vid 1 dev "$p" pvid untagged; done
 new a; new b; fwd "PVID back, port joined again" 1 "$a" "$b"
+
+CASE="L5. MAB on a bond before its first member"
+if ip link add bb_bond type bond mode balance-xor xmit_hash_policy layer2+3 2>/dev/null; then
+	ip link set "$S1" nomaster
+	ip link set bb_bond master $BR; ip link set bb_bond up; bridge vlan add vid 1 dev bb_bond pvid untagged
+	if mab bb_bond; then
+		ip link set "$S1" down; ip link set "$S1" master bb_bond; ip link set "$S1" up
+		# The member is ready on the switch a moment after its link: wait for the state, and send again if need be
+		for i in $(seq 1 15); do bridge link show dev bb_bond | grep -q "state forwarding" && break; sleep 1; done
+		sleep 2
+		new a; for i in 1 2 3; do new b; send 1 "$a" "$b"; soon locked "$a" bb_bond && break; done
+		is "locked entry created" "$(t locked "$a" bb_bond)"
+		new b; send 2 "$a" "$b"
+		on2() { bridge fdb get "$a" br $BR vlan 1 2>/dev/null | grep -q "dev $S2 "; }
+		is "moves to an unlocked port" "$(t soon on2)"
+		nomab bb_bond
+	else
+		skip "$(echo "$ERR" | head -1 | tr -d ';')"
+	fi
+	ip link set "$S1" nomaster; ip link del bb_bond
+else
+	skip "no bonding (kmod-bonding)"
+fi
 
 # --- the end: what arrived, compared with what should have ---
 sleep 1
