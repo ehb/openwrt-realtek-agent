@@ -19,7 +19,8 @@
 #   1  control: one VLAN-unaware bridge           6  a standalone port, a VLAN-aware bridge
 #   2  two standalone ports                       7  a standalone port, a VLAN-unaware bridge
 #   3  two VLAN-unaware bridges                   8  one bridge, both ports isolated
-#   4  two VLAN-aware bridges, the same VLANs     9  control: one VLAN-aware bridge
+#   4  two VLAN-aware bridges, the same VLANs     8b both isolated, one a bond before its member joins
+#                                                 9  control: one VLAN-aware bridge
 #   5  one VLAN-aware bridge, different PVIDs
 #
 # Usage: bash port-separation.sh <s1> <h1> <s2> <h2>
@@ -87,7 +88,7 @@ trap "exit 130" INT TERM
 
 apart() {	# both switch ports on their own again
 	for p in "$S1" "$S2"; do ip link set "$p" nomaster 2>/dev/null || true; done
-	for b in br_se1 br_se2; do ip link del $b 2>/dev/null || true; done
+	for b in br_se1 br_se2 sep_bond; do ip link del $b 2>/dev/null || true; done
 }
 br() {	# <name> <port> [bridge options]: a bridge with this port
 	local b=$1 p=$2
@@ -229,6 +230,22 @@ br br_se1 "$S1" vlan_filtering 0; br br_se1 "$S2"
 bridge link set dev "$S1" isolated on; bridge link set dev "$S2" isolated on; sleep 1
 nothing "8. one bridge, both ports isolated"
 apart
+# DSA hands down only learning, flooding and locked when a port joins a bridge port: the bond is isolated, its new
+# member has to be as well
+if ip link add sep_bond type bond mode balance-xor xmit_hash_policy layer2+3 2>/dev/null; then
+	br br_se1 sep_bond vlan_filtering 0; ip link set sep_bond up; br br_se1 "$S2"
+	bridge link set dev sep_bond isolated on; bridge link set dev "$S2" isolated on
+	ip link set "$S1" down; ip link set "$S1" master sep_bond; ip link set "$S1" up
+	for i in $(seq 1 15); do bridge link show dev sep_bond | grep -q "state forwarding" && break; sleep 1; done
+	sleep 2
+	nothing "8b. both isolated, one a bond before its member"
+	apart
+	# A bond takes its member down when it lets it go
+	ip link set "$S1" up
+	for i in $(seq 1 15); do [ "$(cat "/sys/class/net/$S1/carrier" 2>/dev/null)" = 1 ] && break; sleep 1; done
+else
+	echo "SKIP: 8b. no bonding (kmod-bonding)"
+fi
 br br_se1 "$S1" vlan_filtering 1 vlan_default_pvid 0; br br_se1 "$S2"
 all_vlans "$S1"; all_vlans "$S2"; sleep 1
 [ -n "$REFUSED" ] && echo "NOTE: 9. the driver does not take VID$REFUSED on a port; not counted"
