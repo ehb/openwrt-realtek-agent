@@ -10,7 +10,8 @@
 # and 100, 101 tagged; the hosts are in namespaces.
 #
 #   K*  one key each     A1 pass before drop     A2 trap     A3 a copy to another port     A4 the counter
-#   A5  a deleted rule no longer matches
+#   A5  a deleted rule no longer matches        A6 a rule added later with a lower pref wins
+#   A7  a rule in a reused entry counts from 0
 #
 # Usage: bash tc-flower.sh <h1> <s1> <s2> <h2>
 #   NOHW=1: rules without skip_sw (reference run on veth pairs)
@@ -190,6 +191,8 @@ key "vlan_id 0, VLAN-unaware" 802.1Q vlan_id 0 -- tag=a000 -- tag=0001
 ip link set $BR type bridge vlan_filtering 1; sleep 1
 key "five keys, one off" ip src_mac $M1 dst_mac $M2 src_ip 192.0.2.1 ip_proto udp dst_port 2000 -- -- dport=2001
 key "indev" all indev "$S1" src_mac $M1 -- -- src=02:00:00:00:0c:11
+# A key that only some templates hold, beside keys that more of them hold: the driver must not pick one without it
+key "dst_mac and ip_tos" ip dst_mac $M2 ip_tos 0xb8 -- tos=184 -- tos=40
 
 CASE="A1. pass before drop"
 if rule 1 ip src_ip 192.0.2.1 action pass; then
@@ -227,6 +230,33 @@ if rule 1 ip dst_ip 198.51.100.2 action drop; then
 	[ "${n:-0}" -eq 5 ] && r=ok || r="bad (${n:-none} of 5)"
 	echo "$ID;$CASE;packets counted;$r" >>"$T/expect"
 	CASE="A5. deleted rule"; del 1; yes
+fi
+
+# tc asks for the rule with the lowest pref first, in whatever order the rules came. The frames go to an address on
+# $S1, so only the redirect brings them to $S2.
+CASE="A6. a later rule with a lower pref wins"
+if rule 2 ip dst_ip 198.51.100.2 action mirred egress redirect dev "$S2"; then
+	if rule 1 ip src_ip 192.0.2.1 action drop; then
+		send "$(frame dst=02:00:00:00:0c:33)"; ID=$((ID + 1)); expect "dropped by pref 1" 0
+		send "$(frame dst=02:00:00:00:0c:33 sip=192.0.2.2)"; ID=$((ID + 1)); expect "redirected by pref 2" 1
+		del 1
+	fi
+	del 2
+fi
+
+# The same rule again takes the entry the first one had: tc counts from 0 for a new rule. Where the entry is the counter
+# (RTL930x) the driver has to clear it; RTL838x takes a fresh counter from its allocator.
+CASE="A7. counter of a rule in a reused entry"
+if rule 1 ip dst_ip 198.51.100.2 action drop; then
+	for _ in 1 2 3 4 5; do no; done; sleep 1
+	del 1
+	if rule 1 ip dst_ip 198.51.100.2 action drop; then
+		no; no; sleep 2
+		n=$(tc -s filter show dev "$S1" ingress pref 1 2>/dev/null | awk '/Sent/ {for (i = 1; i < NF; i++) if ($(i + 1) ~ /^pkt/) {print $i; exit}}')
+		[ "${n:-0}" -eq 2 ] && r=ok || r="bad (${n:-none} of 2)"
+		echo "$ID;$CASE;packets counted;$r" >>"$T/expect"
+		del 1
+	fi
 fi
 
 # With 802.1ad the bridge goes by the S-tag, and a switch looks at both tags. A rule for 802.1Q means the outer one. Last,
