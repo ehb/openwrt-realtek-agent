@@ -49,7 +49,7 @@ cleanup() {
 	done
 	sleep 1	# sysfs shows them a moment before ip finds them
 	for p in "$S1" "$S2"; do ip link set "$p" nomaster 2>/dev/null; done
-	ip link del $BR 2>/dev/null
+	ip link del $BR 2>/dev/null; ip link del ${BR}ad 2>/dev/null
 	rm -rf "${T:?}"
 }
 trap cleanup EXIT
@@ -188,20 +188,6 @@ key "vlan_id, VLAN-unaware" 802.1Q vlan_id 100 -- tag=0064 -- tag=0065
 key "vlan_id, not untagged, VLAN-unaware" 802.1Q vlan_id 1 -- tag=0001 --
 key "vlan_id 0, VLAN-unaware" 802.1Q vlan_id 0 -- tag=a000 -- tag=0001
 ip link set $BR type bridge vlan_filtering 1; sleep 1
-# With 802.1ad the bridge goes by the S-tag, and a switch looks at both tags. A rule for 802.1Q means the outer one.
-# Not with VLAN 1: the management bridge may have it for 802.1Q.
-ip link set $BR type bridge vlan_default_pvid 77
-if ip link set $BR type bridge vlan_protocol 802.1ad 2>"$T/err"; then
-	sleep 1
-	CASE="K. none, 802.1ad (control)"; yes; yes tag=0005; yes stag=0064 tag=0005
-	key "vlan_id, not behind the S-tag, 802.1ad" 802.1Q vlan_id 5 -- tag=0005 -- stag=0064 tag=0005
-	key "protocol 802.1Q, not the S-tag, 802.1ad" 802.1Q -- tag=0005 -- stag=0064 tag=0005
-	key "protocol 802.1Q, not an S-tag alone, 802.1ad" 802.1Q -- tag=0005 -- stag=0064
-	ip link set $BR type bridge vlan_protocol 802.1Q; sleep 1
-else
-	echo "K. 802.1ad: the driver does not take such a bridge: $(head -1 "$T/err" | cut -c1-90)" >>"$T/notes"
-fi
-ip link set $BR type bridge vlan_default_pvid 1; sleep 1
 key "five keys, one off" ip src_mac $M1 dst_mac $M2 src_ip 192.0.2.1 ip_proto udp dst_port 2000 -- -- dport=2001
 key "indev" all indev "$S1" src_mac $M1 -- -- src=02:00:00:00:0c:11
 
@@ -241,6 +227,27 @@ if rule 1 ip dst_ip 198.51.100.2 action drop; then
 	[ "${n:-0}" -eq 5 ] && r=ok || r="bad (${n:-none} of 5)"
 	echo "$ID;$CASE;packets counted;$r" >>"$T/expect"
 	CASE="A5. deleted rule"; del 1; yes
+fi
+
+# With 802.1ad the bridge goes by the S-tag, and a switch looks at both tags. A rule for 802.1Q means the outer one. Last,
+# as the ports go to a bridge of their own: a driver may not change the protocol of a bridge with ports, and VLAN 1 may
+# be that of the management bridge, for 802.1Q.
+for p in "$S1" "$S2"; do ip link set "$p" nomaster; done
+if ip link add ${BR}ad type bridge vlan_filtering 1 vlan_protocol 802.1ad vlan_default_pvid 77 mcast_snooping 0 &&
+   ip link set "$S1" master ${BR}ad 2>"$T/err" && ip link set "$S2" master ${BR}ad 2>>"$T/err"; then
+	for p in "$S1" "$S2"; do ip link set "$p" up; bridge vlan add dev "$p" vid 100; done
+	ip link set ${BR}ad up
+	for _ in $(seq 1 15); do
+		[ "$(cat "/sys/class/net/$S1/carrier")$(cat "/sys/class/net/$S2/carrier")" = 11 ] && break
+		sleep 1
+	done
+	sleep 2
+	CASE="K. none, 802.1ad (control)"; yes; yes tag=0005; yes stag=0064 tag=0005
+	key "vlan_id, not behind the S-tag, 802.1ad" 802.1Q vlan_id 5 -- tag=0005 -- stag=0064 tag=0005
+	key "protocol 802.1Q, not the S-tag, 802.1ad" 802.1Q -- tag=0005 -- stag=0064 tag=0005
+	key "protocol 802.1Q, not an S-tag alone, 802.1ad" 802.1Q -- tag=0005 -- stag=0064
+else
+	echo "K. 802.1ad: the driver does not take such a bridge: $(head -1 "$T/err" | cut -c1-90)" >>"$T/notes"
 fi
 
 sleep 2

@@ -215,11 +215,13 @@ sleep 5
 ip link add link $BR name $BR.30 address 02:00:00:00:f1:30 type vlan id 30; ip link set $BR.30 up
 ip -6 addr add 2001:db8:30::1/64 dev $BR.30 nodad
 full() {	# <name> [via <gateway>]
-	local name=$1 f wrong ok
+	local name=$1 f p wrong ok
 	shift
 	ip -6 route replace $C/128 "$@" dev $BR.30 $LOW; sleep 3
 	ping -6 -c 2 -W 1 $C >/dev/null || { echo "ABORT: the router cannot reach $C"; exit 1; }
-	f=$(ip -6 route show $C/128 | grep -o "rt_[a-z_]*" | tr "\n" " ")
+	f=$(ip -6 route show $C/128 | grep -o "rt_[a-z_]*" | tr "\n" " " | sed "s/ $//")
+	# Only a /48 in hardware could take the frames to A: in software the case shows nothing
+	p=$(ip -6 route show 2001:db8:66::/48 | grep -o "rt_[a-z_]*" | tr "\n" " " | sed "s/ $//")
 	ip netns exec l3h_a tcpdump -l -n -i "$P1" -Q in "icmp6 and dst $C" >"$T/a" 2>/dev/null & TDS=$!
 	sleep 2
 	rx=$(ip netns exec l3h_b ping -6 -c "$N" -i 0.05 -W 1 $C 2>/dev/null |
@@ -227,7 +229,8 @@ full() {	# <name> [via <gateway>]
 	sleep 1; kill "$TDS" 2>/dev/null; wait "$TDS" 2>/dev/null; TDS=
 	wrong=$(grep -c "$C" "$T/a")
 	[ "$rx" -ge "$N" ] && [ "$wrong" = 0 ] && ok=1 || ok=0
-	check "$name" "$ok" "rx=$rx/$N, $wrong to the wrong router, ${f:-no flag}"
+	check "$name" "$ok" "rx=$rx/$N, $wrong to the wrong router, /128 ${f:-no flag}, /48 ${p:-no flag}"
+	case "$p" in *rt_offload*) ;; *) echo "NOTE: ${name%%.*}. the /48 through A is not offloaded: the case shows nothing" ;; esac
 }
 full "8a. no router MAC address left: host route to C"
 full "8b. no router MAC address left: C through a gateway" via 2001:db8:30::2
