@@ -132,16 +132,16 @@ Cases 8a and 8b count packets at the wrong router instead.
 
 | Case | Check | main (5/10) | #27611 (10/10) |
 |---|---|---|---|
-| 1 | No host routes | PASS · 21/20 | PASS · 21/20 |
-| 2a | Direct /128 to A | FAIL · 20 rt_trap | PASS · 0 rt_offload |
-| 2b | Direct /128 to B | FAIL · 20 rt_trap | PASS · 0 rt_offload |
-| 3 | Prefix via A | FAIL · 0/20 | PASS · 0/0 |
-| 4 | Delete a worse route to A | FAIL · 20/20 | PASS · 0/0 |
-| 5 | Resolve A again | FAIL · 20/21 | PASS · 0/0 |
-| 6 | 1,200 route add/delete pairs on a dummy | PASS · 20/20 rt_trap unchanged | PASS · 0/0 rt_offload unchanged |
-| 7 | Delete both host routes | PASS · 20/20 | PASS · 20/20 |
-| 8a | Direct /128 to C under MAC pressure | PASS · 0 misdirected, rt_trap | PASS · 0 misdirected, rt_trap |
-| 8b | Route to C via a gateway under MAC pressure | PASS · 0 misdirected, rt_trap | PASS · 0 misdirected, rt_trap |
+| 1 | No host routes | PASS, 21/20 | PASS, 21/20 |
+| 2a | Direct /128 to A | FAIL, 20 rt_trap | PASS, 0 rt_offload |
+| 2b | Direct /128 to B | FAIL, 20 rt_trap | PASS, 0 rt_offload |
+| 3 | Prefix via A | FAIL, 0/20 | PASS, 0/0 |
+| 4 | Delete a worse route to A | FAIL, 20/20 | PASS, 0/0 |
+| 5 | Resolve A again | FAIL, 20/21 | PASS, 0/0 |
+| 6 | 1,200 route add/delete pairs on a dummy | PASS, 20/20 rt_trap unchanged | PASS, 0/0 rt_offload unchanged |
+| 7 | Delete both host routes | PASS, 20/20 | PASS, 20/20 |
+| 8a | Direct /128 to C under MAC pressure | PASS, 0 misdirected, rt_trap | PASS, 0 misdirected, rt_trap |
+| 8b | Route to C via a gateway under MAC pressure | PASS, 0 misdirected, rt_trap | PASS, 0 misdirected, rt_trap |
 
 In cases 8a and 8b I sampled the routes separately with `ip -6 route show root 2001:db8:66::/48`.
 On both builds the covering /48 via A showed `rt_offload` while the more specific /128 showed `rt_trap`.
@@ -222,7 +222,7 @@ SUMMARY: PASS=10 FAIL=0
 
 OpenWrt main [b46cd5b9d](https://github.com/openwrt/openwrt/commit/b46cd5b9d451a27891431e1f0dbfa0abb2313943),
 Linux 6.18.67, [tests at 4136262](https://github.com/ehb/openwrt-realtek-agent/tree/4136262a056bd1a9b28e5e0d8ce4490c8393ec19/tests)
-(sum `d407bb6f`). The first test started 218 s after a cold boot. Three loops (lan3–lan4, lan5–lan6, lan7–lan8)
+(sum `d407bb6f`). The first test started 218 s after a cold boot. Three loops (lan3-lan4, lan5-lan6, lan7-lan8)
 and lan9 free. As on the HPE, I left out `bridge-leave-vlan-crash`. I added GNU sleep during `l2-bucket`
 because BusyBox sleep rejected fractional seconds. The test scripts were unchanged.
 
