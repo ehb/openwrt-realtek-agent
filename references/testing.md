@@ -202,5 +202,6 @@ tests of that area are enough, no kernel selftests.
 - `/sys/class/net/<port>/statistics`, `ip -s link` and `ethtool -S --groups eth-mac` come from the hardware MIB. The
   `tx_packets` at the top of plain `ethtool -S` are the CPU's and stay 0 for bridged traffic.
   `ping` counts frames as transmitted that never left; compare with the counters of the port.
+  What the CPU received from a port only a capture on it shows (`tcpdump -p`), with a broadcast as control.
 - Calibrate a drop reason (debugfs `realtek_otto_stats/drop_counters`, cleared by reading) with a drop you cause. A
   broadcast that isolation keeps from one port is not counted; use a unicast to a learnt address.

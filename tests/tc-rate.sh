@@ -9,6 +9,7 @@
 #
 #   1  control: without a limit more than twice the limit arrives
 #   2  matchall police on the ingress port
+#   2b flower police without a key, the other way to ask for it; drivers take one or both
 #   3  flower police for one address, the other one is not limited
 #   4  broadcast police in frames per second (storm control), unicast is not limited
 #   5  a root tbf on the egress port
@@ -119,6 +120,13 @@ if tc filter add dev "$S1" ingress pref 1 protocol all matchall $SW action polic
 	check "2. matchall police on the port" $ok "$k kbit/s"
 	tc filter del dev "$S1" ingress pref 1
 else note "2. matchall police"; fi
+
+# shellcheck disable=SC2086
+if tc filter add dev "$S1" ingress pref 1 protocol all flower $SW action police rate ${KBIT}kbit burst 16k conform-exceed drop/ok 2>"$T/err"; then
+	load $M2; k=$(kbit "$FPS"); near "$k" $KBIT && ok=1 || ok=0
+	check "2b. flower police without a key" $ok "$k kbit/s"
+	tc filter del dev "$S1" ingress pref 1
+else note "2b. flower police without a key"; fi
 
 # shellcheck disable=SC2086
 if tc filter add dev "$S1" ingress pref 1 protocol all flower $SW dst_mac $M2 action police rate ${KBIT}kbit burst 16k conform-exceed drop/ok 2>"$T/err"; then
