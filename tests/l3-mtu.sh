@@ -10,6 +10,9 @@
 #
 # On RTL838x with main of December 2026 cases 2a to 2c, 4a to 4c and 6 fail: the driver does not look at the MTU.
 #
+# 7: a direct IPv6 host route with a locked MTU (openwrt/openwrt#27611 offloads direct host routes; until the switch can
+# honour the MTU, such a route has to stay with the CPU). Linux honours only a locked route MTU when it forwards IPv6.
+#
 # Path MTU exceptions are not tested: Linux does not use them for forwarding by default (ip_forward_use_pmtu).
 #
 # Runs ON the switch with two cable loops: R1 <-> P1 (gateway, VLAN 10) and R2 <-> P2 (client, VLAN 20).
@@ -63,6 +66,7 @@ cleanup() {
 	for ns in l3m_gw l3m_cl; do ip netns del $ns 2>/dev/null || true; done
 	ip link set "$P1" address "$MAC1" 2>/dev/null || true; ip link set "$P2" address "$MAC2" 2>/dev/null || true
 	ip route del $NET4 2>/dev/null || true; ip -6 route del $NET6 2>/dev/null || true
+	ip -6 route del $GW6/128 2>/dev/null || true
 	ip link del $BR 2>/dev/null || true
 	ip link set "$R2" mtu 1500 2>/dev/null || true; ip link set "$P2" mtu 1500 2>/dev/null || true
 	for p in "$R1" "$R2"; do ip link set "$p" nomaster 2>/dev/null || true; done
@@ -178,6 +182,17 @@ routes "mtu $SMALL" "mtu lock $SMALL"
 small_mtu 4 "route with MTU $SMALL"
 routes
 full_mtu 5 "the route without an MTU again"
+
+# A direct host route to the gateway itself, with the small MTU locked
+ip -6 route replace $GW6/128 dev $BR.10 mtu lock $SMALL; sleep 2
+flag=$(ip -6 route show $GW6/128 | grep -o "rt_[a-z_]*" | tr "\n" " " | sed "s/ $//")
+pings $GW6 1500 probe
+[ "$rx" = 0 ] && [ "$big" = 0 ] && [ "$told" -ge 1 ] && ok=1 || ok=0
+check "7a. direct IPv6 host route, MTU lock $SMALL: refused" "$ok" "answers $rx, too large at the gateway $big, told $told times, ${flag:-no flag}"
+pings $GW6 $SMALL probe
+[ "$rx" = $N ] && ok=1 || ok=0
+check "7b. direct IPv6 host route, MTU lock $SMALL: what fits arrives" "$ok" "answers $rx/$N"
+ip -6 route del $GW6/128 dev $BR.10 2>/dev/null
 
 # The usual place for this: jumbo frames in one network, 1500 in the other
 if ip link set "$R2" mtu $JUMBO 2>/dev/null && ip link set $BR mtu $JUMBO 2>/dev/null && ip link set $BR.20 mtu $JUMBO 2>/dev/null &&
