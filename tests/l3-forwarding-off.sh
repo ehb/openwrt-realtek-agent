@@ -12,6 +12,8 @@
 #   2  ip_forward=0 before the route comes (as at boot)          3  ip_forward 1 -> 0 while the route exists
 #   4  forwarding off only on the device the client comes in on   5  IPv6: all.forwarding=0
 #   6  everything forwarded again once forwarding is back on
+#   7  IPv6 comes in on a device without IPv6 (MTU below 1280 removes it; Linux drops every IPv6 packet there),
+#      IPv4 on the same device is still forwarded
 # Works with veth pairs as well, which shows what Linux does: NOHW=1, all cases pass there.
 #
 # Usage: bash l3-forwarding-off.sh <r1> <p1> <r2> <p2>
@@ -165,6 +167,17 @@ sysctl -qw net.ipv6.conf.all.forwarding=1; sleep 2
 
 forwarded "6a. forwarding on again: IPv4" $DST4
 forwarded "6b. forwarding on again: IPv6" $DST6
+
+# The router no longer answers neighbour solicitations on the device: the client keeps a fixed entry for it
+ip -n l3f_cl -6 neigh replace 2001:db8:20::1 lladdr "$(cat "/sys/class/net/$BR.20/address")" dev "$P2" nud permanent
+ip link set $BR.20 mtu 1200; sleep 2
+if [ -e "/proc/sys/net/ipv6/conf/$BR.20" ] || [ -e "/proc/sys/net/ipv6/conf/$BR/20" ]; then
+	echo "ABORT: $BR.20 kept IPv6 with MTU 1200"; exit 1
+fi
+blocked "7a. IPv6 in on a device without IPv6" $DST6 "$(flag -6 $NET6)"
+forwarded "7b. IPv4 in on that device" $DST4
+ip link set $BR.20 mtu 1500; ip -6 addr add 2001:db8:20::1/64 dev $BR.20 nodad; sleep 2
+ip -n l3f_cl -6 neigh del 2001:db8:20::1 dev "$P2" 2>/dev/null
 
 echo "SUMMARY: PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]
