@@ -20,8 +20,9 @@
 # the kernel log while it ran ("?": the log was overwritten, nothing is known). "left" is what it did not put back:
 # port MAC addresses, masters, network devices, namespaces, policy rules, addresses, qdiscs, forwarding. Result: ok,
 # FAIL (a case failed), ABORT (the test could not run or gave no verdict), TIME (limit), KERNEL, LEFT, or SKIP.
-# Exit code: 0 if the table holds only ok and SKIP, and ok at least once; 1 if a test failed, or was skipped with -s;
-# 3 if nothing failed because every test was skipped.
+# Exit code: 0 if the table holds only ok and SKIP, and ok at least once; 1 if a test failed or aborted, or was skipped
+# with -s; 3 if nothing failed because every test was skipped. <dir>/DONE holds it with the time once run-all has ended,
+# also after an abort or Ctrl-C; no DONE and no run-all running means the switch went down while a test ran.
 set -u
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 
@@ -39,6 +40,9 @@ while getopts "o:b:l:t:f:sp" o; do
 	esac
 done
 shift $((OPTIND - 1))
+mkdir -p "$OUT" || exit 1
+rm -f "$OUT/DONE"
+trap 'echo "rc=$? $(date "+%F %T") up $(cut -d" " -f1 /proc/uptime) s" >"$OUT/DONE"' EXIT
 if [ $# -lt 2 ] || [ $(($# % 2)) -ne 0 ] || [ $# -gt 6 ]; then sed -n '5,14s/^# \{0,1\}//p' "$0"; exit 2; fi
 LOOPS=$(($# / 2))
 R1=$1; P1=$2; R2=${3:-}; P2=${4:-}; R3=${5:-}; P3=${6:-}
@@ -52,7 +56,8 @@ done
 # The devices this ssh session runs over, down to the switch port: route, VLAN device, bridge and the port the bridge
 # has learnt the client on, DSA conduit. None of them may become a test port.
 ctl_devs() {
-	local ip=${SSH_CLIENT%% *} dev mac low
+	local ip=${SSH_CLIENT:-} dev mac low
+	ip=${ip%% *}
 	[ -n "$ip" ] || return 0
 	dev=$(ip route get "$ip" 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -1)
 	while [ -n "$dev" ]; do
@@ -190,14 +195,14 @@ VER=$(cat "$DIR/VERSION" 2>/dev/null || git -C "$DIR" log -1 --format=%h -- . 2>
 VER="${VER:-of unknown version} (sum $(cat "$DIR"/*.sh | md5sum | cut -c1-8))"
 KBAD='WARNING:|BUG:|Oops|Call Trace|refcount|use-after-free|possible (circular|recursive)|inconsistent lock state|blocked for more than|rcu.*stall|unregister_netdevice: waiting'
 
-echo "# run-all, tests $VER, on $* ${FREE:+free $FREE }($(uname -r), $(sed -n 's/^DISTRIB_REVISION=//p' /etc/openwrt_release 2>/dev/null | tr -d "'\""), $(date '+%F %T'))"
+echo "# run-all, tests $VER, on $* ${FREE:+free $FREE }($(uname -r), $(sed -n 's/^DISTRIB_REVISION=//p' /etc/openwrt_release 2>/dev/null | tr -d "'\""), $(date '+%F %T'), up $(cut -d. -f1 /proc/uptime) s)"
 grep -m1 -E "^(system type|machine)" /proc/cpuinfo 2>/dev/null | sed 's/^/# /'
 [ -z "$miss" ] || echo "# not found (the tests that need it skip or abort):$miss"
 printf "%-28s %5s %5s %5s %5s %7s %5s %5s  %s\n" test PASS FAIL SKIP NOTE kernel left sec result
 # Lockdep checks nothing more after its first report. 1: it is active, 0: it has switched itself off, empty: not built in
 lockdep() { awk '/debug_locks:/ {print $2}' /proc/lockdep_stats 2>/dev/null; }
 ld=$(lockdep); [ "$ld" = 0 ] && echo "NOTE: lockdep is off since an earlier report: reboot if you want it to check locking"
-bad=0; good=0; skipped=
+bad=0; good=0; aborted=0; skipped=
 list >"$OUT/list"
 for t in $ONLY; do grep -q "^$t " "$OUT/list" || { echo "ABORT: no test $t"; exit 2; }; done
 # Ctrl-C: the test runs in the background, which makes it deaf to the key; it cleans up when told to end
@@ -216,7 +221,7 @@ while read -r t need args <&3; do
 	fi
 	if ! links; then
 		printf "%-28s %5s %5s %5s %5s %7s %5s %5s  %s\n" "$t" - - - - - - - "ABORT (no link on$nolink)"
-		bad=$((bad + 1))
+		aborted=$((aborted + 1))
 		continue
 	fi
 	log=$OUT/$t.txt
@@ -250,7 +255,8 @@ while read -r t need args <&3; do
 	grep -q '^ABORT' "$log" && res="ABORT ($(grep -m1 '^ABORT' "$log" | cut -c8-70))"
 	[ -n "$late" ] && res="TIME, $res"
 	[ "$k" != 0 ] && [ "$k" != "?" ] && res="KERNEL, $res"
-	case $res in ok) good=$((good + 1)) ;; SKIP*) skipped="$skipped $t" ;; *) bad=$((bad + 1)) ;; esac
+	case $res in ok) good=$((good + 1)) ;; SKIP*) skipped="$skipped $t" ;; *FAIL*) bad=$((bad + 1)) ;;
+		*ABORT*) aborted=$((aborted + 1)) ;; *) bad=$((bad + 1)) ;; esac
 	[ "$ld" = 1 ] && [ "$(lockdep)" = 0 ] && { ld=0; res="$res, lockdep off from here on"; }
 	printf "%-28s %5s %5s %5s %5s %7s %5s %5s  %s\n" "$t" "$pass" "$fail" "$skip" "$note" "$k" "$l" "$s" "$res"
 done 3<"$OUT/list"
@@ -260,7 +266,7 @@ for f in "$OUT"/*.txt; do
 	[ "$f" -nt "$OUT/list" ] || continue	# of an earlier run
 	t=$(basename "$f" .txt)
 	# the single checks of a red case stand below it, with a dash
-	awk '/^(FAIL|ABORT|NOTE)/ {p = 1; print; next} /^      - / {if (p) print; next} {p = 0}' "$f" | sed "s/^/$t: /"
+	awk '/^(FAIL|ABORT|NOTE|SKIP)/ {p = 1; print; next} /^      - / {if (p) print; next} {p = 0}' "$f" | sed "s/^/$t: /"
 	grep -E "$KBAD" "$OUT/$t.dmesg" 2>/dev/null | head -5 | sed "s/^/$t: kernel: /"
 	sed "s/^</$t: was /; s/^>/$t: now /" "$OUT/$t.left" 2>/dev/null
 done
@@ -283,7 +289,7 @@ if [ -n "$BASE" ]; then
 fi
 rm -f "${OUT:?}/list" "${OUT:?}/before" "${OUT:?}/after"
 echo "logs: $OUT"
-echo "$good test(s) ok, $bad not ok, $(echo $skipped | wc -w) skipped${skipped:+:$skipped}"
-[ "$bad" -eq 0 ] || exit 1
+echo "$good test(s) ok, $bad not ok, $aborted aborted (set-up, not the driver), $(echo $skipped | wc -w) skipped${skipped:+:$skipped}"
+[ "$bad" -eq 0 ] && [ "$aborted" -eq 0 ] || exit 1
 [ "$good" -gt 0 ] || { echo "nothing was tested"; exit 3; }
 [ -z "$ALL" ] || [ -z "$skipped" ]

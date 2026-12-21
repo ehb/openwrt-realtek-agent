@@ -12,10 +12,10 @@ forwards between the loop ports, has addresses and routes from 192.0.0.0/16, 198
 
 ## Running all of them
 
-Copy the directory together with the commit it is from:
+Copy the directory to the switch with `push.sh`: a tar stream over ssh (dropbear has no scp), with the commit it is
+from in `VERSION` and a checksum compared on both sides. Then run them there:
 
-    git log -1 --format=%h -- . > VERSION
-    tar c . | ssh root@switch 'mkdir -p /root/tests && tar x -C /root/tests'
+    bash push.sh root@switch /root/tests
 
     bash run-all.sh -p <r1> <p1> <r2> <p2> <r3> <p3>   one to three loops, right after a cold boot
       -p                 stop the firewall and take the ports out of their bridges, until the next reboot
@@ -26,16 +26,27 @@ Before the first test it checks what the tests need and lists what is missing, r
 session, and before each test brings the loop ports up and waits for their link. `-p` changes nothing in the
 configuration; a port that is in a bridge in `/etc/config/network` is back there after `network reload`.
 
-It prints one table: cases passed, failed, skipped, warnings in the kernel log, and what a test did not put back. Run it
-without and with your patch, the second time with `-b`, so that what is red on your family anyway does not get in the way.
-Post the whole output: it names the tests, the SoC and the OpenWrt revision. All tests with three loops take about half
-an hour on an RTL8380M.
+It prints one table: cases passed, failed, skipped, warnings in the kernel log, and what a test did not put back; below
+it every FAIL, ABORT, NOTE and SKIP line in full. An ABORT is a set-up that did not work and is counted apart from a
+FAIL. When it ends, also by Ctrl-C or an abort, it writes its exit code and the time to `DONE` in the log directory: a
+script that waits for a run looks for that file. Run it without and with your patch, the second time with `-b`, so that
+what is red on your family anyway does not get in the way. Post the whole output: it names the tests, the SoC and the
+OpenWrt revision. All tests with three loops take about half an hour on an RTL8380M.
 
 Without a serial console, start `netwatch.sh` first: it reboots the switch when the PC has not answered for about a
 minute, at most three times, which also undoes `-p`. Then give `run-all.sh` an `-o` in flash, as `/tmp` does not
 survive the reboot.
 
     setsid sh netwatch.sh </dev/null >/dev/null 2>&1 &   (targets: the ssh client, or name them)
+
+## A new test case: veth first
+
+A case that is meant to catch the switch has to pass where Linux does all the work, then fail on plain main and pass
+with the fix. `veth.sh` runs a test or `run-all` on veth pairs on any Linux machine, as root, in namespaces of its own,
+with `NOHW=1`:
+
+    sudo bash veth.sh 2 bridge-basics
+    sudo bash veth.sh 3 run-all -t "lag-hw two-bridges"
 
 ## Tests
 
@@ -84,7 +95,7 @@ routing test is skipped when the driver leaves no flag (`rt_offload`, `rt_trap`)
 ## Packages
 
 - All: `bash`, `ip-full`, `ip-bridge`, `gawk`, `diffutils`. All that send: `iputils-ping`, `tcpdump`, `mausezahn`.
-- `host-delivery`, `fdb-cross-db-vlan`: `kmod-macvlan`. `l3-bridge-vid`: `kmod-dummy`. `lag-hw`: `kmod-bonding`. `tc-vs-l3`,
+- `host-delivery`, `fdb-cross-db-vlan`: `kmod-macvlan`. `l3-bridge-vid`: `kmod-dummy`. `lag-hw`, `bridge-basics` (L5), `port-separation` (8b): `kmod-bonding`. `tc-vs-l3`,
   `bridge-basics` (L4): `tc-tiny` or `tc-full`, `kmod-sched-core`, `kmod-sched-flower`.
 - `qos-ets-qtbf`: `tc-tiny` or `tc-full`, `ethtool-full`, `kmod-vrf`, `kmod-sched-core`, `kmod-sched-ets`, and
   `CONFIG_NET_L3_MASTER_DEV=y`.
