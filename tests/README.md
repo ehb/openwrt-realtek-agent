@@ -85,6 +85,7 @@ without arguments a script prints its usage.
 | `tc-flower.sh` | 2 | Every key of a tc flower rule matches what it says and nothing else; pass, trap, mirror and the counter |
 | `tc-rate.sh` | 2 | Police on a port, for one address and for broadcasts, and a root tbf: the rate, and that others are not limited |
 | `lag-hw.sh` | 3 | Bond of the first two loops: both members used, hash policies, failover, joining and leaving, routing |
+| `lag-multicast.sh` | 3 | A multicast group on that bond: every frame once while members fail, leave and join, and nothing once the group is deleted |
 | `port-congestion.sh` | 3 | Bursts to one port arrive while another port gets twice what it can send |
 | `qos-ets-qtbf.sh` | `<h1> <swp1> <swp2> <h2>` | Root ETS (strict and weighted), TBF per queue, refused set-ups stay in software |
 
@@ -95,7 +96,7 @@ routing test is skipped when the driver leaves no flag (`rt_offload`, `rt_trap`)
 ## Packages
 
 - All: `bash`, `ip-full`, `ip-bridge`, `gawk`, `diffutils`. All that send: `iputils-ping`, `tcpdump`, `mausezahn`.
-- `host-delivery`, `fdb-cross-db-vlan`: `kmod-macvlan`. `l3-bridge-vid`: `kmod-dummy`. `lag-hw`, `bridge-basics` (L5), `port-separation` (8b): `kmod-bonding`. `tc-vs-l3`,
+- `host-delivery`, `fdb-cross-db-vlan`: `kmod-macvlan`. `l3-bridge-vid`: `kmod-dummy`. `lag-hw`, `lag-multicast`, `bridge-basics` (L5), `port-separation` (8b): `kmod-bonding`. `tc-vs-l3`,
   `bridge-basics` (L4): `tc-tiny` or `tc-full`, `kmod-sched-core`, `kmod-sched-flower`.
 - `qos-ets-qtbf`: `tc-tiny` or `tc-full`, `ethtool-full`, `kmod-vrf`, `kmod-sched-core`, `kmod-sched-ets`, and
   `CONFIG_NET_L3_MASTER_DEV=y`.

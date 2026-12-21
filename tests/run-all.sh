@@ -131,7 +131,7 @@ command -v tcpdump >/dev/null 2>&1 || lack tcpdump "most tests"
 command -v mausezahn >/dev/null 2>&1 || lack mausezahn "most tests"
 command -v tc >/dev/null 2>&1 || lack "tc-full or tc-tiny" "tc-flower, tc-rate, tc-vs-l3, qos-ets-qtbf, port-congestion, bridge-basics"
 command -v ethtool >/dev/null 2>&1 || lack ethtool-full "eth-tx-reclaim, tc-flower, qos-ets-qtbf, port-congestion"
-have_mod bonding || lack kmod-bonding "lag-hw, bridge-basics, port-separation"
+have_mod bonding || lack kmod-bonding "lag-hw, lag-multicast, bridge-basics, port-separation"
 have_mod macvlan || lack kmod-macvlan "host-delivery, fdb-cross-db-vlan, bridge-vrrp, l2-bucket, tc-rate"
 have_mod dummy || lack kmod-dummy "l3-bridge-vid, l3-ipv6-host-route"
 have_mod cls_flower || lack kmod-sched-flower "tc-flower, tc-rate, tc-vs-l3, bridge-basics"
@@ -173,6 +173,7 @@ list() {
 	echo "l3-gateway-gone 2 $R1 $P1 $R2 $P2"
 	echo "l3-gateway-move 3 $R1 $P1 $R2 $P2 $R3 $P3"
 	echo "lag-hw 3 $R1 $P1 $R2 $P2 $R3 $P3"
+	echo "lag-multicast 3 $R1 $P1 $R2 $P2 $R3 $P3"
 }
 
 # What a test has to leave as it was. Not the link state: tests bring ports up and may leave them so.
