@@ -5,9 +5,10 @@ They run on the switch itself, with one to three cables that connect its ports i
 QinQ, bonds, ETS and TBF in hardware), and ask some of what those do ask in a fraction of the time. A reviewer still expects
 results of the kernel selftests in a PR.
 
-Use ports nobody needs on a test device. While a test runs, the switch forwards between them, has addresses and routes from
-192.0.0.0/16, 198.18.0.0/15, 198.51.0.0/16 and 203.0.0.0/16, and may stop routing other traffic for a moment. Stop `fw4`
-first (`/etc/init.d/firewall stop`).
+Use a test device that is connected to nothing but the PC you work from: one port to the PC, the cable loops, no link to
+any other network. A loop that ends up in a bridge floods everything behind that bridge. While a test runs, the switch
+forwards between the loop ports, has addresses and routes from 192.0.0.0/16, 198.18.0.0/15, 198.51.0.0/16 and
+203.0.0.0/16, and may stop routing other traffic for a moment.
 
 ## Running all of them
 
@@ -16,13 +17,25 @@ Copy the directory together with the commit it is from:
     git log -1 --format=%h -- . > VERSION
     tar c . | ssh root@switch 'mkdir -p /root/tests && tar x -C /root/tests'
 
-    bash run-all.sh <r1> <p1> <r2> <p2> <r3> <p3>      one to three loops, right after a cold boot
+    bash run-all.sh -p <r1> <p1> <r2> <p2> <r3> <p3>   one to three loops, right after a cold boot
+      -p                 stop the firewall and take the ports out of their bridges, until the next reboot
       -t "<test> ..."    only these          -f <port>    one more free port (default: the third loop)
       -o <dir>           where the logs go   -b <logs>    compare with an earlier run: every case and check that changed
 
+Before the first test it checks what the tests need and lists what is missing, refuses a port that carries the ssh
+session, and before each test brings the loop ports up and waits for their link. `-p` changes nothing in the
+configuration; a port that is in a bridge in `/etc/config/network` is back there after `network reload`.
+
 It prints one table: cases passed, failed, skipped, warnings in the kernel log, and what a test did not put back. Run it
 without and with your patch, the second time with `-b`, so that what is red on your family anyway does not get in the way.
-Post the whole output: it names the tests, the SoC and the OpenWrt revision.
+Post the whole output: it names the tests, the SoC and the OpenWrt revision. All tests with three loops take about half
+an hour on an RTL8380M.
+
+Without a serial console, start `netwatch.sh` first: it reboots the switch when the PC has not answered for about a
+minute, at most three times, which also undoes `-p`. Then give `run-all.sh` an `-o` in flash, as `/tmp` does not
+survive the reboot.
+
+    setsid sh netwatch.sh </dev/null >/dev/null 2>&1 &   (targets: the ssh client, or name them)
 
 ## Tests
 

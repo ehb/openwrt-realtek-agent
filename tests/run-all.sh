@@ -2,8 +2,9 @@
 # SPDX-License-Identifier: GPL-2.0-only
 # Runs the tests of this directory one after the other on the switch and prints one table.
 #
-# Usage: bash run-all.sh [-o <dir>] [-b <dir>] [-l <seconds>] [-s] [-t "<test> ..."] [-f <free port>] <r1> <p1> [<r2> <p2> [<r3> <p3>]]
+# Usage: bash run-all.sh [-p] [-o <dir>] [-b <dir>] [-l <seconds>] [-s] [-t "<test> ..."] [-f <free port>] <r1> <p1> [<r2> <p2> [<r3> <p3>]]
 #   <r> <p>   the two ends of a cable loop; one to three loops. Tests that need more are skipped.
+#   -p        prepare the switch until the next reboot: stop the firewall, take the ports out of their bridges
 #   -f <port> one more switch port, for the cases that need another bridge port; no cable needed (default: <r3>)
 #   -t        only these tests (names without .sh)
 #   -o        where the logs go (default /tmp/realtek-tests)
@@ -11,9 +12,9 @@
 #   -l        time limit for one test (default 900)
 #   -s        a skipped test counts as a failure: for a platform where everything is known to run
 #
-# Copy the whole directory to the switch, stop the firewall (/etc/init.d/firewall stop) and start this right
-# after a cold boot: the first test wants VLAN table entries that nothing has written yet. All ports have to be
-# outside any bridge.
+# Copy the whole directory to the switch and start this right after a cold boot: the first test wants VLAN table
+# entries that nothing has written yet. The firewall has to be stopped and the ports outside any bridge; -p does both
+# without touching the configuration, so a reboot brings them back. A port that carries this ssh session is refused.
 #
 # Columns: PASS, FAIL, SKIP and NOTE are the lines a test printed. "kernel" counts warnings, oopses and the like in
 # the kernel log while it ran ("?": the log was overwritten, nothing is known). "left" is what it did not put back:
@@ -24,45 +25,114 @@
 set -u
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 
-OUT=/tmp/realtek-tests; ONLY=; FREE=; BASE=; LIMIT=900; ALL=
-while getopts "o:b:l:t:f:s" o; do
+OUT=/tmp/realtek-tests; ONLY=; FREE=; BASE=; LIMIT=900; ALL=; PREP=
+while getopts "o:b:l:t:f:sp" o; do
 	case $o in
+	p) PREP=1 ;;
 	o) OUT=$OPTARG ;;
 	b) BASE=$OPTARG ;;
 	l) LIMIT=$OPTARG ;;
 	t) ONLY=$OPTARG ;;
 	f) FREE=$OPTARG ;;
 	s) ALL=1 ;;
-	*) sed -n '5,13s/^# \{0,1\}//p' "$0"; exit 2 ;;
+	*) sed -n '5,14s/^# \{0,1\}//p' "$0"; exit 2 ;;
 	esac
 done
 shift $((OPTIND - 1))
-if [ $# -lt 2 ] || [ $(($# % 2)) -ne 0 ] || [ $# -gt 6 ]; then sed -n '5,13s/^# \{0,1\}//p' "$0"; exit 2; fi
+if [ $# -lt 2 ] || [ $(($# % 2)) -ne 0 ] || [ $# -gt 6 ]; then sed -n '5,14s/^# \{0,1\}//p' "$0"; exit 2; fi
 LOOPS=$(($# / 2))
 R1=$1; P1=$2; R2=${3:-}; P2=${4:-}; R3=${5:-}; P3=${6:-}
 FREE=${FREE:-$R3}
 DIR=$(cd "$(dirname "$0")" && pwd)
-for p in "$@" $FREE; do
+PORTS="$*"
+for p in $PORTS $FREE; do
 	[ -d "/sys/class/net/$p" ] || { echo "ABORT: interface $p not found"; exit 1; }
-	[ ! -e "/sys/class/net/$p/master" ] || { echo "ABORT: $p is in a bridge"; exit 1; }
+done
+
+# The devices this ssh session runs over, down to the switch port: route, VLAN device, bridge and the port the bridge
+# has learnt the client on, DSA conduit. None of them may become a test port.
+ctl_devs() {
+	local ip=${SSH_CLIENT%% *} dev mac low
+	[ -n "$ip" ] || return 0
+	dev=$(ip route get "$ip" 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -1)
+	while [ -n "$dev" ]; do
+		echo "$dev"
+		if [ -d "/sys/class/net/$dev/bridge" ]; then
+			mac=$(ip neigh show "$ip" 2>/dev/null | sed -n 's/.* lladdr \([^ ]*\).*/\1/p' | head -1)
+			dev=$([ -n "$mac" ] && bridge fdb show br "$dev" 2>/dev/null |
+				awk -v m="$mac" '$1 == m && $2 == "dev" {print $3; exit}')
+		else
+			low=$(ls -d "/sys/class/net/$dev"/lower_* 2>/dev/null | head -1)
+			dev=${low:+${low##*/lower_}}
+		fi
+	done
+}
+CTL=" $(ctl_devs | tr '\n' ' ')"
+for p in $PORTS $FREE; do
+	case "$CTL" in *" $p "*) echo "ABORT: this ssh session runs over $p:$CTL- take other ports"; exit 1 ;; esac
+done
+last=$(echo $CTL | awk '{print $NF}')
+if [ -n "${SSH_CLIENT:-}" ] && { [ -z "$last" ] || [ -d "/sys/class/net/$last/bridge" ]; }; then
+	echo "NOTE: could not tell which port carries this ssh session${last:+ (bridge $last)}: make sure it is none of the test ports"
+fi
+
+# -p: what the tests need from the switch, until the next reboot; the configuration is not touched
+if [ -n "$PREP" ]; then
+	if nft list ruleset 2>/dev/null | grep -q "hook forward" && [ -x /etc/init.d/firewall ]; then
+		/etc/init.d/firewall stop >/dev/null 2>&1 && echo "# -p: firewall stopped"
+	fi
+	for p in $PORTS $FREE; do
+		[ -e "/sys/class/net/$p/master" ] || continue
+		echo "# -p: $p out of $(basename "$(readlink "/sys/class/net/$p/master")")"
+		ip link set "$p" nomaster
+	done
+fi
+for p in $PORTS $FREE; do
+	[ ! -e "/sys/class/net/$p/master" ] || { echo "ABORT: $p is in a bridge (-p takes it out until the next reboot)"; exit 1; }
 done
 if nft list ruleset 2>/dev/null | grep -q "hook forward"; then
-	echo "ABORT: a firewall forward hook is active (OpenWrt: /etc/init.d/firewall stop)"; exit 1
+	echo "ABORT: a firewall forward hook is active (-p stops the firewall until the next reboot)"; exit 1
 fi
+
+# What all tests need; what only some need is listed further down
 command -v diff >/dev/null 2>&1 || { echo "ABORT: missing diff (package diffutils)"; exit 1; }
+command -v bridge >/dev/null 2>&1 || { echo "ABORT: missing bridge (package ip-bridge)"; exit 1; }
+ip netns list >/dev/null 2>&1 || { echo "ABORT: ip knows no namespaces (package ip-full)"; exit 1; }
+ping -V 2>&1 | grep -q iputils || { echo "ABORT: needs ping from iputils (package iputils-ping)"; exit 1; }
 mkdir -p "$OUT" || exit 1
 [ -z "$BASE" ] || [ "$(cd "$BASE" 2>/dev/null && pwd)" != "$(cd "$OUT" && pwd)" ] || { echo "ABORT: -b and -o are the same directory"; exit 1; }
 [ -z "$BASE" ] || [ -d "$BASE" ] || { echo "ABORT: no directory $BASE"; exit 1; }
 
-# The cables first: a missing one otherwise shows up as a different failure in every test
-for p in "$@"; do ip link set "$p" up; done
-for i in $(seq 1 15); do
-	nolink=
-	for p in "$@"; do [ "$(cat "/sys/class/net/$p/carrier" 2>/dev/null)" = 1 ] || nolink="$nolink $p"; done
-	[ -z "$nolink" ] && break
-	sleep 1
-done
-[ -z "$nolink" ] || { echo "ABORT: no link on$nolink"; exit 1; }
+# The cables: a missing one otherwise shows up as a different failure in every test. Again before each test, which
+# may have left a port down (a bond takes its members down when it lets them go).
+links() {
+	local p i
+	for p in $PORTS; do ip link set "$p" up 2>/dev/null; done
+	for i in $(seq 1 15); do
+		nolink=
+		for p in $PORTS; do [ "$(cat "/sys/class/net/$p/carrier" 2>/dev/null)" = 1 ] || nolink="$nolink $p"; done
+		[ -z "$nolink" ] && { [ "$i" = 1 ] || sleep 3; return 0; }	# a link that just came up may bounce once
+		sleep 1
+	done
+	return 1
+}
+links || { echo "ABORT: no link on$nolink"; exit 1; }
+
+have_mod() { [ -d "/sys/module/$1" ] || find "/lib/modules/$(uname -r)" -name "$1.ko" 2>/dev/null | grep -q .; }
+miss=
+lack() { miss="$miss
+#   $1, for $2"; }
+command -v tcpdump >/dev/null 2>&1 || lack tcpdump "most tests"
+command -v mausezahn >/dev/null 2>&1 || lack mausezahn "most tests"
+command -v tc >/dev/null 2>&1 || lack "tc-full or tc-tiny" "tc-flower, tc-rate, tc-vs-l3, qos-ets-qtbf, port-congestion, bridge-basics"
+command -v ethtool >/dev/null 2>&1 || lack ethtool-full "eth-tx-reclaim, tc-flower, qos-ets-qtbf, port-congestion"
+have_mod bonding || lack kmod-bonding "lag-hw, bridge-basics, port-separation"
+have_mod macvlan || lack kmod-macvlan "host-delivery, fdb-cross-db-vlan, bridge-vrrp, l2-bucket, tc-rate"
+have_mod dummy || lack kmod-dummy "l3-bridge-vid, l3-ipv6-host-route"
+have_mod cls_flower || lack kmod-sched-flower "tc-flower, tc-rate, tc-vs-l3, bridge-basics"
+have_mod sch_tbf || lack kmod-sched-core "tc-rate, port-congestion, qos-ets-qtbf"
+have_mod sch_ets || lack kmod-sched-ets "qos-ets-qtbf"
+have_mod vrf || lack kmod-vrf "qos-ets-qtbf"
 
 # <test> <loops needed> <arguments>; l3-standalone-vlan-routing first, see above
 list() {
@@ -122,6 +192,7 @@ KBAD='WARNING:|BUG:|Oops|Call Trace|refcount|use-after-free|possible (circular|r
 
 echo "# run-all, tests $VER, on $* ${FREE:+free $FREE }($(uname -r), $(sed -n 's/^DISTRIB_REVISION=//p' /etc/openwrt_release 2>/dev/null | tr -d "'\""), $(date '+%F %T'))"
 grep -m1 -E "^(system type|machine)" /proc/cpuinfo 2>/dev/null | sed 's/^/# /'
+[ -z "$miss" ] || echo "# not found (the tests that need it skip or abort):$miss"
 printf "%-28s %5s %5s %5s %5s %7s %5s %5s  %s\n" test PASS FAIL SKIP NOTE kernel left sec result
 # Lockdep checks nothing more after its first report. 1: it is active, 0: it has switched itself off, empty: not built in
 lockdep() { awk '/debug_locks:/ {print $2}' /proc/lockdep_stats 2>/dev/null; }
@@ -141,6 +212,11 @@ while read -r t need args <&3; do
 		[ -f "$DIR/$t.sh" ] && why="needs $need loops" || why="no $t.sh here"
 		printf "%-28s %5s %5s %5s %5s %7s %5s %5s  %s\n" "$t" - - - - - - - "SKIP ($why)"
 		skipped="$skipped $t"
+		continue
+	fi
+	if ! links; then
+		printf "%-28s %5s %5s %5s %5s %7s %5s %5s  %s\n" "$t" - - - - - - - "ABORT (no link on$nolink)"
+		bad=$((bad + 1))
 		continue
 	fi
 	log=$OUT/$t.txt
