@@ -83,7 +83,7 @@ routing test is skipped when the driver leaves no flag (`rt_offload`, `rt_trap`)
 
 ## Packages
 
-- All: `bash`, `ip-full`, `ip-bridge`, `gawk`. All that send: `iputils-ping`, `tcpdump`, `mausezahn`.
+- All: `bash`, `ip-full`, `ip-bridge`, `gawk`, `diffutils`. All that send: `iputils-ping`, `tcpdump`, `mausezahn`.
 - `host-delivery`, `fdb-cross-db-vlan`: `kmod-macvlan`. `l3-bridge-vid`: `kmod-dummy`. `lag-hw`: `kmod-bonding`. `tc-vs-l3`,
   `bridge-basics` (L4): `tc-tiny` or `tc-full`, `kmod-sched-core`, `kmod-sched-flower`.
 - `qos-ets-qtbf`: `tc-tiny` or `tc-full`, `ethtool-full`, `kmod-vrf`, `kmod-sched-core`, `kmod-sched-ets`, and
