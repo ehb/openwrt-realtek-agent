@@ -23,8 +23,9 @@ from in `VERSION` and a checksum compared on both sides. Then run them there:
       -o <dir>           where the logs go   -b <logs>    compare with an earlier run: every case and check that changed
 
 Before the first test it checks what the tests need and lists what is missing, refuses a port that carries the ssh
-session, and before each test brings the loop ports up and waits for their link. `-p` changes nothing in the
-configuration; a port that is in a bridge in `/etc/config/network` is back there after `network reload`.
+session, and before each test brings the loop ports up and waits for their link. `-p` changes nothing in
+`/etc/config`: it takes the ports out of the bridge with a `uci` change that is not committed. Do not run `uci commit`
+afterwards; `uci revert network` and a `network reload`, or a reboot, bring them back.
 
 It prints one table: cases passed, failed, skipped, warnings in the kernel log, and what a test did not put back; below
 it every FAIL, ABORT, NOTE and SKIP line in full. An ABORT is a set-up that did not work and is counted apart from a

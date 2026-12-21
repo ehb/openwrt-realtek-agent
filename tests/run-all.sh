@@ -81,8 +81,49 @@ if [ -n "${SSH_CLIENT:-}" ] && { [ -z "$last" ] || [ -d "/sys/class/net/$last/br
 	echo "NOTE: could not tell which port carries this ssh session${last:+ (bridge $last)}: make sure it is none of the test ports"
 fi
 
-# -p: what the tests need from the switch, until the next reboot; the configuration is not touched
+# netifd puts a port of its bridge back about a second after the port gets a link, so "nomaster" alone does not last. Take
+# the ports out of the bridge as netifd sees it: a change that is never committed lives in /tmp/.uci, netifd reads it on
+# reload, and a reboot forgets it. The bridge and its other ports stay up. Prints what it does, 1 if it must not.
+MARK=/tmp/.realtek-tests.uci
+netifd_release() {
+	local opt vals w p keep hit todo=
+	command -v uci >/dev/null 2>&1 && ubus list network >/dev/null 2>&1 || return 0
+	set -f	# lan1:u* is a value, not a pattern
+	while read -r opt vals; do
+		vals=$(echo "$vals" | tr -d "'")	# 'lan1' 'lan2:u*' of a list, or 'lan1 lan2' of an option
+		keep=; hit=
+		for w in $vals; do
+			for p in $PORTS $FREE; do [ "${w%%:*}" = "$p" ] && { hit=1; continue 2; }; done
+			keep="$keep $w"
+		done
+		[ -n "$hit" ] && todo="$todo
+$opt$keep"
+	done <<-EOF
+	$(uci -q show network | sed -n 's/^\(network\.[^=]*\.ports\)=/\1 /p')
+	EOF
+	if [ -n "$todo" ] && [ -n "$(uci -q changes network)" ] && [ "$(uci -q changes network)" != "$(cat $MARK 2>/dev/null)" ]; then
+		set +f
+		echo "ABORT: the network configuration has changes that are not committed, and -p would make them live: uci changes network"
+		return 1
+	fi
+	while read -r opt keep; do
+		[ -n "$opt" ] || continue
+		uci -q delete "$opt"
+		for w in $keep; do uci -q add_list "$opt=$w"; done
+	done <<-EOF
+	$todo
+	EOF
+	set +f
+	[ -n "$todo" ] || return 0
+	uci -q changes network >$MARK
+	ubus call network reload
+	echo "# -p: test ports taken out of the bridge of netifd until the next reboot, not committed (undo: uci revert network)"
+	sleep 3
+}
+
+# -p: what the tests need from the switch, until the next reboot; /etc/config is not touched
 if [ -n "$PREP" ]; then
+	netifd_release || exit 1
 	if nft list ruleset 2>/dev/null | grep -q "hook forward" && [ -x /etc/init.d/firewall ]; then
 		/etc/init.d/firewall stop >/dev/null 2>&1 && echo "# -p: firewall stopped"
 	fi
@@ -122,6 +163,10 @@ links() {
 	return 1
 }
 links || { echo "ABORT: no link on$nolink"; exit 1; }
+sleep 2	# see netifd_release
+for p in $PORTS; do
+	[ ! -e "/sys/class/net/$p/master" ] || { echo "ABORT: $p went back into a bridge once it had a link"; exit 1; }
+done
 
 have_mod() { [ -d "/sys/module/$1" ] || find "/lib/modules/$(uname -r)" -name "$1.ko" 2>/dev/null | grep -q .; }
 miss=
