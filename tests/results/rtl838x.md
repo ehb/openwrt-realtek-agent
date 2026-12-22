@@ -28,6 +28,9 @@ Cases passed:
 | `l3-vlan-separation` | 13/13 | 13/13 |
 | `l3-write-failure` | skipped* | 16/16* |
 | `lag-hw` | 14/15 | 15/15 |
+
+Added since: `bridge-multicast` M11 (UDP from source port 0) passes on main b4e9ce138 (2026-12-22), and `host-delivery` 3e to 8e
+fail on main with 3a to 8a, as the second address never reaches the CPU.
 | `nexthop-conflicts` | 5/9 | 9/9 |
 | `port-separation` | 7/9 | 9/9 |
 | `qos-ets-qtbf` | abort | skipped |

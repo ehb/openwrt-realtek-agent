@@ -86,7 +86,7 @@ send() {
 	done
 	for i in $(seq 1 $FLOWS); do
 		mausezahn "$P3" -c $PER -d 5m -p 64 -a "$(printf "02:79:00:00:%02x:%02x" $RUN "$i")" -b $M1 \
-			-A 198.51.100.79 -B $G1 -t udp dp=7779 -q >/dev/null 2>&1
+			-A 198.51.100.79 -B $G1 -t udp sp=2000,dp=7779 -q >/dev/null 2>&1
 	done
 	sleep 2
 	kill "$a" "$b" 2>/dev/null; wait "$a" "$b" 2>/dev/null

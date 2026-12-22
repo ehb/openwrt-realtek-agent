@@ -85,11 +85,11 @@ trap cleanup EXIT
 trap "exit 130" INT TERM
 
 mz() { ip netns exec hd_h mausezahn "$@" -q >/dev/null 2>&1 || echo "mausezahn $*" >>"$T/failed"; }
-uc() { mz "$OUT" -c 2 -a $HMAC -b "$1" -A 192.0.2.1 -B 192.0.2.2 -t udp "dp=4000"; }	# <MAC>
+uc() { mz "$OUT" -c 2 -a $HMAC -b "$1" -A 192.0.2.1 -B 192.0.2.2 -t udp "sp=2000,dp=4000"; }	# <MAC>
 other() { mz "$OUT" -c 2 "$1 $HMAC 88:b5 48:4f:53:54"; }	# <MAC>: the same, but not IP
 mc() {	# <last number>: one IPv4 and one IPv6 group
-	mz "$OUT" -c 2 -a $HMAC -b "01:00:5e:01:02:0$1" -A 192.0.2.1 -B "225.1.2.$1" -t udp "dp=4000"
-	mz -6 "$OUT" -c 2 -a $HMAC -b "33:33:01:02:03:0$1" -A 2001:db8::1 -B "ff2e::102:30$1" -t udp "dp=4000"
+	mz "$OUT" -c 2 -a $HMAC -b "01:00:5e:01:02:0$1" -A 192.0.2.1 -B "225.1.2.$1" -t udp "sp=2000,dp=4000"
+	mz -6 "$OUT" -c 2 -a $HMAC -b "33:33:01:02:03:0$1" -A 2001:db8::1 -B "ff2e::102:30$1" -t udp "sp=2000,dp=4000"
 }
 got() {	# <capture> <MAC>[/<EtherType>]
 	awk -v d="${2%/*}" -v e="${2#"${2%/*}"}" 'BEGIN {sub(/^\//, "", e)} e == "" || index($0, e) {for (i = 1; i < NF; i++) if ($i == ">") {x = tolower($(i + 1)); sub(/,$/, "", x); if (x == d) n++; break}} END {print n + 0}' "$T/$1"

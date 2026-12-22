@@ -22,6 +22,7 @@
 #   M8  224.0.0.x and ff02::1 reach everybody although nobody joined (mDNS, routing protocols)
 #   M9  an entry survives the port going down and up
 #   M10 general queries of the bridge leave every port once, with the tag of their VLAN
+#   M11 UDP from source port 0, which is valid: RTL931x drops it, so all other cases send from port 2000
 #
 # Usage: bash bridge-multicast.sh <s1> <h1> <s2> <h2>
 set -u
@@ -90,8 +91,8 @@ send() {	# <group> [VLAN]: one frame from H1; sets SRC and DST
 	IDS=$((IDS + 1)); printf -v SRC '02:0a:00:00:%02x:%02x' $((IDS / 256)) $((IDS % 256))
 	DST=$(group_mac "$1")
 	case $1 in
-	*.*)	set -- -a "$SRC" -b "$DST" -A 192.0.10.1 -B "$1" -t udp "dp=1024" ;;
-	*::*)	set -- -6 -a "$SRC" -b "$DST" -A 2001:db8:10::1 -B "$1" -t udp "dp=1024" ;;
+	*.*)	set -- -a "$SRC" -b "$DST" -A 192.0.10.1 -B "$1" -t udp "sp=${SP:-2000},dp=1024" ;;
+	*::*)	set -- -6 -a "$SRC" -b "$DST" -A 2001:db8:10::1 -B "$1" -t udp "sp=${SP:-2000},dp=1024" ;;
 	*)	set -- "$DST $SRC 88:b5 4d:43:41:53:54" ;;
 	esac
 	ip netns exec mc_h1 mausezahn "$dev" "$@" -c 1 -q >/dev/null 2>&1 || echo "$CASE" >>"$T/failed"
@@ -240,6 +241,11 @@ for i in $(seq 1 15); do [ "$(cat "/sys/class/net/$S2/carrier" 2>/dev/null)" = 1
 sleep 2
 if entry "$S2" $g; then fwd "afterwards" $g; else is "entry still there" 0; fi
 mdb del "$S2" $g; blk "deleted" $g; hold del $g
+
+CASE="M11. UDP source port 0"
+for g in 239.1.5.1 ff0e::1111:5101; do
+	mdb add "$S2" $g; fwd "port 2000 to $g" $g; SP=0 fwd "port 0 to $g" $g; mdb del "$S2" $g
+done
 
 CASE="M10. queries"
 queries() { grep -c -E "vlan 10,.*$2" "$T/h$1"; }	# <host> <pattern>
