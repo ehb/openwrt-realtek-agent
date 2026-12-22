@@ -82,7 +82,7 @@ send() {
 	TDS="$a $b"
 	for i in $(seq 1 20); do
 		grep -q listening "$T/e1" && grep -q listening "$T/e2" && break
-		sleep 0.5
+		sleep 1
 	done
 	for i in $(seq 1 $FLOWS); do
 		mausezahn "$P3" -c $PER -d 5m -p 64 -a "$(printf "02:79:00:00:%02x:%02x" $RUN "$i")" -b $M1 \
@@ -134,7 +134,8 @@ ip link set $BR up
 for p in $BO "$R3"; do
 	ip link set $p master $BR || { echo "ABORT: $p does not join the bridge"; exit 1; }
 	ip link set $p up
-	bridge link set dev $p mcast_flood off
+	bridge link set dev $p mcast_flood off 2>"$T/err" || {
+		echo "SKIP: $p goes on flooding, and that hides a lost entry: mcast_flood off: $(head -1 "$T/err")"; exit 0; }
 done
 for p in "$P1" "$P2" "$P3"; do ip link set "$p" up; done
 wait_link "$P1" "$P2" "$P3" || { echo "ABORT: no link on $P1, $P2 or $P3"; exit 1; }

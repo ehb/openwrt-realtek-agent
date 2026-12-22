@@ -12,6 +12,7 @@
 # Runs ON the switch with two cable loops: R1 <-> P1 (host A, VLAN 10) and R2 <-> P2 (host B, VLAN 20).
 #
 # Usage: bash l3-ipv6-host-route.sh <r1> <p1> <r2> <p2>
+#   NOHW=1: accept forwarding by the CPU (reference run on veth pairs)
 set -u
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 
@@ -79,6 +80,7 @@ trap cleanup EXIT
 trap "exit 130" INT TERM
 
 tx() { cat "/sys/class/net/$1/statistics/tx_packets"; }
+cpu_ok() { [ -n "${NOHW:-}" ] || [ "$1" -le "$MAXCPU" ]; }
 hops() { sed -n 's/.*hlim \([0-9]*\).*/\1/p' "$T/$1" | sort -u | tr "\n" " " | sed "s/ $//"; }
 
 # <destination>: B pings it, at A or behind it. Sets rx, per direction what the CPU sent (to A, to B) and the hop limits
@@ -99,7 +101,7 @@ measure() {
 }
 by_switch() {	# <name>: all of it, in both directions
 	local ok=0
-	[ "$rx" -ge "$N" ] && [ "$toA" -le "$MAXCPU" ] && [ "$toB" -le "$MAXCPU" ] && [ "$hopA" = 63 ] && [ "$hopB" = 63 ] && ok=1
+	[ "$rx" -ge "$N" ] && cpu_ok "$toA" && cpu_ok "$toB" && [ "$hopA" = 63 ] && [ "$hopB" = 63 ] && ok=1
 	check "$1" "$ok" "rx=$rx/$N cpu_tx=$toA/$toB hlim=${hopA:-none}/${hopB:-none}"
 }
 
@@ -138,6 +140,13 @@ done
 sleep 3
 for d in $A $B; do ping -6 -c 2 -W 1 $d >/dev/null || { echo "ABORT: the router cannot reach $d"; exit 1; }; done
 
+# A route through a gateway gets a flag from every driver that offloads routes at all
+ip -6 route add 2001:db8:113::/64 via $A dev $BR.10; sleep 2
+if [ -z "${NOHW:-}" ] && ! ip -6 route show 2001:db8:113::/64 | grep -q rt_; then
+	echo "SKIP: the driver offloads no routes (NOHW=1 tests the forwarding by the CPU)"; exit 0
+fi
+ip -6 route del 2001:db8:113::/64 via $A dev $BR.10
+
 # 1. The control: who forwards without host routes
 measure $A
 [ "$rx" -ge "$N" ] && ok=1 || ok=0
@@ -154,9 +163,9 @@ ip -6 route add $A/128 dev $BR.10 $LOW; ip -6 route add $B/128 dev $BR.20 $LOW
 sleep 3
 fA=$(ip -6 route show $A/128 | grep -o "rt_[a-z_]*"); fB=$(ip -6 route show $B/128 | grep -o "rt_[a-z_]*")
 measure $A
-[ "$rx" -ge "$N" ] && [ "$toA" -le "$MAXCPU" ] && [ "$hopA" = 63 ] && ok=1 || ok=0
+[ "$rx" -ge "$N" ] && cpu_ok "$toA" && [ "$hopA" = 63 ] && ok=1 || ok=0
 check "2a. host route to A: the switch forwards" "$ok" "rx=$rx/$N cpu_tx=$toA hlim=${hopA:-none} ${fA:-no flag}"
-[ "$rx" -ge "$N" ] && [ "$toB" -le "$MAXCPU" ] && [ "$hopB" = 63 ] && ok=1 || ok=0
+[ "$rx" -ge "$N" ] && cpu_ok "$toB" && [ "$hopB" = 63 ] && ok=1 || ok=0
 check "2b. host route to B: the switch forwards" "$ok" "rx=$rx/$N cpu_tx=$toB hlim=${hopB:-none} ${fB:-no flag}"
 
 # 3. A prefix through the same host, which is a gateway then
@@ -230,7 +239,7 @@ full() {	# <name> [via <gateway>]
 	wrong=$(grep -c "$C" "$T/a")
 	[ "$rx" -ge "$N" ] && [ "$wrong" = 0 ] && ok=1 || ok=0
 	check "$name" "$ok" "rx=$rx/$N, $wrong to the wrong router, /128 ${f:-no flag}, /48 ${p:-no flag}"
-	case "$p" in *rt_offload*) ;; *) echo "NOTE: ${name%%.*}. the /48 through A is not offloaded: the case shows nothing" ;; esac
+	case "${NOHW:+rt_offload}$p" in *rt_offload*) ;; *) echo "NOTE: ${name%%.*}. the /48 through A is not offloaded: the case shows nothing" ;; esac
 }
 full "8a. no router MAC address left: host route to C"
 full "8b. no router MAC address left: C through a gateway" via 2001:db8:30::2

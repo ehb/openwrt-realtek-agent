@@ -1,0 +1,148 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Does an offloaded tc flower rule on a member of a bond act on that member, and on no other?
+#
+# A switch may give frames from a bond the number of the bond instead of that of the port, and a rule on the port then
+# matches nothing, or every member. All rules have skip_sw, so only the switch can act.
+#
+# Runs ON the switch with three cable loops: R1 <-> P1 and R2 <-> P2 (the bond) and R3 <-> P3. The same frames go into
+# both members, to three addresses X, Y and Z, and are counted at P3.
+#   1  no rules                                    2  drop X on R1
+#   3  and drop Y on R2                            4  R1 loses its link and gets it back
+#   5  R1 leaves the bond, a port of the bridge by itself        6  R1 joins again with its rule
+#   7  a rule on the bond itself: refused, or it acts on both members        8  all deleted
+#
+# Usage: bash tc-flower-lag.sh <r1> <p1> <r2> <p2> <r3> <p3>
+#   NOHW=1: rules without skip_sw (reference run on veth pairs)
+set -u
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+R1=${1:-}; P1=${2:-}; R2=${3:-}; P2=${4:-}; R3=${5:-}; P3=${6:-}
+if [ -z "$P3" ]; then
+	echo "Usage: $0 <r1> <p1> <r2> <p2> <r3> <p3>"
+	echo "  Cable loops required: r1-p1, r2-p2 and r3-p3 (all 6 outside any bridge)"
+	exit 2
+fi
+for cmd in ip bridge tc awk tcpdump mausezahn; do
+	command -v "$cmd" >/dev/null 2>&1 || { echo "ABORT: missing $cmd"; exit 1; }
+done
+for p in "$R1" "$P1" "$R2" "$P2" "$R3" "$P3"; do
+	[ -d "/sys/class/net/$p" ] || { echo "ABORT: interface $p not found"; exit 1; }
+	[ ! -e "/sys/class/net/$p/master" ] || { echo "ABORT: $p is in a bridge or a bond"; exit 1; }
+done
+
+BR=br_tcl
+BOND=lag_tcl
+N=5
+SW=skip_sw; [ -n "${NOHW:-}" ] && SW=
+PASS=0
+FAIL=0
+T=$(mktemp -d); TD=
+X=198.51.100.1; Y=198.51.100.2; Z=198.51.100.3
+M3=02:00:00:00:0e:03
+
+cleanup() {
+	trap "" INT TERM
+	[ -n "$TD" ] && kill "$TD" 2>/dev/null
+	for p in "$R1" "$R2" $BOND; do tc qdisc del dev "$p" clsact 2>/dev/null; done
+	for n in tcl_tx tcl_rx; do ip netns del $n 2>/dev/null; done
+	for _ in 1 2 3 4 5 6 7 8 9 10; do	# until the ports are back from the namespaces
+		[ -d "/sys/class/net/$P1" ] && [ -d "/sys/class/net/$P2" ] && [ -d "/sys/class/net/$P3" ] && break
+		sleep 1
+	done
+	sleep 1	# sysfs shows them a moment before ip finds them
+	for p in "$R1" "$R2" "$R3"; do ip link set "$p" nomaster 2>/dev/null; done
+	ip link del $BOND 2>/dev/null; ip link del $BR 2>/dev/null
+	for p in "$R1" "$R2"; do ip link set "$p" up 2>/dev/null; done	# a bond leaves its members down
+	rm -rf "${T:?}"
+}
+trap cleanup EXIT
+trap "exit 130" INT TERM
+
+wait_link() {	# until all three have a link, then for the bond to use it (miimon 100)
+	for _ in $(seq 1 20); do
+		[ "$(cat "/sys/class/net/$R1/carrier" "/sys/class/net/$R2/carrier" "/sys/class/net/$R3/carrier" 2>/dev/null | tr -d '\n')" = 111 ] &&
+			{ sleep 3; return; }
+		sleep 1
+	done
+	echo "ABORT: no link on $R1, $R2 or $R3"; exit 1
+}
+# <name> <want>: N frames to each of X, Y and Z into both members. <want> and what is found: the copies of each at P3,
+# those into R1 first
+probe() {
+	local got i d
+	ip netns exec tcl_rx tcpdump -l -nn -i "$P3" -Q in "udp and dst port 9" >"$T/cap" 2>"$T/caperr" & TD=$!
+	for _ in 1 2 3 4 5 6 7 8 9 10; do grep -q listening "$T/caperr" && break; sleep 1; done
+	for i in 1 2; do
+		d=$P1; [ $i = 2 ] && d=$P2
+		for a in $X $Y $Z; do
+			ip netns exec tcl_tx mausezahn "$d" -q -c $N -d 5m -a 02:00:00:00:0e:0$i -b $M3 -A 192.0.2.$i -B $a \
+				-t udp "sp=2000,dp=9" >/dev/null 2>&1 || { echo "ABORT: mausezahn failed on $d"; exit 1; }
+		done
+	done
+	sleep 1
+	kill "$TD" 2>/dev/null; wait "$TD" 2>/dev/null; TD=
+	got=$(for i in 1 2; do for a in $X $Y $Z; do grep -c "192.0.2.$i.2000 > $a.9:" "$T/cap"; done; done | tr '\n' ' ')
+	got=$(echo "$got" | awk '{print $1, $2, $3, "/", $4, $5, $6}')
+	if [ "$got" = "$2" ]; then
+		PASS=$((PASS + 1)); printf "PASS: %-58s %s\n" "$1" "$got"
+	else
+		FAIL=$((FAIL + 1)); printf "FAIL: %-58s %s\n" "$1" "$got (want $2)"
+	fi
+}
+drop() {	# <device> <address>
+	# shellcheck disable=SC2086
+	tc filter add dev "$1" ingress pref 1 handle 1 protocol ip flower $SW dst_ip "$2" action drop 2>"$T/err"
+}
+
+echo "# tc-flower-lag on $R1-$P1 / $R2-$P2 / $R3-$P3 ($(uname -r), $(date '+%F %T')), copies of X Y Z into $R1 / $R2"
+for p in "$R1" "$R2"; do ip link set "$p" down; done	# a bond takes only ports that are down
+ip link add $BOND type bond mode balance-xor miimon 100 xmit_hash_policy layer2+3 ||
+	{ echo "ABORT: cannot create a bond (kmod-bonding)"; exit 1; }
+for p in "$R1" "$R2"; do ip link set "$p" master $BOND || { echo "ABORT: $p does not join the bond"; exit 1; }; done
+ip link add $BR type bridge vlan_filtering 1 mcast_snooping 0
+ip link set $BOND master $BR; ip link set "$R3" master $BR
+for p in "$R1" "$R2" "$R3" $BOND $BR; do ip link set "$p" up; done
+ip netns add tcl_tx; ip netns add tcl_rx
+for n in tcl_tx tcl_rx; do
+	ip netns exec $n sysctl -qw net.ipv6.conf.all.disable_ipv6=1 net.ipv6.conf.default.disable_ipv6=1 2>/dev/null
+done
+for p in "$P1" "$P2"; do ip link set "$p" netns tcl_tx; ip -n tcl_tx link set "$p" up; done
+ip link set "$P3" netns tcl_rx; ip -n tcl_rx link set "$P3" up
+wait_link
+bridge fdb add $M3 dev "$R3" master static vlan 1
+for p in "$R1" "$R2"; do tc qdisc add dev "$p" clsact || { echo "ABORT: no clsact (kmod-sched)"; exit 1; }; done
+
+probe "1. no rules" "$N $N $N / $N $N $N"
+[ $FAIL = 0 ] || { echo "SUMMARY: PASS=$PASS FAIL=$FAIL"; exit 1; }
+if ! drop "$R1" $X; then
+	echo "SKIP: 2. to 8.: the driver takes no rule on a member of a bond: $(head -1 "$T/err" | cut -c1-90)"
+	echo "SUMMARY: PASS=$PASS FAIL=$FAIL"; exit 0
+fi
+probe "2. X dropped on $R1" "0 $N $N / $N $N $N"
+drop "$R2" $Y || echo "NOTE: 3. no rule on $R2: $(head -1 "$T/err" | cut -c1-90)"
+probe "3. and Y dropped on $R2" "0 $N $N / $N 0 $N"
+
+ip -n tcl_tx link set "$P1" down; sleep 3; ip -n tcl_tx link set "$P1" up; wait_link
+probe "4. $R1 lost its link and has it back" "0 $N $N / $N 0 $N"
+
+ip link set "$R1" nomaster; ip link set "$R1" master $BR; ip link set "$R1" up; wait_link
+probe "5. $R1 left the bond" "0 $N $N / $N 0 $N"
+
+ip link set "$R1" nomaster; ip link set "$R1" down
+ip link set "$R1" master $BOND || { echo "ABORT: $R1 does not join the bond again"; exit 1; }
+ip link set "$R1" up; wait_link
+probe "6. $R1 joined again" "0 $N $N / $N 0 $N"
+
+if tc qdisc add dev $BOND clsact 2>"$T/err" && drop $BOND $Z; then
+	probe "7. Z dropped on the bond" "0 $N 0 / $N 0 0"
+	tc qdisc del dev $BOND clsact
+else
+	echo "NOTE: 7. no rule on the bond itself: $(head -1 "$T/err" | cut -c1-90)"
+fi
+
+for p in "$R1" "$R2"; do tc filter del dev "$p" ingress; done
+probe "8. all deleted" "$N $N $N / $N $N $N"
+
+echo "SUMMARY: PASS=$PASS FAIL=$FAIL"
+[ "$FAIL" -eq 0 ]

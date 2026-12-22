@@ -83,7 +83,7 @@ pings() {
 		if [ "$ns" = - ]; then out=$(ping -c $N -i 0.05 -W 1 -M do -s $((s - 28)) "$to" 2>&1)
 		else out=$(ip netns exec "$ns" ping -c $N -i 0.05 -W 1 -M do -s $((s - 28)) "$to" 2>&1); fi
 		rx=$(echo "$out" | awk -F', ' '/received/{gsub(/[^0-9]/,"",$2); print $2 + 0; f = 1} END{if (!f) print 0}')
-		echo "$out" | grep -q "wrong data byte" && bad="$bad $s:damaged"
+		echo "$out" | grep -q "wrong data byte" && { bad="$bad $s:damaged"; echo "      - $s: $(echo "$out" | grep "wrong data byte" | head -1)"; }
 		[ "$rx" = $N ] || bad="$bad $s:$rx/$N"
 	done
 }

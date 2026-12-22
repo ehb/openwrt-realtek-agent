@@ -25,6 +25,7 @@
 #
 # Usage: bash lag-hw.sh <r1> <p1> <r2> <p2> <r3> <p3>
 #   NOHW=1: do not ask for hardware forwarding (reference run on veth pairs)
+#   HASH=encap2+3 NOHW=1: with a policy no family offloads, the bond runs in software and has to work all the same
 set -u
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 
@@ -50,6 +51,7 @@ done
 PASS=0
 FAIL=0
 FLOWS=16
+HASH=${HASH:-layer2+3}
 PER=4
 TOTAL=$((FLOWS * PER))
 BR=br_lag
@@ -140,7 +142,7 @@ D() { echo "$P1=$C1 $P2=$C2 of $TOTAL"; }
 
 echo "# lag-hw on $R1-$P1 / $R2-$P2 / $R3-$P3 ($(uname -r), $(date '+%F %T'))"
 for p in "$R1" "$R2"; do ip link set "$p" down; done	# a bond takes only ports that are down
-ip link add lag_sw type bond mode balance-xor miimon 100 xmit_hash_policy layer2+3 ||
+ip link add lag_sw type bond mode balance-xor miimon 100 xmit_hash_policy "$HASH" ||
 	{ echo "ABORT: cannot create a bond (kmod-bonding)"; exit 1; }
 for p in "$R1" "$R2"; do ip link set "$p" master lag_sw || { echo "ABORT: $p does not join the bond"; exit 1; }; done
 ip link add $BR address "$RMAC" type bridge vlan_filtering 0 mcast_snooping 0
@@ -247,7 +249,7 @@ if command -v mausezahn >/dev/null 2>&1; then
 		check "11b. layer3+4: they use both, forwarded by the switch" $ok "$(UD)"
 	fi
 	for p in "$R1" "$R2"; do ip link set "$p" nomaster; ip link set "$p" down; done
-	ip link set lag_sw type bond xmit_hash_policy layer2+3
+	ip link set lag_sw type bond xmit_hash_policy "$HASH"
 	for p in "$R1" "$R2"; do ip link set "$p" master lag_sw; ip link set "$p" up; done
 	wait_link "$R1" "$R2"
 else

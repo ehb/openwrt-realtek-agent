@@ -70,6 +70,7 @@ without arguments a script prints its usage.
 | `l2-bucket.sh` | 2 | More addresses in one bucket of the L2 table than it and the CAM take: all get their frames, move and are flushed; the same for the addresses of standalone ports |
 | `l3-hw-contract.sh` | 2 | IPv4 and IPv6 routed by the switch: TTL, Time Exceeded, frames for another MAC address are bridged, longest prefix in any order |
 | `l3-ipv6-host-route.sh` | 2 | IPv6 host routes to a device, without a gateway: forwarded by the switch in both directions, and nothing left once deleted |
+| `l3-ipv4-host-route.sh` | 2 | The same for IPv4 (openwrt#27702), and a host route that moves from one device to another |
 | `l3-mtu.sh` | 2 | Routed packets larger than the MTU of the way out: fragmented, or refused with ICMP, and forwarded by the switch again once the MTU is back; jumbo frames into a network with 1500 |
 | `l3-forwarding-off.sh` | 2 | No hardware routing where Linux does not forward: `ip_forward=0` before and after the route, forwarding off on the ingress device, IPv6 `all.forwarding=0` |
 | `l3-standalone-vlan-routing.sh` | 1 | Routing between VLAN uppers of one standalone port, received tagged. First after a cold boot |
@@ -85,6 +86,8 @@ without arguments a script prints its usage.
 | `l3-write-failure.sh` | 2 | Routes recover from a table write that fails, and no old gateway comes back. Needs a test kernel with `l3-write-failure.diff`, skipped without |
 | `tc-vs-l3.sh` | 2 | tc flower against routes: drop and trap win whichever came first, counters start at 0, `pref` order, full tables |
 | `tc-flower.sh` | 2 | Every key of a tc flower rule matches what it says and nothing else; pass, trap, mirror and the counter |
+| `tc-flower-lag.sh` | 3 | A tc flower rule on a member of a bond acts on that member only, also after it lost its link, left and joined again |
+| `tc-flower-many.sh` | 2 | tc flower rules until the table is full, deleted and added again; overlapping ones in random order: `pref` decides, never the order of adding |
 | `tc-rate.sh` | 2 | Police on a port, for one address and for broadcasts, and a root tbf: the rate, and that others are not limited |
 | `lag-hw.sh` | 3 | Bond of the first two loops: both members used, hash policies, failover, joining and leaving, routing |
 | `lag-multicast.sh` | 3 | A multicast group on that bond: every frame once while members fail, leave and join, and nothing once the group is deleted |

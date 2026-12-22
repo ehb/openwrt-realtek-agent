@@ -274,7 +274,7 @@ for n in 0 1 2; do
 	}' "$T/h$n"
 done >"$T/seen"
 awk -F';' -v OFS=';' '
-	NR == FNR {k = $1 ";" $2 ";" $3; c[k]++; v[k] = $4; next}
+	FILENAME == ARGV[1] {k = $1 ";" $2 ";" $3; c[k]++; v[k] = $4; next}
 	!($1 in n) {o[++m] = $1}
 	{n[$1]++; w = ""}
 	$7 == "skip" {s[$1] = $2; next}

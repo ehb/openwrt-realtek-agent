@@ -126,11 +126,13 @@ for n in 1 2; do
 	ip netns exec tcf_$n sysctl -qw net.ipv6.conf.all.disable_ipv6=1 net.ipv6.conf.default.disable_ipv6=1 2>/dev/null
 	ip -n tcf_$n link set "$d" up
 done
-for _ in $(seq 1 15); do
-	[ "$(cat "/sys/class/net/$S1/carrier" 2>/dev/null)$(cat "/sys/class/net/$S2/carrier" 2>/dev/null)" = 11 ] && break
-	sleep 1
-done
-[ "$(cat "/sys/class/net/$S1/carrier")$(cat "/sys/class/net/$S2/carrier")" = 11 ] || { echo "ABORT: no link on $S1 or $S2"; exit 1; }
+# All four ends: a switch port still shows its old link for a second after the move of the other end took it down
+links() {
+	{ cat "/sys/class/net/$S1/carrier" "/sys/class/net/$S2/carrier"
+	ip netns exec tcf_1 cat "/sys/class/net/$H1/carrier"; ip netns exec tcf_2 cat "/sys/class/net/$H2/carrier"; } 2>/dev/null | tr -d '\n'
+}
+for _ in $(seq 1 20); do [ "$(links)" = 1111 ] && break; sleep 1; done
+[ "$(links)" = 1111 ] || { echo "ABORT: no link on $H1, $S1, $S2 or $H2"; exit 1; }
 tc qdisc add dev "$S1" clsact || { echo "ABORT: no clsact (kmod-sched)"; exit 1; }
 if ! tc filter add dev "$S1" ingress pref 1 protocol ip flower dst_ip 192.0.2.99 action drop 2>"$T/err"; then
 	echo "ABORT: no flower rule possible: $(head -1 "$T/err")"; exit 1
@@ -288,7 +290,7 @@ tcpdump -r "$T/cap" -n -xx 2>/dev/null | awk '
 	/^[0-9]/ { out(); h = ""; next }
 	{ sub(/^[ \t]*0x[0-9a-f]+:/, ""); gsub(/[ \t]/, ""); h = h $0 }
 	END { out() }' | while read -r x; do echo $((0x$x)); done | sort -n | uniq -c | awk '{print $2, $1}' >"$T/seen"
-awk -F';' 'NR == FNR {split($0, x, " "); seen[x[1]] = x[2]; next}
+awk -F';' 'FILENAME == ARGV[1] {split($0, x, " "); seen[x[1]] = x[2]; next}
 	!($2 in n) {order[++k] = $2}
 	{n[$2]++; if ($4 ~ /^ok/) next
 	 if ($4 ~ /^bad/) {bad[$2] = bad[$2] ", " $3 ": " $4; next}

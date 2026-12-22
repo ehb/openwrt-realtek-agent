@@ -10,7 +10,7 @@ are in the git history.
 | RTL839x | RTL8393M, NETGEAR GS750E | b46cd5b9d | 5 of 25 green | [rtl839x.md](rtl839x.md#netgear-gs750e) |
 | RTL839x | RTL8393M, NETGEAR GS750E | c943fbc8b | IPv6 host routes only, 5/10 cases on main and 10/10 with [#27611](https://github.com/openwrt/openwrt/pull/27611) | [rtl839x.md](rtl839x.md#netgear-gs750e) |
 | RTL930x | | | nobody yet | |
-| RTL931x | | | nobody yet | |
+| RTL931x | RTL9311 | not noted, 2026-12-22 | 8 of 18 green, 15 skipped or aborted | [rtl931x.md](rtl931x.md) |
 
 ## Adding yours
 

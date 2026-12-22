@@ -128,6 +128,8 @@ if [ -n "$PREP" ]; then
 		/etc/init.d/firewall stop >/dev/null 2>&1 && echo "# -p: firewall stopped"
 	fi
 	for p in $PORTS $FREE; do
+		# netifd disables IPv6 on bridge ports; a port on its own without it keeps IPv6 routing in software
+		echo 0 2>/dev/null >"/proc/sys/net/ipv6/conf/$p/disable_ipv6"
 		[ -e "/sys/class/net/$p/master" ] || continue
 		echo "# -p: $p out of $(basename "$(readlink "/sys/class/net/$p/master")")"
 		ip link set "$p" nomaster
@@ -174,12 +176,12 @@ lack() { miss="$miss
 #   $1, for $2"; }
 command -v tcpdump >/dev/null 2>&1 || lack tcpdump "most tests"
 command -v mausezahn >/dev/null 2>&1 || lack mausezahn "most tests"
-command -v tc >/dev/null 2>&1 || lack "tc-full or tc-tiny" "tc-flower, tc-rate, tc-vs-l3, qos-ets-qtbf, port-congestion, bridge-basics"
+command -v tc >/dev/null 2>&1 || lack "tc-full or tc-tiny" "tc-flower, tc-flower-many, tc-flower-lag, tc-rate, tc-vs-l3, qos-ets-qtbf, port-congestion, bridge-basics"
 command -v ethtool >/dev/null 2>&1 || lack ethtool-full "eth-tx-reclaim, tc-flower, qos-ets-qtbf, port-congestion"
 have_mod bonding || lack kmod-bonding "lag-hw, lag-multicast, bridge-basics, port-separation"
 have_mod macvlan || lack kmod-macvlan "host-delivery, fdb-cross-db-vlan, bridge-vrrp, l2-bucket, tc-rate"
 have_mod dummy || lack kmod-dummy "l3-bridge-vid, l3-ipv6-host-route"
-have_mod cls_flower || lack kmod-sched-flower "tc-flower, tc-rate, tc-vs-l3, bridge-basics"
+have_mod cls_flower || lack kmod-sched-flower "tc-flower, tc-flower-many, tc-flower-lag, tc-rate, tc-vs-l3, bridge-basics"
 have_mod sch_tbf || lack kmod-sched-core "tc-rate, port-congestion, qos-ets-qtbf"
 have_mod sch_ets || lack kmod-sched-ets "qos-ets-qtbf"
 have_mod vrf || lack kmod-vrf "qos-ets-qtbf"
@@ -202,6 +204,7 @@ list() {
 	echo "bridge-qinq 2 $R1 $P1 $R2 $P2"
 	echo "l3-hw-contract 2 $R1 $P1 $R2 $P2"
 	echo "l3-ipv6-host-route 2 $R1 $P1 $R2 $P2"
+	echo "l3-ipv4-host-route 2 $R1 $P1 $R2 $P2"
 	echo "l3-mtu 2 $R1 $P1 $R2 $P2"
 	echo "l3-forwarding-off 2 $R1 $P1 $R2 $P2"
 	echo "l3-vlan-separation 2 $R1 $P1 $R2 $P2"
@@ -210,6 +213,7 @@ list() {
 	echo "l3-isolation 2 $R1 $P1 $R2 $P2"
 	echo "tc-vs-l3 2 $R1 $P1 $R2 $P2"
 	echo "tc-flower 2 $P1 $R1 $R2 $P2"
+	echo "tc-flower-many 2 $P1 $R1 $R2 $P2"
 	echo "tc-rate 2 $P1 $R1 $R2 $P2"
 	echo "l3-write-failure 2 $R1 $P1 $R2 $P2"
 	echo "qos-ets-qtbf 2 $P1 $R1 $R2 $P2"
@@ -219,6 +223,7 @@ list() {
 	echo "l3-gateway-idle 2 $R1 $P1 $R2 $P2"
 	echo "l3-gateway-move 3 $R1 $P1 $R2 $P2 $R3 $P3"
 	echo "lag-hw 3 $R1 $P1 $R2 $P2 $R3 $P3"
+	echo "tc-flower-lag 3 $R1 $P1 $R2 $P2 $R3 $P3"
 	echo "lag-multicast 3 $R1 $P1 $R2 $P2 $R3 $P3"
 }
 
@@ -239,7 +244,7 @@ state() {
 }
 # Which tests these are: the commit, if whoever copied them here left it in VERSION (see README.md), and a checksum
 VER=$(cat "$DIR/VERSION" 2>/dev/null || git -C "$DIR" log -1 --format=%h -- . 2>/dev/null)
-VER="${VER:-of unknown version} (sum $(cat "$DIR"/*.sh | md5sum | cut -c1-8))"
+VER="${VER:-of unknown version} (sum $(LC_ALL=C; cat "$DIR"/*.sh | md5sum | cut -c1-8))"
 KBAD='WARNING:|BUG:|Oops|Call Trace|refcount|use-after-free|possible (circular|recursive)|inconsistent lock state|blocked for more than|rcu.*stall|unregister_netdevice: waiting'
 
 echo "# run-all, tests $VER, on $* ${FREE:+free $FREE }($(uname -r), $(sed -n 's/^DISTRIB_REVISION=//p' /etc/openwrt_release 2>/dev/null | tr -d "'\""), $(date '+%F %T'), up $(cut -d. -f1 /proc/uptime) s)"

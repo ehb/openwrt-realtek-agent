@@ -58,6 +58,9 @@ TEST lines, not rc, and grep the logs for "command not found", "Unknown device t
   2nd_vlan_push inherits a failure from the case before it.
 
 - `mausezahn -t udp dp=...` without `sp=` sends from port 0, which RTL931x drops.
+- `mausezahn -B <first>-<last>` (and `-A`) sends every address with its bytes reversed on big-endian CPUs.
+- awk `NR == FNR` takes the second file for the first when that one is empty: "nothing arrived" turns green. Use
+  `FILENAME == ARGV[1]`, and run each new test once with an empty capture.
 - `ping -w` ends at the first ICMP error, so it sends fewer frames than you planned: count what was sent.
 
 **Set-up**
