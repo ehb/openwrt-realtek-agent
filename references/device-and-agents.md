@@ -22,16 +22,26 @@
 
 ## The build-and-flash agent
 
-One per session on a cheaper model, reused by messages. Brief it once in a file:
+One per test device, on a cheaper model, as a session of its own: it takes orders by message and outlives the main session.
+Its brief is this section plus a sheet with your scripts, ports and addresses (`build-agent-template.md`):
 
 - **Limits:** only the test device, nothing public, no driver code, no commits. Fails twice the same way: stop and report.
 - **Build:** script, image name, log, and how to see success (an "Image" line, no "FAILED"; not the exit code alone).
 - **Device:** flash script, cable and port checks before.
 - **Tests:** where they come from (a commit, not the working tree), how to start them detached, where results go.
-- **Report:** about 15 lines: image and checksum, uptime, verdict per test, failed cases and driver messages verbatim, kernel
+- **Something unexpected: report it at once**, when that one test is done, not at the end of the order. That is a red case
+  that is not red on the control, an abort, a kernel warning, a reboot, a new compiler warning, and also green where red was
+  expected. Quote the lines, then go on, unless the order says stop. Fetch the log and dmesg of that test before the next flash.
+- **A run that stands still:** know when the next line of its log is due, and look then. If it does not come, report the last
+  lines and the state of the device; do not kill or restart it.
+- **Watchers:** end every monitor and wait loop of your own before a report; one per script that still runs.
+- **Device time:** more than 15 minutes for one item, and the order neither says how long nor why: ask first.
+- **Order of work:** fixes for open pull requests first, then device images, then compile checks.
+- **Report:** about 15 lines, plus the lines the order wants verbatim: image and checksum, uptime, verdict per test, failed cases and driver messages verbatim, kernel
   warnings, what did not run. **No interpretation**: an agent that explains its results tends to explain them away.
 
-Each order names image, tests in order, where to write, and what to do when something unexpected shows up.
+Each order names image, tests in order **with the result you expect of each**, where to write, and whether to stop when one
+differs; for a long run also how long it takes. Answer a report of something unexpected right away: go on, stop, or a new order.
 
 **Unattended series** need a lease tied to the script (exit trap, process id), a deadline for every wait, and a check of
 `/proc/sys/kernel/random/boot_id`: a reboot is a result, not a reason to stop. One queue in one script, not two that wait for

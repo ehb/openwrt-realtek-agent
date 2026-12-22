@@ -57,11 +57,16 @@ TEST lines, not rc, and grep the logs for "command not found", "Unknown device t
 - `tc_actions` mirred_egress_to_ingress needs `act_ct`, which OpenWrt does not package: leave it out (`TESTS=`).
   2nd_vlan_push inherits a failure from the case before it.
 
+- `mausezahn -t udp dp=...` without `sp=` sends from port 0, which RTL931x drops.
+- `ping -w` ends at the first ICMP error, so it sends fewer frames than you planned: count what was sent.
+
 **Set-up**
 - **Both ends of a loop share the switch MAC**, and with it the IPv6 link-local address. DAD fails on the side that comes
   up later, neighbours point at the switch itself, and cases flip with link timing. Give the host ports a MAC of their own
   while all test ports are down, then wait until no address is tentative (`STABLE_MAC_ADDRS` comes too late). Leave the
   switch ports on the switch MAC, or routes out of them stay in software on families with a single one.
+- **The bridge of the router has that link-local address too.** Move the far ends into their namespaces before you create it:
+  if its DAD fails, the kernel cannot solicit IPv6 neighbours, and a gateway that is alive ends up `FAILED`.
 - **A loop is a poor test bed for routing.** Both ends share one L2 table: a frame routed out of one port comes back in
   at the other, finds the static next hop entry there and is dropped for isolation, and the drop counter blames the
   wrong hop. Use a separate host with a MAC of its own per VLAN device. With a loop, let the driver look up standalone

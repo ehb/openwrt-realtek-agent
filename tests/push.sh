@@ -6,14 +6,23 @@
 # the directory differs from it), and run-all.sh prints it with a checksum of the scripts; the same checksum is compared
 # here. The target directory is emptied first: a /tmp directory is gone after every reboot anyway.
 #
-# Usage: bash push.sh <ssh target> [<directory on the switch>]     e.g. bash push.sh root@switch /root/tests
+# Usage: bash push.sh <ssh target> [<directory on the switch> [<commit>]]     e.g. bash push.sh root@switch /tmp/tests HEAD
+#   <commit>: the tests as they are in that commit; without it, as they are in this directory now
 set -u
-TARGET=${1:-}; DEST=${2:-/root/tests}
+TARGET=${1:-}; DEST=${2:-/root/tests}; COMMIT=${3:-}
 [ -n "$TARGET" ] || { sed -n '9s/^# \{0,1\}//p' "$0"; exit 2; }
 case "$DEST" in /*/?*) ;; *) echo "ABORT: $DEST is no directory of its own (say /root/tests)"; exit 2 ;; esac
 DIR=$(cd "$(dirname "$0")" && pwd)
 VER=$(git -C "$DIR" log -1 --format=%h -- . 2>/dev/null)
 [ -n "$VER" ] && [ -n "$(git -C "$DIR" status --porcelain -- . 2>/dev/null)" ] && VER="$VER+changes"
+if [ -n "$COMMIT" ]; then
+	VER=$(git -C "$DIR" rev-parse --short "$COMMIT^{commit}") || { echo "ABORT: no commit $COMMIT"; exit 1; }
+	SRC=$(mktemp -d); trap 'rm -rf "${SRC:?}"' EXIT
+	# as committed: with autocrlf set, git on Windows would write CR LF into the archive
+	git -C "$DIR" -c core.autocrlf=false archive "$COMMIT" . | tar -C "$SRC" -xf - && [ -f "$SRC/run-all.sh" ] ||
+		{ echo "ABORT: no tests in commit $COMMIT"; exit 1; }
+	DIR=$SRC
+fi
 SUM=$(cat "$DIR"/*.sh | md5sum | cut -c1-8)
 tar -C "$DIR" -cf - --exclude=VERSION . |
 	ssh "$TARGET" "rm -rf '$DEST' && mkdir -p '$DEST' && tar -C '$DEST' -xf - &&

@@ -28,9 +28,6 @@ Cases passed:
 | `l3-vlan-separation` | 13/13 | 13/13 |
 | `l3-write-failure` | skipped* | 16/16* |
 | `lag-hw` | 14/15 | 15/15 |
-
-Added since: `bridge-multicast` M11 (UDP from source port 0) passes on main b4e9ce138 (2026-12-22), and `host-delivery` 3e to 8e
-fail on main with 3a to 8a, as the second address never reaches the CPU.
 | `nexthop-conflicts` | 5/9 | 9/9 |
 | `port-separation` | 7/9 | 9/9 |
 | `qos-ets-qtbf` | abort | skipped |
@@ -38,6 +35,11 @@ fail on main with 3a to 8a, as the second address never reaches the CPU.
 | `tc-rate` | 2/2 | 2/2 |
 | `tc-vs-l3` | 10/12 | 10/12 |
 | `two-bridges` | 2/6 | 4/6 |
+
+Added since: `bridge-multicast` M11 (UDP from source port 0) passes on main b4e9ce138 (2026-12-22), and `host-delivery` 3e to 8e
+fail on main with 3a to 8a, as the second address never reaches the CPU.
+On main 228299a66 (2026-12-22) `tc-flower` passes 46 of 48: the `vlan_id` cases are fixed by openwrt#27619. Red are A6 (rules are
+placed in the order they were added, as in `tc-vs-l3` 9 and 10) and a `protocol ip` rule that also matches tagged frames.
 
 \* With `l3-write-failure.diff`, in a kernel of its own; not tried on main.
 

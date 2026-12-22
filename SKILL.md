@@ -12,7 +12,7 @@ Aims: hardening and refactoring before new features, one solution for all SoC fa
 | `references/upstream-check.md` | a patch, a build for a PR, a comment |
 | `references/driver-notes.md` | changing `rtl_otto` or `rteth` |
 | `references/testing.md` | running a test; **in full** before you interpret a red one |
-| `references/device-and-agents.md` | flashing, or briefing a build agent |
+| `references/device-and-agents.md` | flashing, or briefing a build agent (sheet to fill in: `references/build-agent-template.md`) |
 | `tests/README.md` | running or adding our own hardware tests |
 
 ## 1. Before writing code
@@ -70,7 +70,7 @@ Aims: hardening and refactoring before new features, one solution for all SoC fa
 ## 5. Working with agents
 
 - One build-and-flash agent on a cheaper model, reused by messages. It builds, flashes, tests and reports raw results;
-  it does not interpret or commit. Judgment, code and texts stay in the main session.
+  it does not interpret or commit, and it reports a surprise at once. Judgment, code and texts stay in the main session.
 - Device image first, compile checks while the device tests, other subtargets once at the very end.
 - A lease file per test device. Test device, not production, with the serial console attached.
 - **A free test device answers questions.** Measure what is unclear instead of guessing or asking; only design decisions

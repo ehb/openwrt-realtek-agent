@@ -15,7 +15,7 @@ forwards between the loop ports, has addresses and routes from 192.0.0.0/16, 198
 Copy the directory to the switch with `push.sh`: a tar stream over ssh (dropbear has no scp), with the commit it is
 from in `VERSION` and a checksum compared on both sides. Then run them there:
 
-    bash push.sh root@switch /root/tests
+    bash push.sh root@switch /root/tests [<commit>]
 
     bash run-all.sh -p <r1> <p1> <r2> <p2> <r3> <p3>   one to three loops, right after a cold boot
       -p                 stop the firewall and take the ports out of their bridges, until the next reboot
