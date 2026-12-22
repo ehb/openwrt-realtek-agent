@@ -20,6 +20,7 @@
 # Usage: bash bridge-unaware-isolation.sh <p1> <p2> <p3> <p4>
 set -u
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+. "$(dirname "$0")/lib.sh" || exit 1
 
 P1=${1:-}; P2=${2:-}; P3=${3:-}; P4=${4:-}
 if [ -z "$P1" ] || [ -z "$P2" ] || [ -z "$P3" ] || [ -z "$P4" ]; then
@@ -72,13 +73,6 @@ cleanup() {
 trap cleanup EXIT
 trap "exit 130" INT TERM
 
-wait_carrier() {
-	for i in $(seq 1 15); do
-		[ "$(cat "/sys/class/net/$P1/carrier" 2>/dev/null)$(cat "/sys/class/net/$P3/carrier" 2>/dev/null)" = 11 ] && break
-		sleep 1
-	done
-	sleep 2
-}
 
 echo "# bridge-unaware-isolation on $P1-$P2 / $P3-$P4 ($(uname -r), $(date '+%F %T'))"
 
@@ -103,7 +97,8 @@ ip -n bu_n2 link set "$P4" address "$SHARED_MAC"
 ip -n bu_n2 link set "$P4" up
 ip -n bu_n2 addr add 198.51.102.2/24 dev "$P4"
 
-wait_carrier
+need_link "$P1" "$P3" "bu_n1:$P2" "bu_n2:$P4"
+sleep 2
 
 # Learn SHARED_MAC on br_u1, then on br_u2, then ping both back-to-back
 ping -c 3 -i 0.1 -W 1 -q 198.51.101.2 >/dev/null 2>&1 || true

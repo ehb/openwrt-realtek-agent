@@ -15,12 +15,15 @@
 #   O1  prefixes of different length that overlap, drop and trap, added in random order: each address is treated as the
 #       first rule by pref says                       O2  the same after some were deleted and others added
 #   O3  all deleted again
+#   X1  rules that need different templates on one port, IPv4 and IPv6 addresses around one for all frames: all are
+#       taken, and the one for all frames keeps the last from acting    X2  without it, that last one acts
 #
 # Usage: bash tc-flower-many.sh <h1> <s1> <s2> <h2>
 #   MAX=<n>: stop F1 there (default 1100)     SEED=<n>: another random order for O1 and O2 (default 1)
 #   NOHW=1: rules without skip_sw (reference run on veth pairs)
 set -u
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+. "$(dirname "$0")/lib.sh" || exit 1
 
 H1=${1:-}; S1=${2:-}; S2=${3:-}; H2=${4:-}
 if [ -z "$H1" ] || [ -z "$S1" ] || [ -z "$S2" ] || [ -z "$H2" ]; then
@@ -68,6 +71,7 @@ trap "exit 130" INT TERM
 addr() { echo "198.18.$(($1 / 256)).$(($1 % 256))"; }	# <number>
 # <first> <last>: one frame to each address from H1. The numbers that arrive at H2, sorted, go to $T/got, one line per copy
 probe() {
+	: >"$T/caperr"	# the last one says "listening" as well
 	ip netns exec tcm_2 tcpdump -l -nn -i "$H2" -Q in "udp dst port 9 and ether src $M1" >"$T/cap" 2>"$T/caperr" & TD=$!
 	for _ in 1 2 3 4 5 6 7 8 9 10; do grep -q listening "$T/caperr" && break; sleep 1; done
 	# not with mausezahn: on big-endian CPUs it sends the addresses of a range with their bytes reversed
@@ -111,13 +115,7 @@ ip -n tcm_1 link set "$H1" address $M1
 ip -n tcm_1 addr add 192.0.2.1/24 dev "$H1"
 ip -n tcm_1 neigh add 192.0.2.254 lladdr $M2 dev "$H1" nud permanent
 ip -n tcm_1 route add 198.18.0.0/15 via 192.0.2.254 || { echo "ABORT: no route in the namespace"; exit 1; }
-# All four ends: a switch port still shows its old link for a second after the move of the other end took it down
-links() {
-	{ cat "/sys/class/net/$S1/carrier" "/sys/class/net/$S2/carrier"
-	ip netns exec tcm_1 cat "/sys/class/net/$H1/carrier"; ip netns exec tcm_2 cat "/sys/class/net/$H2/carrier"; } 2>/dev/null | tr -d '\n'
-}
-for _ in $(seq 1 20); do [ "$(links)" = 1111 ] && break; sleep 1; done
-[ "$(links)" = 1111 ] || { echo "ABORT: no link on $H1, $S1, $S2 or $H2"; exit 1; }
+need_link "$S1" "$S2" "tcm_1:$H1" "tcm_2:$H2"
 sleep 2
 bridge fdb add $M2 dev "$S2" master static vlan 1
 tc qdisc add dev "$S1" clsact || { echo "ABORT: no clsact (kmod-sched)"; exit 1; }
@@ -131,10 +129,11 @@ probe 1 $n; seq 1 $n | sed 's/$/ 1/' >"$T/want"
 compare "control: no rules" "$n addresses"
 [ $FAIL = 0 ] || { echo "SUMMARY: PASS=$PASS FAIL=$FAIL"; exit 1; }
 
-# --- F: address i has the rule with pref 5000 - i, so that every new rule goes before the others ---
+# --- F: address i has the rule with pref 5000 - i, so that every new rule goes before the others. With both addresses, as
+# on some chips such a rule fits half of the blocks only, and one with a single address all of them ---
 fill() {	# <first> <last> <step>
 	for i in $(seq "$1" "$3" "$2"); do
-		echo "filter add dev $S1 ingress pref $((5000 - i)) handle 1 protocol ip flower $SW dst_ip $(addr "$i") action drop"
+		echo "filter add dev $S1 ingress pref $((5000 - i)) handle 1 protocol ip flower $SW src_ip 192.0.2.1 dst_ip $(addr "$i") action drop"
 	done >"$T/batch"
 	batch
 }
@@ -172,6 +171,7 @@ fi
 # Address 1 has the rule with the last pref. Frames to it all the time, and none may get through.
 sent() { ip netns exec tcm_1 cat "/sys/class/net/$H1/statistics/tx_packets"; }
 taken | awk -v d="$S1" '$1 != 4999 {print "filter del dev " d " ingress pref " $1}' >"$T/batch"
+: >"$T/caperr"	# the last one says "listening" as well
 ip netns exec tcm_2 tcpdump -l -nn -i "$H2" -Q in "udp dst port 9 and dst 198.18.0.1" >"$T/cap" 2>"$T/caperr" & TD=$!
 for _ in 1 2 3 4 5 6 7 8 9 10; do grep -q listening "$T/caperr" && break; sleep 1; done
 ip netns exec tcm_1 mausezahn "$H1" -q -c 0 -p 1000 -a $M1 -b $M2 -A 192.0.2.1 -B 198.18.0.1 -t udp "sp=2000,dp=9" >/dev/null 2>&1 & MZ=$!
@@ -226,6 +226,25 @@ compare "O2. some deleted, others added" "$what"
 
 tc filter del dev "$S1" ingress; : >"$T/rules"; model; probe $B $((B + 63))
 compare "O3. all deleted" "64 addresses"
+
+# --- X: a chip has the templates for IPv4 and for IPv6 addresses in different blocks, and may hit one rule in each ---
+cat >"$T/batch" <<EOF
+filter add dev $S1 ingress pref 10 handle 1 protocol ip flower $SW src_ip 192.0.2.1 dst_ip $(addr 1) action drop
+filter add dev $S1 ingress pref 20 handle 1 protocol ipv6 flower $SW src_ip 2001:db8::1 action drop
+filter add dev $S1 ingress pref 30 handle 1 protocol all flower $SW src_mac $M1 action $THROUGH
+filter add dev $S1 ingress pref 40 handle 1 protocol ip flower $SW src_ip 192.0.2.1 dst_ip $(addr 2) action drop
+EOF
+batch; have=$(taken | wc -l)
+if [ "$have" = 4 ]; then
+	probe 1 32; seq 1 32 | awk '{print $1, $1 == 1 ? 0 : 1}' >"$T/want"
+	compare "X1. IPv4, IPv6, all frames, IPv4" "all 4 rules taken"
+	tc filter del dev "$S1" ingress pref 30
+	probe 1 32; seq 1 32 | awk '{print $1, $1 <= 2 ? 0 : 1}' >"$T/want"
+	compare "X2. the one for all frames deleted" "32 addresses"
+else
+	FAIL=$((FAIL + 1))
+	printf "FAIL: %-58s %s\n" "X1. IPv4, IPv6, all frames, IPv4" "only $have of 4 rules taken: $(grep -v '^We have an error\|^Command failed' "$T/err" | head -1 | cut -c1-90)"
+fi
 
 echo "SUMMARY: PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]

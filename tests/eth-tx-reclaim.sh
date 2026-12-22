@@ -18,6 +18,7 @@
 # Usage: bash eth-tx-reclaim.sh <r1> <p1>
 set -u
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+. "$(dirname "$0")/lib.sh" || exit 1
 
 R1=${1:-}; P1=${2:-}
 [ -n "$R1" ] && [ -n "$P1" ] || { echo "Usage: $0 <r1> <p1>   (a cable loop, both outside any bridge)"; exit 2; }
@@ -71,8 +72,7 @@ ip netns add txr; ip link set "$P1" netns txr
 ip netns exec txr sysctl -qw net.ipv6.conf.all.disable_ipv6=1 net.ipv6.conf.default.disable_ipv6=1 2>/dev/null
 ip -n txr addr add 192.0.2.1/24 dev "$P1"; ip -n txr link set "$P1" up
 ip -n txr neigh replace 192.0.2.2 lladdr 02:00:00:00:00:77 dev "$P1" nud permanent
-for _ in $(seq 1 15); do [ "$(cat "/sys/class/net/$R1/carrier" 2>/dev/null)" = 1 ] && break; sleep 1; done
-[ "$(cat "/sys/class/net/$R1/carrier")" = 1 ] || { echo "ABORT: no link on $R1"; exit 1; }
+need_link "$R1" "txr:$P1"
 sleep 2
 ip link set $BR down; sleep 2
 

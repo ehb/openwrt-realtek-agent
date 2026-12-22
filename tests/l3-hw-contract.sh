@@ -21,6 +21,7 @@
 # Usage: bash l3-hw-contract.sh <r1> <p1> <r2> <p2>
 set -u
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+. "$(dirname "$0")/lib.sh" || exit 1
 
 R1=${1:-}; P1=${2:-}; R2=${3:-}; P2=${4:-}
 if [ -z "$R1" ] || [ -z "$P1" ] || [ -z "$R2" ] || [ -z "$P2" ]; then
@@ -148,10 +149,7 @@ ip -n l3c_cl -6 addr add 2001:db8:20::2/64 dev "$P2" nodad
 ip -n l3c_cl route add default via 192.0.20.1
 ip -n l3c_cl -6 route add default via 2001:db8:20::1
 
-for i in $(seq 1 15); do
-	[ "$(cat "/sys/class/net/$R1/carrier" 2>/dev/null)$(cat "/sys/class/net/$R2/carrier" 2>/dev/null)" = 11 ] && break
-	sleep 1
-done
+need_link "$R1" "$R2" "l3c_gw:$P1" "l3c_cl:$P2"
 sleep 3
 
 for d in $BR.10 $BR.20; do

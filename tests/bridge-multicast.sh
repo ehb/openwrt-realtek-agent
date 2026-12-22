@@ -27,6 +27,7 @@
 # Usage: bash bridge-multicast.sh <s1> <h1> <s2> <h2>
 set -u
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+. "$(dirname "$0")/lib.sh" || exit 1
 
 S1=${1:-}; H1=${2:-}; S2=${3:-}; H2=${4:-}
 if [ -z "$S1" ] || [ -z "$H1" ] || [ -z "$S2" ] || [ -z "$H2" ]; then
@@ -138,11 +139,7 @@ bridge vlan add vid 10 dev $BR self
 ip link set $BR up
 ip link add link $BR name $BR.10 type vlan id 10; ip link set $BR.10 up; ip addr add 192.0.10.254/24 dev $BR.10
 host 1 "$H1"; host 2 "$H2"
-for i in $(seq 1 15); do
-	[ "$(cat "/sys/class/net/$S1/carrier" 2>/dev/null)$(cat "/sys/class/net/$S2/carrier" 2>/dev/null)" = 11 ] && break
-	sleep 1
-done
-[ "$(cat "/sys/class/net/$S1/carrier")$(cat "/sys/class/net/$S2/carrier")" = 11 ] || { echo "ABORT: no link on $S1 or $S2"; exit 1; }
+need_link "$S1" "$S2" "mc_h1:$H1" "mc_h2:$H2"
 # The hosts' own addresses and the bridge's (02:00:...) for reports and queries, 02:0a:... for the frames of send()
 F="ether[6:2] = 0x020a or ether[6:2] = 0x0200"
 ip netns exec mc_h1 tcpdump -l -n -e -i "$H1" -Q in "$F" >"$T/h1" 2>/dev/null & TDS=$!
@@ -237,7 +234,7 @@ CASE="M9. port down and up"
 g=239.1.4.1
 hold add $g; mdb add "$S2" $g; fwd "before" $g
 ip link set "$S2" down; sleep 1; ip link set "$S2" up
-for i in $(seq 1 15); do [ "$(cat "/sys/class/net/$S2/carrier" 2>/dev/null)" = 1 ] && break; sleep 1; done
+linked "$S2" "mc_h2:$H2"
 sleep 2
 if entry "$S2" $g; then fwd "afterwards" $g; else is "entry still there" 0; fi
 mdb del "$S2" $g; blk "deleted" $g; hold del $g

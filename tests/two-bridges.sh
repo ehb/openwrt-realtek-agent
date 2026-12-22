@@ -23,6 +23,7 @@
 # Usage: bash two-bridges.sh <r1> <p1> <r2> <p2> <r3> <p3>
 set -u
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+. "$(dirname "$0")/lib.sh" || exit 1
 
 R1=${1:-}; P1=${2:-}; R2=${3:-}; P2=${4:-}; R3=${5:-}; P3=${6:-}
 if [ -z "$R1" ] || [ -z "$P1" ] || [ -z "$R2" ] || [ -z "$P2" ] || [ -z "$R3" ] || [ -z "$P3" ]; then
@@ -126,12 +127,7 @@ echo "# two-bridges on $R1-$P1 / $R2-$P2 / $R3-$P3 ($(uname -r), $(date '+%F %T'
 : >"$T/failed"
 for p in "$R1" "$R2" "$R3"; do ip link set "$p" up; done
 host 1 "$P1" $FROM; host 2 "$P2" $M; host 3 "$P3" $M
-for i in $(seq 1 15); do
-	[ "$(cat "/sys/class/net/$R1/carrier" "/sys/class/net/$R2/carrier" "/sys/class/net/$R3/carrier" 2>/dev/null | tr -d '\n')" = 111 ] && break
-	sleep 1
-done
-[ "$(cat "/sys/class/net/$R1/carrier" "/sys/class/net/$R2/carrier" "/sys/class/net/$R3/carrier" | tr -d '\n')" = 111 ] ||
-	{ echo "ABORT: no link on one of $R1 $R2 $R3"; exit 1; }
+need_link "$R1" "$R2" "$R3" "tb_1:$P1" "tb_2:$P2" "tb_3:$P3"
 
 TAG=
 bridges 0 0; twins "1. both VLAN-unaware"

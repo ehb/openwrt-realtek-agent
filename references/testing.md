@@ -61,6 +61,7 @@ TEST lines, not rc, and grep the logs for "command not found", "Unknown device t
 - `mausezahn -B <first>-<last>` (and `-A`) sends every address with its bytes reversed on big-endian CPUs.
 - awk `NR == FNR` takes the second file for the first when that one is empty: "nothing arrived" turns green. Use
   `FILENAME == ARGV[1]`, and run each new test once with an empty capture.
+- A script that waits for `listening` in tcpdump's messages has to empty that file before each start, or the last one's counts.
 - `ping -w` ends at the first ICMP error, so it sends fewer frames than you planned: count what was sent.
 
 **Set-up**
@@ -106,6 +107,9 @@ TEST lines, not rc, and grep the logs for "command not found", "Unknown device t
   8000-byte frames. The rates of `tc_police`, `sch_tbf_root`, `sch_ets` and `sch_red` are out of reach; lower them and
   say so. A test of a limit has to offer clearly more than the limit, or it measures the sender. Several senders take turns
   on the one core, so each sends in bursts; one process with a schedule for all streams does not.
+- With flow control on, a full port pauses its sender, and with it all streams alike: priorities look broken. Turn it off at both
+  ends, and back on afterwards (`link_save`, `link_restore` in `tests/lib.sh`).
+- Do not count injected failures: the driver may write more than it did when you counted. Let all writes fail for a moment.
 - "No loss" proves nothing until a control shows that the queue fills at all, and more frames than sent are no success either:
   count both ways. Bursts at a fixed interval can keep step with the congestion (30 ms on RTL838x): make the gaps uneven.
 - Tests that divide by a fixed `sleep` read 6 to 11 % too much, because `tc | jq` takes 0.5 to 1 s under load. Use

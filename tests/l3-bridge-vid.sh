@@ -26,6 +26,7 @@
 #   DUMP=1: print the driver's route rows after every case (rtl_otto debugfs)
 set -u
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+. "$(dirname "$0")/lib.sh" || exit 1
 
 R1=${1:-}; P1=${2:-}; R2=${3:-}; P2=${4:-}; R3=${5:-}
 if [ -z "$R1" ] || [ -z "$P1" ] || [ -z "$R2" ] || [ -z "$P2" ]; then
@@ -160,11 +161,6 @@ if [ "$(ip -4 rule | grep -c -v -E 'lookup (local|main|default)')" != 0 ]; then
 fi
 FWD4=$(sysctl -n net.ipv4.ip_forward); sysctl -qw net.ipv4.ip_forward=1
 for p in "$R1" "$P1" "$R2" "$P2" $R3; do ip link set "$p" up; done
-for i in $(seq 1 20); do
-	[ "$(cat "/sys/class/net/$R1/carrier")$(cat "/sys/class/net/$R2/carrier")" = 11 ] && break
-	sleep 1
-done
-[ "$(cat "/sys/class/net/$R1/carrier")$(cat "/sys/class/net/$R2/carrier")" = 11 ] || { echo "ABORT: no link on $R1 or $R2"; exit 1; }
 
 # Gateway and client in namespaces, untagged first, with a tagged device each for cases 6 and 7
 ip netns add vid_gw; ip netns add vid_cl
@@ -190,7 +186,8 @@ legs "$P1" "$P2"
 # 1 to 3: a bridge without VLAN filtering, with it (untagged frames in its default PVID 1), and without again
 bridge_new $BR; join "$R1" "$R2"
 ip addr add 198.51.100.1/24 dev $BR; ip addr add 192.0.2.1/24 dev $BR
-sleep 4
+need_link "$R1" "$R2" "vid_gw:$P1" "vid_cl:$P2"
+sleep 2
 ping -c 3 -W 1 198.51.100.2 >/dev/null || { echo "ABORT: the router does not reach the gateway"; exit 1; }
 ip netns exec vid_cl ping -c 3 -W 1 192.0.2.1 >/dev/null || { echo "ABORT: the client does not reach the router"; exit 1; }
 ip route add 203.0.113.0/24 via 198.51.100.2 dev $BR

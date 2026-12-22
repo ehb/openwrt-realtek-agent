@@ -29,6 +29,7 @@
 #   NOHW=1: skip_sw off and no check for hardware forwarding (reference run on veth pairs)
 set -u
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+. "$(dirname "$0")/lib.sh" || exit 1
 
 R1=${1:-}; P1=${2:-}; R2=${3:-}; P2=${4:-}
 if [ -z "$R1" ] || [ -z "$P1" ] || [ -z "$R2" ] || [ -z "$P2" ]; then
@@ -164,13 +165,7 @@ ip -n tcl_cl link set "$P2" address 02:00:00:00:20:02; ip -n tcl_cl link set "$P
 ip -n tcl_cl addr add 192.0.20.2/24 dev "$P2"; ip -n tcl_cl -6 addr add 2001:db8:20::2/64 dev "$P2" nodad
 ip -n tcl_cl route add default via 192.0.20.1; ip -n tcl_cl -6 route add default via 2001:db8:20::1
 
-# All four ends: a switch port still shows its old link for a second after the move of the other end took it down
-links() {
-	{ cat "/sys/class/net/$R1/carrier" "/sys/class/net/$R2/carrier"
-	ip netns exec tcl_gw cat "/sys/class/net/$P1/carrier"; ip netns exec tcl_cl cat "/sys/class/net/$P2/carrier"; } 2>/dev/null | tr -d '\n'
-}
-for _ in $(seq 1 20); do [ "$(links)" = 1111 ] && break; sleep 1; done
-[ "$(links)" = 1111 ] || { echo "ABORT: no link on $P1, $R1, $R2 or $P2"; exit 1; }
+need_link "$R1" "$R2" "tcl_gw:$P1" "tcl_cl:$P2"
 sleep 3
 for d in $BR.10 $BR.20; do
 	ip -6 addr show dev $d dadfailed 2>/dev/null | grep -q inet6 && { echo "ABORT: $d lost its IPv6 link-local address to a duplicate"; exit 1; }

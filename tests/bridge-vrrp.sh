@@ -20,6 +20,7 @@
 # Usage: bash bridge-vrrp.sh <r1> <p1> <r2> <p2>
 set -u
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+. "$(dirname "$0")/lib.sh" || exit 1
 
 R1=${1:-}; P1=${2:-}; R2=${3:-}; P2=${4:-}
 if [ -z "$R1" ] || [ -z "$P1" ] || [ -z "$R2" ] || [ -z "$P2" ]; then
@@ -124,11 +125,7 @@ setup() {	# <vlan_filtering>
 	ip netns add vr_us
 	ip link add link $BR name vr_own address $VMAC type macvlan mode private; ip link set vr_own netns vr_us
 	quiet vr_us vr_own; ip -n vr_us link set vr_own up
-	for _ in $(seq 1 15); do
-		[ "$(cat "/sys/class/net/$R1/carrier" 2>/dev/null)$(cat "/sys/class/net/$R2/carrier" 2>/dev/null)" = 11 ] && break
-		sleep 1
-	done
-	[ "$(cat "/sys/class/net/$R1/carrier")$(cat "/sys/class/net/$R2/carrier")" = 11 ] || { echo "ABORT: no link"; exit 1; }
+	need_link "$R1" "$R2" "vr_client:$P1" "vr_other:$P2"
 	sleep 2
 }
 

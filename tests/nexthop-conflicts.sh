@@ -23,6 +23,7 @@
 # Usage: bash nexthop-conflicts.sh <r1> <p1> <r2> <p2>
 set -u
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+. "$(dirname "$0")/lib.sh" || exit 1
 
 R1=${1:-}; P1=${2:-}; R2=${3:-}; P2=${4:-}
 if [ -z "$R1" ] || [ -z "$P1" ] || [ -z "$R2" ] || [ -z "$P2" ]; then
@@ -114,12 +115,7 @@ fi
 
 FWD4=$(sysctl -n net.ipv4.ip_forward); sysctl -qw net.ipv4.ip_forward=1
 for p in "$R1" "$P1" "$R2" "$P2"; do ip link set "$p" up; done
-sleep 4
-for p in "$R1" "$P1" "$R2" "$P2"; do
-	[ "$(cat "/sys/class/net/$p/carrier" 2>/dev/null || echo 0)" = 1 ] || {
-		echo "ABORT: $p has no link"; exit 1
-	}
-done
+need_link "$R1" "$P1" "$R2" "$P2"
 
 # Standalone routed port R1 (VID 20 client, VID 10 gateway)
 ip link add link "$R1" name "$R1.10" type vlan id 10

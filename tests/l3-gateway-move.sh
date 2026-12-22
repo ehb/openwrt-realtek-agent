@@ -20,6 +20,7 @@
 #   DUMP=1: print the driver's route rows after every case (rtl_otto debugfs)
 set -u
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+. "$(dirname "$0")/lib.sh" || exit 1
 
 R1=${1:-}; P1=${2:-}; R2=${3:-}; P2=${4:-}; R3=${5:-}; P3=${6:-}
 if [ -z "$R1" ] || [ -z "$P1" ] || [ -z "$R2" ] || [ -z "$P2" ] || [ -z "$R3" ] || [ -z "$P3" ]; then
@@ -87,15 +88,6 @@ send() {	# N echo requests from the host, sets GOT and CPU
 	GOT=$(($(echos) - e0)); CPU=$(($(cat "/sys/class/net/$BR.30/statistics/tx_packets") - c0))
 }
 
-wait_link() {	# <port>...
-	for i in $(seq 1 30); do
-		local up=1
-		for p in "$@"; do [ "$(cat "/sys/class/net/$p/carrier" 2>/dev/null)" = 1 ] || up=0; done
-		[ "$up" = 1 ] && return 0
-		sleep 1
-	done
-	echo "ABORT: no link on one of: $*"; exit 1
-}
 
 cleanup() {
 	trap "" INT TERM
@@ -127,7 +119,7 @@ if [ "$(ip -4 rule | grep -c -v -E 'lookup (local|main|default)')" != 0 ]; then
 fi
 FWD4=$(sysctl -n net.ipv4.ip_forward); sysctl -qw net.ipv4.ip_forward=1
 for p in $PORTS; do ip link set "$p" up; done
-wait_link $PORTS
+need_link "$R1" "$P1" "$R2" "$P2" "$R3" "$P3"
 
 ip netns add mv_host; ip netns add mv_gw
 ip link set "$P1" address 02:00:00:00:00:04; ip link set "$P1" netns mv_host
@@ -156,7 +148,7 @@ ip addr add 192.0.2.1/24 dev $BR.10; ip addr add 198.51.100.1/24 dev $BR.30
 ip -n mv_host addr add 192.0.2.2/24 dev "$P1"; ip -n mv_host route add default via 192.0.2.1
 ip -n mv_gw addr add $DST/32 dev lo; ip -n mv_gw addr add 198.51.100.2/24 dev "$P2"
 ip -n mv_gw route add default via 198.51.100.1
-wait_link "$R1" "$R2" "$R3"
+need_link "$R1" "$R2" "$R3" "mv_host:$P1" "mv_gw:$P2" "mv_gw:$P3"
 sleep 2
 ip route add 203.0.113.0/24 via 198.51.100.2 dev $BR.30
 ip netns exec mv_host ping -c 3 -W 1 192.0.2.1 >/dev/null || { echo "ABORT: the host on $P1 does not reach the router"; exit 1; }

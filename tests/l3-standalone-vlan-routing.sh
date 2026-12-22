@@ -19,6 +19,7 @@
 #   DUMP=1: print the driver's route rows after every case (rtl_otto debugfs)
 set -u
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+. "$(dirname "$0")/lib.sh" || exit 1
 
 R=${1:-}; P=${2:-}
 if [ -z "$R" ] || [ -z "$P" ]; then
@@ -95,11 +96,7 @@ if [ "$(ip -4 rule | grep -c -v -E 'lookup (local|main|default)')" != 0 ]; then
 fi
 FWD4=$(sysctl -n net.ipv4.ip_forward); sysctl -qw net.ipv4.ip_forward=1
 for p in "$R" "$P"; do ip link set "$p" up; done
-for i in $(seq 1 20); do
-	[ "$(cat "/sys/class/net/$R/carrier")$(cat "/sys/class/net/$P/carrier")" = 11 ] && break
-	sleep 1
-done
-[ "$(cat "/sys/class/net/$R/carrier")$(cat "/sys/class/net/$P/carrier")" = 11 ] || { echo "ABORT: no link on $R or $P"; exit 1; }
+need_link "$R" "$P"
 
 for v in 10 20; do ip link add link "$R" name "$R.$v" type vlan id $v; ip link set "$R.$v" up; done
 ip addr add 198.51.100.1/24 dev "$R.10"; ip addr add 192.0.2.1/24 dev "$R.20"

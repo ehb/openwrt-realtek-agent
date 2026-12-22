@@ -19,6 +19,7 @@
 # Usage: bash l3-forwarding-off.sh <r1> <p1> <r2> <p2>
 set -u
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+. "$(dirname "$0")/lib.sh" || exit 1
 
 R1=${1:-}; P1=${2:-}; R2=${3:-}; P2=${4:-}
 if [ -z "$R1" ] || [ -z "$P1" ] || [ -z "$R2" ] || [ -z "$P2" ]; then
@@ -130,10 +131,7 @@ host() {	# <namespace> <port> <IPv4> <IPv4 router> <IPv6> <IPv6 router>
 host l3f_gw "$P1" $GW4 198.51.100.1 $GW6 2001:db8:10::1
 host l3f_cl "$P2" 192.0.20.2 192.0.20.1 2001:db8:20::2 2001:db8:20::1
 ip -n l3f_gw addr add $DST4/32 dev lo; ip -n l3f_gw -6 addr add $DST6/128 dev lo nodad
-for _ in $(seq 1 15); do
-	[ "$(cat "/sys/class/net/$R1/carrier" 2>/dev/null)$(cat "/sys/class/net/$R2/carrier" 2>/dev/null)" = 11 ] && break
-	sleep 1
-done
+need_link "$R1" "$R2" "l3f_gw:$P1" "l3f_cl:$P2"
 sleep 3
 for d in $GW4 $GW6 192.0.20.2 2001:db8:20::2; do
 	ping -c 2 -W 1 $d >/dev/null || { echo "ABORT: the router cannot reach $d"; exit 1; }

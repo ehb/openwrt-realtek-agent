@@ -20,6 +20,7 @@
 # Usage: bash lag-multicast.sh <r1> <p1> <r2> <p2> <r3> <p3>
 set -u
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+. "$(dirname "$0")/lib.sh" || exit 1
 
 R1=${1:-}; P1=${2:-}; R2=${3:-}; P2=${4:-}; R3=${5:-}; P3=${6:-}
 if [ -z "$R1" ] || [ -z "$P1" ] || [ -z "$R2" ] || [ -z "$P2" ] || [ -z "$R3" ] || [ -z "$P3" ]; then
@@ -58,18 +59,8 @@ cleanup() {
 trap cleanup EXIT
 trap "exit 130" INT TERM
 
-carrier() { cat "/sys/class/net/$1/carrier" 2>/dev/null || echo 0; }
-wait_link() {	# <port>...: until every one has a link, then for the bond to use it (miimon 100)
-	local i p all=0
-	for i in $(seq 1 20); do
-		all=1
-		for p in "$@"; do [ "$(carrier "$p")" = 1 ] || all=0; done
-		[ $all = 1 ] && break
-		sleep 1
-	done
-	sleep 3
-	[ $all = 1 ]
-}
+# every port has a link again, then time for the bond to use it (miimon 100)
+wait_link() { linked "$R1" "$P1" "$R2" "$P2" "$R3" "$P3" && sleep 3; }
 
 # send <n>: PER frames of each of the FLOWS senders into group 1 at P3; n of each should arrive. The senders of every run
 # are new, so that a late frame of the run before does not count. They share an IP address: with both counting up, the two
@@ -77,6 +68,7 @@ wait_link() {	# <port>...: until every one has a link, then for the bond to use 
 send() {
 	local i a b
 	RUN=$((RUN + 1))
+	: >"$T/e1"; : >"$T/e2"	# the last ones say "listening" as well
 	tcpdump -l -e -nn -i "$P1" -Q in "ether dst $M1" >"$T/1" 2>"$T/e1" & a=$!
 	tcpdump -l -e -nn -i "$P2" -Q in "ether dst $M1" >"$T/2" 2>"$T/e2" & b=$!
 	TDS="$a $b"
@@ -115,7 +107,7 @@ mdb() {	# add|del <port> <group>
 	sleep 1	# the bridge hands it to the driver from a work queue
 }
 leave() { ip link set "$1" nomaster; ip link set "$1" up; sleep 3; }
-join() { ip link set "$1" down; ip link set "$1" master $BO; wait_link "$P1" "$P2"; }
+join() { ip link set "$1" down; ip link set "$1" master $BO; wait_link; }
 
 echo "# lag-multicast on $R1-$P1 / $R2-$P2 / $R3-$P3 ($(uname -r), $(date '+%Y-%m-%d %H:%M:%S'))"
 
@@ -138,7 +130,7 @@ for p in $BO "$R3"; do
 		echo "SKIP: $p goes on flooding, and that hides a lost entry: mcast_flood off: $(head -1 "$T/err")"; exit 0; }
 done
 for p in "$P1" "$P2" "$P3"; do ip link set "$p" up; done
-wait_link "$P1" "$P2" "$P3" || { echo "ABORT: no link on $P1, $P2 or $P3"; exit 1; }
+wait_link || { echo "ABORT: no link on one of $R1 $P1 $R2 $P2 $R3 $P3"; exit 1; }
 
 expect "1. no group" 0
 mdb add $BO $G1
@@ -153,7 +145,7 @@ expect "4. a second group came and went" $PER
 
 ip link set "$P1" down; sleep 3
 expect "5. no link on $R1" $PER "$P1"
-ip link set "$P1" up; wait_link "$P1" "$P2"
+ip link set "$P1" up; wait_link
 expect "5b. the link is back" $PER
 
 leave "$R1"

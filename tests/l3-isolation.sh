@@ -16,6 +16,7 @@
 # Usage: bash l3-isolation.sh <r1> <p1> <r2> <p2>
 set -u
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+. "$(dirname "$0")/lib.sh" || exit 1
 
 R1=${1:-}; P1=${2:-}; R2=${3:-}; P2=${4:-}
 if [ -z "$R1" ] || [ -z "$P1" ] || [ -z "$R2" ] || [ -z "$P2" ]; then
@@ -104,12 +105,7 @@ fi
 
 FWD4=$(sysctl -n net.ipv4.ip_forward); sysctl -qw net.ipv4.ip_forward=1
 for p in "$R1" "$P1" "$R2" "$P2"; do ip link set "$p" up; done
-sleep 4
-for p in "$R1" "$P1" "$R2" "$P2"; do
-	[ "$(cat "/sys/class/net/$p/carrier" 2>/dev/null || echo 0)" = 1 ] || {
-		echo "ABORT: $p has no link"; exit 1
-	}
-done
+need_link "$R1" "$P1" "$R2" "$P2"
 
 ip link add link "$R1" name "$R1.10" type vlan id 10
 ip link add link "$R1" name "$R1.20" type vlan id 20
@@ -133,6 +129,7 @@ ip -n iso_cl2 link set lo up; ip -n iso_cl2 link set "$P2" address 02:00:00:00:0
 ip -n iso_cl2 addr add 192.0.3.2/24 dev "$P2"; ip -n iso_cl2 link set "$P2" up
 ip -n iso_cl2 route add default via 192.0.3.1
 
+need_link "$R2" "iso_cl2:$P2"
 sleep 2
 ip route add 203.0.113.0/24 via 198.51.100.2 dev "$R1.10"
 ping -c 3 -W 1 198.51.100.2 >/dev/null

@@ -21,6 +21,7 @@
 #   NOHW=1: accept forwarding by the CPU (reference run on veth pairs)
 set -u
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+. "$(dirname "$0")/lib.sh" || exit 1
 
 R1=${1:-}; P1=${2:-}; R2=${3:-}; P2=${4:-}
 if [ -z "$R1" ] || [ -z "$P1" ] || [ -z "$R2" ] || [ -z "$P2" ]; then
@@ -116,7 +117,8 @@ for f in 4 6; do
 	echo 5000 >"/proc/sys/net/ipv$f/neigh/$BR.10/base_reachable_time_ms"	# sysctl takes the dot for a separator
 	echo 2 >"/proc/sys/net/ipv$f/neigh/$BR.10/delay_first_probe_time"
 done
-sleep 5
+need_link "$R1" "$R2" "idle_gw:$P1" "idle_cl:$P2"
+sleep 3
 ping -c 3 -W 1 198.51.100.2 >/dev/null || { echo "ABORT: the router does not reach the gateway"; exit 1; }
 ping -6 -c 3 -W 1 2001:db8:10::2 >/dev/null || { echo "ABORT: the router does not reach the gateway over IPv6"; exit 1; }
 ip -6 addr show dev $BR.10 scope link | grep inet6 | grep -qv "tentative\|dadfailed" ||

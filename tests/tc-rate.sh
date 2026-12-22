@@ -19,6 +19,7 @@
 #   NOHW=1: without skip_sw (reference run on veth pairs)
 set -u
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+. "$(dirname "$0")/lib.sh" || exit 1
 
 H1=${1:-}; S1=${2:-}; S2=${3:-}; H2=${4:-}
 if [ -z "$H1" ] || [ -z "$S1" ] || [ -z "$S2" ] || [ -z "$H2" ]; then
@@ -99,13 +100,7 @@ for n in 1 2; do
 done
 ip -n tcr_2 link add tcr_a link "$H2" address $M2 type macvlan mode private; ip -n tcr_2 link set tcr_a up
 ip -n tcr_2 link add tcr_b link "$H2" address $M3 type macvlan mode private; ip -n tcr_2 link set tcr_b up
-# All four ends: a switch port still shows its old link for a second after the move of the other end took it down
-links() {
-	{ cat "/sys/class/net/$S1/carrier" "/sys/class/net/$S2/carrier"
-	ip netns exec tcr_1 cat "/sys/class/net/$H1/carrier"; ip netns exec tcr_2 cat "/sys/class/net/$H2/carrier"; } 2>/dev/null | tr -d '\n'
-}
-for _ in $(seq 1 20); do [ "$(links)" = 1111 ] && break; sleep 1; done
-[ "$(links)" = 1111 ] || { echo "ABORT: no link on $H1, $S1, $S2 or $H2"; exit 1; }
+need_link "$S1" "$S2" "tcr_1:$H1" "tcr_2:$H2"
 # No static entries for the two addresses: on a driver with one FDB for all ports H2 would look them up as well and drop
 tc qdisc add dev "$S1" clsact || { echo "ABORT: no clsact (kmod-sched)"; exit 1; }
 sleep 3

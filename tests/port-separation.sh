@@ -26,6 +26,7 @@
 # Usage: bash port-separation.sh <s1> <h1> <s2> <h2>
 set -u
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+. "$(dirname "$0")/lib.sh" || exit 1
 VIDS="0 1 10 100 1000 2000 4000 4079 4080 4094"
 MAC1=02:00:00:00:a1:01
 MAC2=02:00:00:00:a2:02
@@ -199,11 +200,7 @@ host() {	# <namespace> <port> <own number> <own MAC> <other number> <other MAC>
 ip link set "$S1" up; ip link set "$S2" up
 host sep_h1 "$H1" 1 $MAC1 2 $MAC2
 host sep_h2 "$H2" 2 $MAC2 1 $MAC1
-for i in $(seq 1 15); do
-	[ "$(cat "/sys/class/net/$S1/carrier" 2>/dev/null)$(cat "/sys/class/net/$S2/carrier" 2>/dev/null)" = 11 ] && break
-	sleep 1
-done
-[ "$(cat "/sys/class/net/$S1/carrier")$(cat "/sys/class/net/$S2/carrier")" = 11 ] || { echo "ABORT: no link on $S1 or $S2"; exit 1; }
+need_link "$S1" "$S2" "sep_h1:$H1" "sep_h2:$H2"
 
 br br_se1 "$S1" vlan_filtering 0; br br_se1 "$S2"; sleep 1
 everything "1. control: one VLAN-unaware bridge"
@@ -242,7 +239,7 @@ if ip link add sep_bond type bond mode balance-xor xmit_hash_policy layer2+3 2>/
 	apart
 	# A bond takes its member down when it lets it go
 	ip link set "$S1" up
-	for i in $(seq 1 15); do [ "$(cat "/sys/class/net/$S1/carrier" 2>/dev/null)" = 1 ] && break; sleep 1; done
+	linked "$S1" "sep_h1:$H1"
 else
 	echo "SKIP: 8b. no bonding (kmod-bonding)"
 fi

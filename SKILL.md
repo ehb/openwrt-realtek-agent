@@ -41,6 +41,7 @@ Aims: hardening and refactoring before new features, one solution for all SoC fa
 - **Walk through orders and error paths:** delete after move, failed replace, full tables, insertion order, and the
   write that fails: who writes again, and who else writes from the state you restored (`driver-notes.md`)?
 - **Robustness before speed.** Show numbers when a hot path changes.
+- **Registers keep their name from the SDK**, also where one function serves all families.
 - **Style checkpatch misses:** local variables longest first, one line per type (`scripts/decl-order.py`); register
   fields indented two spaces more than their register.
 

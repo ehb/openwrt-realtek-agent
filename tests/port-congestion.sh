@@ -28,6 +28,7 @@
 #   LOSS=<%>      what may get lost (default 1)
 set -u
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+. "$(dirname "$0")/lib.sh" || exit 1
 
 R1=${1:-}; P1=${2:-}; R2=${3:-}; P2=${4:-}; R3=${5:-}; P3=${6:-}
 if [ -z "$P3" ]; then
@@ -52,6 +53,7 @@ PASS=0
 FAIL=0
 LOAD=
 V6=$(for p in "$R1" "$P1" "$R2" "$P2" "$R3" "$P3"; do echo "$p:$(cat "/proc/sys/net/ipv6/conf/$p/disable_ipv6" 2>/dev/null)"; done)
+link_save "$R1" "$P1" "$R2" "$P2" "$R3" "$P3"
 
 cleanup() {
 	trap "" INT TERM
@@ -60,7 +62,7 @@ cleanup() {
 	ip addr del 198.18.77.1/24 dev "$P1" 2>/dev/null || true
 	for p in "$R1" "$R2" "$R3"; do ip link set "$p" nomaster 2>/dev/null || true; done
 	ip link del $BR 2>/dev/null || true
-	for p in "$R2" "$P2" "$R3" "$P3"; do ethtool -s "$p" autoneg on 2>/dev/null; done
+	link_restore "$R1" "$P1" "$R2" "$P2" "$R3" "$P3"
 	for v in $V6; do echo "${v#*:}" >"/proc/sys/net/ipv6/conf/${v%:*}/disable_ipv6" 2>/dev/null; done
 }
 trap cleanup EXIT
@@ -72,16 +74,6 @@ check() {	# <name> <ok> <detail>
 	else
 		FAIL=$((FAIL + 1)); printf "FAIL: %-50s %s\n" "$1" "$3"
 	fi
-}
-wait_links() {
-	local i n p
-	for i in $(seq 1 20); do
-		n=0
-		for p in "$R1" "$P1" "$R2" "$P2" "$R3" "$P3"; do [ "$(cat "/sys/class/net/$p/carrier" 2>/dev/null)" = 1 ] && n=$((n + 1)); done
-		[ $n = 6 ] && return
-		sleep 1
-	done
-	echo "ABORT: not all links came up"; exit 1
 }
 rx() { cat "/sys/class/net/$1/statistics/rx_packets"; }
 tx() { cat "/sys/class/net/$1/statistics/tx_packets"; }
@@ -111,7 +103,7 @@ echo 1 >/proc/sys/net/ipv6/conf/$BR/disable_ipv6
 for p in "$R1" "$R2" "$R3"; do ip link set "$p" master $BR; done
 ip link set $BR up
 for p in "$R2" "$P2" "$R3" "$P3"; do ethtool -s "$p" speed 10 duplex full autoneg off; done
-sleep 1; wait_links; sleep 2
+need_link "$R1" "$P1" "$R2" "$P2" "$R3" "$P3"; sleep 2
 for p in "$R2" "$R3"; do
 	[ "$(cat "/sys/class/net/$p/speed")" = 10 ] || { echo "SKIP: $p does not run at 10 Mbit/s, so nothing is slow"; exit 0; }
 done

@@ -1,0 +1,188 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Does a VRF only change the routing of what is in it? (RTL838x / RTL839x / RTL930x)
+#
+# The kernel adds an l3mdev rule with the first VRF and never removes it. It only matches packets that come in through a
+# device in a VRF, so for all others the switch may go on routing. Packets that do come in through a VRF are looked up in
+# the table of that VRF, and a switch with a single table must not route them by the main one.
+#
+# Runs ON the switch with two cable loops: R1 <-> P1 (gateway, VLAN 10) and R2 <-> P2 (client, VLAN 20). The client sends
+# to an address behind the gateway, through the switch as its router.
+#   1  control: no l3mdev rule, the switch routes              2  a VRF without devices: the switch still routes
+#   3  the client's VLAN device joins the VRF, whose table has no way to the gateway: nothing may get there
+#   4  the device leaves the VRF: the switch routes again      5  the VRF is gone, its rule stays: the switch routes
+# Works with veth pairs as well, which shows what Linux does: NOHW=1, all cases pass there.
+#
+# Usage: bash l3-vrf.sh <r1> <p1> <r2> <p2>
+set -u
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+. "$(dirname "$0")/lib.sh" || exit 1
+
+R1=${1:-}; P1=${2:-}; R2=${3:-}; P2=${4:-}
+if [ -z "$R1" ] || [ -z "$P1" ] || [ -z "$R2" ] || [ -z "$P2" ]; then
+	echo "Usage: $0 <r1> <p1> <r2> <p2>"
+	echo "  Cable loops required: r1-p1 and r2-p2 (all 4 outside any bridge)"
+	exit 2
+fi
+if nft list ruleset 2>/dev/null | grep -q "hook forward"; then
+	echo "ABORT: a firewall forward hook is active (OpenWrt: /etc/init.d/firewall stop)"; exit 1
+fi
+for cmd in ip bridge ping awk sysctl tcpdump; do
+	command -v "$cmd" >/dev/null 2>&1 || { echo "ABORT: missing $cmd"; exit 1; }
+done
+ping -V 2>&1 | grep -q iputils || { echo "ABORT: needs ping from iputils"; exit 1; }
+for p in "$R1" "$P1" "$R2" "$P2"; do
+	[ -d "/sys/class/net/$p" ] || { echo "ABORT: interface $p not found"; exit 1; }
+	[ ! -e "/sys/class/net/$p/master" ] || { echo "ABORT: $p is in a bridge"; exit 1; }
+done
+if [ -n "$(ip -d link show type vrf 2>/dev/null)" ]; then
+	echo "ABORT: there is a VRF already"; exit 1
+fi
+
+N=10
+MAXCPU=2	# packets the CPU may send where the switch should, for neighbour discovery
+PASS=0
+FAIL=0
+BR=br_l3v
+VRF=vrf_l3v
+TABLE=1013
+NET4=203.0.113.0/24; DST4=203.0.113.1; GW4=198.51.100.2
+NET6=2001:db8:113::/64; DST6=2001:db8:113::1; GW6=2001:db8:10::2
+RT4=192.0.20.1; RT6=2001:db8:20::1	# the router, as the client sees it
+L3MDEV=
+T=$(mktemp -d)
+MAC1=$(cat "/sys/class/net/$P1/address"); MAC2=$(cat "/sys/class/net/$P2/address")
+FWD4=$(sysctl -n net.ipv4.ip_forward); FWD6=$(sysctl -n net.ipv6.conf.all.forwarding)
+
+check() {	# <name> <ok> <detail>
+	if [ "$2" = 1 ]; then
+		PASS=$((PASS + 1)); printf "PASS: %-58s %s\n" "$1" "$3"
+	else
+		FAIL=$((FAIL + 1)); printf "FAIL: %-58s %s\n" "$1" "$3"
+	fi
+}
+no_rule() {	# <family flag>: remove its l3mdev rules
+	while ip "$1" rule del pref 1000 l3mdev 2>/dev/null; do :; done
+}
+cleanup() {
+	trap "" INT TERM
+	ip -n l3v_gw link set "$P1" netns 1 2>/dev/null; ip -n l3v_cl link set "$P2" netns 1 2>/dev/null
+	for ns in l3v_gw l3v_cl; do ip netns del $ns 2>/dev/null || true; done
+	ip link set "$P1" address "$MAC1" 2>/dev/null || true; ip link set "$P2" address "$MAC2" 2>/dev/null || true
+	ip route del $NET4 2>/dev/null || true; ip -6 route del $NET6 2>/dev/null || true
+	ip route flush table $TABLE 2>/dev/null || true; ip -6 route flush table $TABLE 2>/dev/null || true
+	ip link del $VRF 2>/dev/null || true
+	ip link del $BR 2>/dev/null || true
+	for p in "$R1" "$R2"; do ip link set "$p" nomaster 2>/dev/null || true; done
+	sysctl -qw net.ipv4.ip_forward="$FWD4" net.ipv6.conf.all.forwarding="$FWD6"
+	for f in -4 -6; do no_rule $f; done	# the kernel leaves the rules of this test behind
+	for f in $L3MDEV; do ip "$f" rule add pref 1000 l3mdev 2>/dev/null || true; done
+	rm -rf "${T:?}"
+}
+trap cleanup EXIT
+trap "exit 130" INT TERM
+
+# <destination>: the client pings through the switch. Sets rx (answers), req (requests that reached the gateway) and cpu
+# (what the CPU sent towards the gateway)
+pings() {
+	local a td
+	ip netns exec l3v_gw tcpdump -p -l -n -i "$P1" "dst host $1 and (icmp or icmp6)" >"$T/req" 2>/dev/null & td=$!
+	sleep 1
+	a=$(cat "/sys/class/net/$BR.10/statistics/tx_packets")
+	rx=$(ip netns exec l3v_cl ping -c $N -i 0.1 -W 1 "$1" 2>&1 |
+		awk -F', ' '/received/{gsub(/[^0-9]/,"",$2); print $2 + 0; f = 1} END{if (!f) print 0}')
+	cpu=$(($(cat "/sys/class/net/$BR.10/statistics/tx_packets") - a))
+	sleep 1; kill $td 2>/dev/null; wait $td 2>/dev/null
+	req=$(grep -c "echo request" "$T/req")
+}
+flag() { ip "$1" route show "$2" | grep -o "rt_[a-z_]*" | tr "\n" " " | sed "s/ $//"; }
+forwarded() {	# <number> <name>: both families forwarded, and by the switch
+	local d f ok x=a
+	for d in $DST4 $DST6; do
+		case $d in *:*) f=$(flag -6 $NET6) ;; *) f=$(flag -4 $NET4) ;; esac
+		pings "$d"
+		[ "$rx" = $N ] && { [ -n "${NOHW:-}" ] || [ "$cpu" -le $MAXCPU ]; } && ok=1 || ok=0
+		check "$1$x. $2" $ok "answers $rx/$N, $([ "$cpu" -le $MAXCPU ] && echo "by the switch" || echo "by the CPU"), ${f:-no flag}"
+		x=b
+	done
+}
+blocked() {	# <number> <name>: no request reaches the gateway
+	local d f ok x=a
+	for d in $DST4 $DST6; do
+		case $d in *:*) f=$(flag -6 $NET6) ;; *) f=$(flag -4 $NET4) ;; esac
+		pings "$d"
+		[ "$req" = 0 ] && ok=1 || ok=0
+		check "$1$x. $2" $ok "requests at the gateway $req/$N, ${f:-no flag}"
+		x=b
+	done
+}
+client_side() {	# the client answers the router, and its route back is in use: what fails later is the routing
+	ping ${1:-} -c 2 -W 1 192.0.20.2 >/dev/null && ping ${1:-} -c 2 -W 1 2001:db8:20::2 >/dev/null
+}
+
+# A rule that a VRF left behind goes first, and comes back at the end
+for f in -4 -6; do
+	ip $f rule | grep -q l3mdev && { L3MDEV="$L3MDEV $f"; no_rule $f; }
+done
+sysctl -qw net.ipv4.ip_forward=1 net.ipv6.conf.all.forwarding=1
+
+ip link add $BR address "$(cat "/sys/class/net/$R1/address")" type bridge vlan_filtering 1 vlan_default_pvid 0
+ip link set "$R1" master $BR; ip link set "$R2" master $BR
+# Addresses of their own for the hosts: with that of the switch they would share its IPv6 link-local address
+ip link set "$P1" down; ip link set "$P1" address 02:00:00:00:10:04
+ip link set "$P2" down; ip link set "$P2" address 02:00:00:00:20:04
+for p in "$R1" "$R2" $BR; do ip link set "$p" up; done
+bridge vlan add dev "$R1" vid 10 pvid untagged; bridge vlan add dev "$R2" vid 20 pvid untagged
+for v in 10 20; do
+	bridge vlan add dev $BR vid $v self
+	ip link add link $BR name $BR.$v type vlan id $v; ip link set $BR.$v up
+done
+ip addr add 198.51.100.1/24 dev $BR.10; ip -6 addr add 2001:db8:10::1/64 dev $BR.10 nodad
+ip addr add $RT4/24 dev $BR.20; ip -6 addr add $RT6/64 dev $BR.20 nodad
+host() {	# <namespace> <port> <IPv4> <IPv4 router> <IPv6> <IPv6 router>
+	ip netns add "$1"; ip link set "$2" netns "$1"
+	ip -n "$1" link set lo up; ip -n "$1" link set "$2" up
+	ip -n "$1" addr add "$3/24" dev "$2"; ip -n "$1" route add default via "$4"
+	ip -n "$1" -6 addr add "$5/64" dev "$2" nodad; ip -n "$1" -6 route add default via "$6"
+}
+host l3v_gw "$P1" $GW4 198.51.100.1 $GW6 2001:db8:10::1
+host l3v_cl "$P2" 192.0.20.2 $RT4 2001:db8:20::2 $RT6
+ip -n l3v_gw addr add $DST4/32 dev lo; ip -n l3v_gw -6 addr add $DST6/128 dev lo nodad
+need_link "$R1" "$R2" "l3v_gw:$P1" "l3v_cl:$P2"
+sleep 3
+for d in $GW4 $GW6; do
+	ping -c 2 -W 1 $d >/dev/null || { echo "ABORT: the router cannot reach $d"; exit 1; }
+done
+client_side || { echo "ABORT: the router cannot reach the client"; exit 1; }
+
+echo "# l3-vrf on $R1-$P1 / $R2-$P2 ($(uname -r), $(date '+%F %T'))"
+ip route replace $NET4 via $GW4 dev $BR.10; ip -6 route replace $NET6 via $GW6 dev $BR.10; sleep 2
+[ -n "${NOHW:-}" ] || ip route show $NET4 | grep -q "rt_offload\|rt_trap" ||
+	{ echo "SKIP: the driver offloads no routes (NOHW=1 tests the forwarding by the CPU)"; exit 0; }
+forwarded 1 "control: no VRF"
+
+ip link add $VRF type vrf table $TABLE 2>/dev/null || { echo "SKIP: no VRF (kmod-vrf)"; exit 0; }
+# Without a default route a lookup that finds nothing in the VRF goes on to the main table
+ip route add table $TABLE unreachable default metric 4278198272
+ip -6 route add table $TABLE unreachable default metric 4278198272
+ip link set $VRF up; sleep 2
+for f in -4 -6; do
+	ip $f rule | grep -q l3mdev || { echo "ABORT: the kernel added no l3mdev rule ($f)"; exit 1; }
+done
+forwarded 2 "a VRF without devices"
+
+# The device loses its IPv6 addresses on the way into the VRF and out of it
+ip link set $BR.20 master $VRF; ip -6 addr replace $RT6/64 dev $BR.20 nodad; sleep 3
+client_side "-I $VRF" || { echo "ABORT: the router cannot reach the client in the VRF"; exit 1; }
+blocked 3 "in through a VRF without the route"
+
+ip link set $BR.20 nomaster; ip -6 addr replace $RT6/64 dev $BR.20 nodad; sleep 3
+client_side || { echo "ABORT: the router cannot reach the client after the VRF"; exit 1; }
+forwarded 4 "the device has left the VRF"
+
+ip link del $VRF; sleep 2
+ip rule | grep -q l3mdev || echo "NOTE: the l3mdev rule went with the VRF"
+forwarded 5 "the VRF is gone, its rule stays"
+
+echo "SUMMARY: PASS=$PASS FAIL=$FAIL"
+[ "$FAIL" -eq 0 ]

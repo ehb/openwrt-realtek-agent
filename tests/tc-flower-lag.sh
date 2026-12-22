@@ -16,6 +16,7 @@
 #   NOHW=1: rules without skip_sw (reference run on veth pairs)
 set -u
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+. "$(dirname "$0")/lib.sh" || exit 1
 
 R1=${1:-}; P1=${2:-}; R2=${3:-}; P2=${4:-}; R3=${5:-}; P3=${6:-}
 if [ -z "$P3" ]; then
@@ -59,18 +60,13 @@ cleanup() {
 trap cleanup EXIT
 trap "exit 130" INT TERM
 
-wait_link() {	# until all three have a link, then for the bond to use it (miimon 100)
-	for _ in $(seq 1 20); do
-		[ "$(cat "/sys/class/net/$R1/carrier" "/sys/class/net/$R2/carrier" "/sys/class/net/$R3/carrier" 2>/dev/null | tr -d '\n')" = 111 ] &&
-			{ sleep 3; return; }
-		sleep 1
-	done
-	echo "ABORT: no link on $R1, $R2 or $R3"; exit 1
-}
+# every port has a link again, then time for the bond to use it (miimon 100)
+wait_link() { need_link "$R1" "$R2" "$R3" "tcl_tx:$P1" "tcl_tx:$P2" "tcl_rx:$P3"; sleep 3; }
 # <name> <want>: N frames to each of X, Y and Z into both members. <want> and what is found: the copies of each at P3,
 # those into R1 first
 probe() {
 	local got i d
+	: >"$T/caperr"	# the last one says "listening" as well
 	ip netns exec tcl_rx tcpdump -l -nn -i "$P3" -Q in "udp and dst port 9" >"$T/cap" 2>"$T/caperr" & TD=$!
 	for _ in 1 2 3 4 5 6 7 8 9 10; do grep -q listening "$T/caperr" && break; sleep 1; done
 	for i in 1 2; do

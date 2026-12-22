@@ -24,6 +24,7 @@
 # Usage: bash bridge-basics.sh <s1> <h1> <s2> <h2>
 set -u
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+. "$(dirname "$0")/lib.sh" || exit 1
 
 S1=${1:-}; H1=${2:-}; S2=${3:-}; H2=${4:-}
 if [ -z "$S1" ] || [ -z "$H1" ] || [ -z "$S2" ] || [ -z "$H2" ]; then
@@ -189,11 +190,7 @@ host() {	# <number> <port>
 	ip -n "bb_h$1" addr add "192.0.2.$1/24" dev "$2"; ip -n "bb_h$1" -6 addr add "2001:db8:1::$1/64" dev "$2" nodad
 }
 host 1 "$H1"; host 2 "$H2"
-for i in $(seq 1 30); do
-	[ "$(cat "/sys/class/net/$S1/carrier" 2>/dev/null)$(cat "/sys/class/net/$S2/carrier" 2>/dev/null)" = 11 ] && break
-	sleep 1
-done
-[ "$(cat "/sys/class/net/$S1/carrier")$(cat "/sys/class/net/$S2/carrier")" = 11 ] || { echo "ABORT: no link on $S1 or $S2"; exit 1; }
+need_link "$S1" "$S2" "bb_h1:$H1" "bb_h2:$H2"
 for n in 1 2; do
 	[ $n = 1 ] && d=$H1 || d=$H2
 	# only the frames sent by send(): addresses 02:0a:..., or for that of the bridge their type
@@ -330,7 +327,7 @@ bridge vlan add vid 1 dev "$S1" pvid untagged
 new a; new b; fwd "PVID back" 1 "$a" "$b"
 ip link set $BR type bridge vlan_default_pvid 0
 ip link set "$S1" down; ip link set "$S1" up
-for i in $(seq 1 15); do [ "$(cat "/sys/class/net/$S1/carrier" 2>/dev/null)" = 1 ] && break; sleep 1; done
+linked "$S1" "bb_h1:$H1"
 sleep 1; nothing "port down and up"
 ip link set "$S1" nomaster; ip link set "$S1" master $BR; pause 0.5; nothing "port joined again"
 # The proof that these two found nothing because of the PVID: the same frame with a PVID

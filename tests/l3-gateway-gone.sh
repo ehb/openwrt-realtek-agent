@@ -16,6 +16,7 @@
 #   NOHW=1: accept forwarding by the CPU (reference run on veth pairs)
 set -u
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+. "$(dirname "$0")/lib.sh" || exit 1
 
 R1=${1:-}; P1=${2:-}; R2=${3:-}; P2=${4:-}
 if [ -z "$R1" ] || [ -z "$P1" ] || [ -z "$R2" ] || [ -z "$P2" ]; then
@@ -120,7 +121,8 @@ ip -n gone_gw link set lo up
 ip -n gone_gw addr add $GW/24 dev "$P1"; ip -n gone_gw addr add 203.0.113.1/32 dev lo
 ip -n gone_gw route add default via 198.51.100.1
 ip -n gone_cl addr add 192.0.2.2/24 dev "$P2"; ip -n gone_cl route add default via 192.0.2.1
-sleep 5
+need_link "$R1" "$R2" "gone_gw:$P1" "gone_cl:$P2"
+sleep 2
 ping -c 3 -W 1 $GW >/dev/null || { echo "ABORT: the router does not reach the gateway"; exit 1; }
 ip route add 203.0.113.0/24 via $GW dev $BR.10
 sleep 2

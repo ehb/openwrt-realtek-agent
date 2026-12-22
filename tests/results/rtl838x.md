@@ -1,9 +1,29 @@
 # RTL838x
 
-RTL8380M (D-Link DGS-1210-10P), OpenWrt main b46cd5b9d, 2026-12-17, three loops, connected to nothing but a PC. Most of what is
-red on main is fixed by openwrt#27421, so the second column is main with that pull request, in the same night.
+RTL8380M (D-Link DGS-1210-10P), three loops, connected to nothing but a PC.
 
-## `run-all.sh`
+## Main a385966ed, 2026-12-22
+
+openwrt#27421 is merged by now, and with it most of what was red below. Run again so far, cases passed:
+
+| Test | main | Red |
+|---|---|---|
+| `bridge-basics` | 18/18 | |
+| `l3-bridge-vid`, `l3-forwarding-off`, `l3-gateway-gone`, `l3-gateway-move`, `l3-hw-contract` | 8/8, 10/10, 4/4, 2/2, 7/7 | |
+| `l3-ipv4-host-route`, `l3-ipv6-host-route`, `l3-isolation`, `l3-vlan-separation`, `nexthop-conflicts` | 8/8, 10/10, 4/4, 13/13, 9/9 | |
+| `l3-gateway-idle` | 4/6 | 2, 5: the CPU routes while the kernel checks a gateway that only receives, openwrt#27753 |
+| `l3-mtu` | 11/19 | 2a to 2c, 6a to 6c: the MTU of the outgoing device is ignored; 4a, 4b: that of an IPv4 route |
+| `l3-vrf` | 4/10 | 2, 4, 5: the l3mdev rule, which stays after the last VRF, turns the offload off |
+| `l3-write-failure` | 17/17 | with `l3-write-failure.diff`, in a kernel of its own |
+
+With openwrt#27761 on top: `tc-vs-l3` 12/12, `tc-flower` 47/48 (`protocol ip` also matches tagged frames), `tc-flower-lag` 3/7 (a rule on
+a member of a LAG never matches), `tc-mirror` 11/11, `port-congestion` 3/3, `lag-hw` 15/15.
+
+New and not run on a switch yet: `nft-order`, and `tc-flower-many` since its rules carry both addresses.
+
+## `run-all.sh` on main b46cd5b9d, 2026-12-17
+
+Most of what is red on main is fixed by openwrt#27421, so the second column is main with that pull request, in the same night.
 
 Cases passed:
 
@@ -92,8 +112,8 @@ With `WAIT_TIME=3 PING_COUNT=3 PING_TIMEOUT=2`. The router tests ran on an older
 | bridge_mdb (without its large dump) | 20/24 |
 | router, router_bridge, router_vid_1, router_broadcast, router_bridge_vlan | 9/9, 10/10, 2/2, 16/16, 3/9 |
 
-What the chip cannot do:
-- `sch_red`: no RED in hardware.
+What does not work:
+- `sch_red`: the driver does not offload it here. The chip has a simple form for the whole switch (SRED in the SDK), nobody has tried it.
 - `tc_actions` `mirred redirect` (`skip_sw`): isolation drops redirects between front ports, also with `force=1`, and
   `COPY_TO_PORT` with `DROP` drops the copy as well. `2nd_vlan_push`: no `goto chain`, no egress ACL offload.
 - `tc_flower` (`skip_sw`): no fields for `ip_ttl`, `mpls_*`, `erspan_opts`; `ip_flags` fails at `act_gact continue`. The other 8

@@ -27,6 +27,7 @@
 # Usage: bash host-delivery.sh <s> <h>
 set -u
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+. "$(dirname "$0")/lib.sh" || exit 1
 
 S=${1:-}; H=${2:-}
 if [ -z "$S" ] || [ -z "$H" ]; then
@@ -184,8 +185,7 @@ ip netns exec hd_h sh -c 'echo 1 > /proc/sys/net/ipv6/conf/all/disable_ipv6; ech
 ip route add blackhole 192.0.2.2/32 2>/dev/null && BH=1
 ip -n hd_h link set "$H" address $HMAC; ip -n hd_h link set "$H" up
 ip -n hd_h link add link "$H" name hd_h100 type vlan id 100; ip -n hd_h link set hd_h100 up
-for i in $(seq 1 15); do [ "$(cat "/sys/class/net/$S/carrier" 2>/dev/null)" = 1 ] && break; sleep 1; done
-[ "$(cat "/sys/class/net/$S/carrier")" = 1 ] || { echo "ABORT: no link on $S"; exit 1; }
+need_link "$S" "hd_h:$H"
 ip link add link "$S" name hd_mv address $SECOND type macvlan mode private 2>/dev/null ||
 	{ echo "ABORT: cannot create a macvlan device (kmod-macvlan)"; exit 1; }
 ip link del hd_mv

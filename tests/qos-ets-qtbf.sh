@@ -10,12 +10,13 @@
 # never offloads and cannot saturate 1Gbit from the switch CPU), this script
 # attaches ETS directly at root on SWP2, uses a 10Mbit/s physical link bottleneck
 # on SWP2-H2 to test live SP and DWRR scheduling under contention, then restores
-# Gigabit link speed to test simultaneous per-queue TBF shaping (8M + 4M) and
+# Gigabit link speed to test simultaneous per-queue TBF shaping (4M + 2M) and
 # root TBF recovery.
 #
 # Usage: bash qos-ets-qtbf.sh <h1> <swp1> <swp2> <h2>
 set -u
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+. "$(dirname "$0")/lib.sh" || exit 1
 
 H1=${1:-}; SWP1=${2:-}; SWP2=${3:-}; H2=${4:-}
 if [ -z "$H1" ] || [ -z "$SWP1" ] || [ -z "$SWP2" ] || [ -z "$H2" ]; then
@@ -51,12 +52,7 @@ ORIG_MAC1=$(cat "/sys/class/net/$H1/address")
 ORIG_MAC2=$(cat "/sys/class/net/$H2/address")
 H2_MAC="02:00:00:00:e7:02"
 
-# Autonegotiation and pause of the four ports, to put them back at the end
-declare -A ANEG PAUSE
-for p in "$H1" "$SWP1" "$SWP2" "$H2"; do
-	ANEG[$p]=$(ethtool "$p" 2>/dev/null | awk '/Auto-negotiation:/{print $2}')
-	PAUSE[$p]=$(ethtool -a "$p" 2>/dev/null | awk '/^Autonegotiate:/{a = $2} /^RX:/{r = $2} /^TX:/{t = $2} END {if (a r t != "") print "autoneg", a, "rx", r, "tx", t}')
-done
+link_save "$H1" "$SWP1" "$SWP2" "$H2"
 
 vrf_on() {
 	ip -4 rule show | grep -q "32765:.*local" || ip -4 rule add pref 32765 table local
@@ -81,10 +77,8 @@ cleanup() {
 	for d in v_ets1 v_ets2; do ip link del "$d" 2>/dev/null || true; done
 	for p in "$H1" "$SWP1" "$SWP2" "$H2"; do
 		ip link set "$p" nomaster 2>/dev/null || true
-		[ "${ANEG[$p]:-}" = on ] && ethtool -s "$p" autoneg on 2>/dev/null
-		# shellcheck disable=SC2086
-		[ -n "${PAUSE[$p]:-}" ] && ethtool -A "$p" ${PAUSE[$p]} 2>/dev/null
 	done
+	link_restore "$H1" "$SWP1" "$SWP2" "$H2"
 	ip link set "$H1" down 2>/dev/null || true
 	ip link set "$H2" down 2>/dev/null || true
 	ip link set "$H1" address "$ORIG_MAC1" 2>/dev/null || true
@@ -100,19 +94,6 @@ trap "exit 130" INT TERM
 
 now_ms() { awk '{split($1,a,"."); printf "%d\n", a[1]*1000 + a[2]*10}' /proc/uptime; }
 
-wait_links() {
-	local i ok p
-	for i in 1 2 3 4 5 6 7 8 9 10; do
-		ok=1
-		for p in "$H1" "$SWP1" "$SWP2" "$H2"; do
-			[ "$(cat "/sys/class/net/$p/carrier" 2>/dev/null || echo 0)" = 1 ] || ok=0
-		done
-		[ "$ok" = 1 ] && return 0
-		sleep 1
-	done
-	echo "ABORT: link did not come up on $H1 $SWP1 $SWP2 $H2"
-	exit 1
-}
 
 measure_pair() {
 	local vA=$1 ipA1=$2 ipA2=$3 vB=$4 ipB1=$5 ipB2=$6
@@ -150,7 +131,7 @@ for p in "$H1" "$SWP1" "$SWP2" "$H2"; do
 	ip link set "$p" up
 	ethtool -A "$p" autoneg off rx off tx off 2>/dev/null || true
 done
-wait_links
+need_link "$H1" "$SWP1" "$SWP2" "$H2"
 
 ip link add v_ets1 type vrf table 101; ip link set v_ets1 up
 ip link add v_ets2 type vrf table 102; ip link set v_ets2 up
@@ -214,7 +195,7 @@ tc qdisc replace dev "$SWP2" root handle 10: ets bands 8 strict 2 \
 # --- T3: Live ETS contention over 10Mbit/s physical bottleneck on SWP2-H2 ---
 ethtool -s "$SWP2" speed 10 duplex full autoneg off 2>/dev/null || true
 ethtool -s "$H2" speed 10 duplex full autoneg off 2>/dev/null || true
-wait_links
+need_link "$H1" "$SWP1" "$SWP2" "$H2"
 
 if [ "$(cat "/sys/class/net/$SWP2/speed" 2>/dev/null)" != 10 ]; then
 	echo "SKIP: T3a to T3c: $SWP2 does not run at 10 Mbit/s, so nothing is contended"
@@ -243,22 +224,23 @@ fi
 # Restore full link speed for per-queue TBF shaping
 ethtool -s "$SWP2" autoneg on 2>/dev/null || true
 ethtool -s "$H2" autoneg on 2>/dev/null || true
-wait_links
+need_link "$H1" "$SWP1" "$SWP2" "$H2"
 
 # --- T4: Per-queue TBF under root ETS ---
-tc qdisc add dev "$SWP2" parent 10:7 handle 21: tbf rate 4Mbit burst 16k limit 1M
+# The CPU sends less than 9 Mbit/s for each of the two streams: a limit of 8 would measure the sender
+tc qdisc add dev "$SWP2" parent 10:7 handle 21: tbf rate 2Mbit burst 16k limit 1M
 tc qdisc show dev "$SWP2" | grep -q "qdisc tbf 21: parent 10:7 .*offloaded" && ok=1 || ok=0
 check "T4a queue TBF parent 10:7 (Q1) offloaded" "$ok"
 
-tc qdisc add dev "$SWP2" parent 10:8 handle 20: tbf rate 8Mbit burst 16k limit 1M
+tc qdisc add dev "$SWP2" parent 10:8 handle 20: tbf rate 4Mbit burst 16k limit 1M
 tc qdisc show dev "$SWP2" | grep -q "qdisc tbf 20: parent 10:8 .*offloaded" && ok=1 || ok=0
 check "T4b queue TBF parent 10:8 (Q0) offloaded" "$ok"
 
 read -r m0 p0 m1 p1 rat <<EOF
 $(measure_pair 10 1 2 11 17 18)
 EOF
-awk -v a="$m0" -v b="$m1" 'BEGIN{exit !(a >= 7.50 && a <= 8.40 && b >= 3.70 && b <= 4.30)}' && ok=1 || ok=0
-check "T4c simultaneous per-queue TBF 8M + 4M" "$ok" "Q0=${m0}M Q1=${m1}M"
+awk -v a="$m0" -v b="$m1" 'BEGIN{exit !(a >= 3.70 && a <= 4.30 && b >= 1.85 && b <= 2.15)}' && ok=1 || ok=0
+check "T4c simultaneous per-queue TBF 4M + 2M" "$ok" "Q0=${m0}M Q1=${m1}M"
 
 # Invalid child (<16kbit) must de-offload cleanly; deleting it restores offload
 tc qdisc add dev "$SWP2" parent 10:1 handle 27: tbf rate 8kbit burst 16k limit 1M

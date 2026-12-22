@@ -17,6 +17,7 @@
 #   MTU=<bytes>: the jumbo MTU, 9000 if the ports take it
 set -u
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+. "$(dirname "$0")/lib.sh" || exit 1
 
 S1=${1:-}; H1=${2:-}; S2=${3:-}; H2=${4:-}
 if [ -z "$S1" ] || [ -z "$H1" ] || [ -z "$S2" ] || [ -z "$H2" ]; then
@@ -69,10 +70,7 @@ mtu() {	# <bytes>: everywhere, 1 if a port does not take it. Ports first, the br
 	ip link set $BR mtu "$1" 2>/dev/null || return 1
 	ip -n jb_1 link set "$H1" mtu "$1" 2>/dev/null && ip -n jb_2 link set "$H2" mtu "$1" 2>/dev/null || return 1
 	# A port may lose its link over this
-	for _ in $(seq 1 15); do
-		[ "$(cat "/sys/class/net/$S1/carrier" 2>/dev/null)$(cat "/sys/class/net/$S2/carrier" 2>/dev/null)" = 11 ] && break
-		sleep 1
-	done
+	linked "$S1" "$S2" "jb_1:$H1" "jb_2:$H2"
 	sleep 2
 }
 # <namespace or -> <destination> <packet sizes>: ping with DF, every size N times. Sets bad: what went wrong, by size

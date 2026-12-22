@@ -27,6 +27,7 @@
 #   NOHW=1: do not ask for hardware forwarding (reference run on veth pairs)
 set -u
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+. "$(dirname "$0")/lib.sh" || exit 1
 
 R1=${1:-}; P1=${2:-}; R2=${3:-}; P2=${4:-}
 if [ -z "$R1" ] || [ -z "$P1" ] || [ -z "$R2" ] || [ -z "$P2" ]; then
@@ -144,11 +145,7 @@ ip -n qq_pr addr add 192.0.2.2/24 dev qq_s100
 ip -n qq_pr addr add 192.0.10.2/24 dev qq_s100c10; ip -n qq_pr addr add 192.0.200.2/24 dev qq_s100c200
 ip -n qq_pr addr add 192.0.202.2/24 dev qq_s200
 
-for i in $(seq 1 15); do
-	[ "$(cat "/sys/class/net/$R1/carrier" 2>/dev/null)$(cat "/sys/class/net/$R2/carrier" 2>/dev/null)" = 11 ] && break
-	sleep 1
-done
-[ "$(cat "/sys/class/net/$R1/carrier")$(cat "/sys/class/net/$R2/carrier")" = 11 ] || { echo "ABORT: no link on $R1 or $R2"; exit 1; }
+need_link "$R1" "$R2" "qq_cu:$P1" "qq_pr:$P2"
 sleep 3
 
 both_ways "1. untagged frames get the S-tag and lose it again" 192.0.2.2

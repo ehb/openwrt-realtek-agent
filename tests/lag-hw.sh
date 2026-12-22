@@ -28,6 +28,7 @@
 #   HASH=encap2+3 NOHW=1: with a policy no family offloads, the bond runs in software and has to work all the same
 set -u
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+. "$(dirname "$0")/lib.sh" || exit 1
 
 R1=${1:-}; P1=${2:-}; R2=${3:-}; P2=${4:-}; R3=${5:-}; P3=${6:-}
 if [ -z "$R1" ] || [ -z "$P1" ] || [ -z "$R2" ] || [ -z "$P2" ] || [ -z "$R3" ] || [ -z "$P3" ]; then
@@ -99,17 +100,8 @@ trap "exit 130" INT TERM
 
 cl() { ip netns exec lag_cl "$@"; }
 pe() { ip netns exec lag_pe "$@"; }
-carrier() { cat "/sys/class/net/$1/carrier" 2>/dev/null || echo 0; }
-wait_link() {	# <port>...: until every one has a link, then for the bond to use it (miimon 100)
-	local i p all
-	for i in $(seq 1 20); do
-		all=1
-		for p in "$@"; do [ "$(carrier "$p")" = 1 ] || all=0; done
-		[ $all = 1 ] && break
-		sleep 1
-	done
-	sleep 3
-}
+# every port has a link again, then time for the bond to use it (miimon 100)
+wait_link() { linked "$R1" "$R2" "$R3" "lag_pe:$P1" "lag_pe:$P2" "lag_cl:$P3" && sleep 3; }
 
 # Count echo requests per far port, and those the CPU gets on R3 (no promiscuous mode there). No pe() or cl() here:
 # $! would be the shell around the function, and tcpdump would outlive the kill.
@@ -167,8 +159,7 @@ for i in $(seq 1 $FLOWS); do
 	ip -n lag_cl addr add 192.0.2.$((100 + i))/24 dev "$P3"
 	ip -n lag_pe neigh replace 192.0.2.$((100 + i)) lladdr $CLMAC dev bond_pe nud permanent
 done
-wait_link "$R1" "$R2" "$R3"
-for p in "$R1" "$R2" "$R3"; do [ "$(carrier "$p")" = 1 ] || { echo "ABORT: no link on $p"; exit 1; }; done
+wait_link || { echo "ABORT: no link on one of $R1 $P1 $R2 $P2 $R3 $P3"; exit 1; }
 
 # Both ends are learnt here. From now on the peer is silent, see above.
 pe ping -c 5 -i 0.2 -W 1 -q 192.0.2.101 >/dev/null || { echo "ABORT: the peer behind the bond does not reach the client on $P3"; exit 1; }
@@ -194,13 +185,13 @@ check "4. a broadcast from the bond does not come back to it" $ok "$P3=$C3 of 5,
 ip link set "$R1" down; sleep 3; flows
 [ "$C1" -eq 0 ] && [ "$C2" -eq $TOTAL ] && ok=1 || ok=0
 check "5. $R1 down: everything through $R2" $ok "$(D)"
-ip link set "$R1" up; wait_link "$R1"; flows
+ip link set "$R1" up; wait_link; flows
 [ $((C1 + C2)) -eq $TOTAL ] && [ "$C1" -gt 0 ] && [ "$C2" -gt 0 ] && ok=1 || ok=0
 check "6. $R1 up again: both members" $ok "$(D)"
 ip -n lag_pe link set "$P2" down; sleep 3; flows
 [ "$C1" -eq $TOTAL ] && ok=1 || ok=0
 check "7. $R2 loses its link: everything through $R1" $ok "$(D)"
-ip -n lag_pe link set "$P2" up; wait_link "$R2"; flows
+ip -n lag_pe link set "$P2" up; wait_link; flows
 [ $((C1 + C2)) -eq $TOTAL ] && [ "$C1" -gt 0 ] && [ "$C2" -gt 0 ] && ok=1 || ok=0
 check "8. $R2 has a link again: both members" $ok "$(D)"
 
@@ -215,12 +206,12 @@ cap_stop
 lost=$((FLOWS * 30 - C1 - C2))
 [ "$lost" -ge 0 ] && [ "$lost" -le $((FLOWS / 2 * 5)) ] && ok=1 || ok=0
 check "9. $R1 goes down under traffic" $ok "lost=$lost of $((FLOWS * 30)) (want 0 to $((FLOWS / 2 * 5)))"
-ip link set "$R1" up; wait_link "$R1"
+ip link set "$R1" up; wait_link
 
-ip link set "$R1" nomaster; ip link set "$R1" up; wait_link "$R1" "$R2"; flows
+ip link set "$R1" nomaster; ip link set "$R1" up; wait_link; flows
 [ "$C1" -eq 0 ] && [ "$C2" -eq $TOTAL ] && ok=1 || ok=0
 check "10. $R1 leaves the bond, stays up: everything through $R2" $ok "$(D)"
-ip link set "$R1" down; ip link set "$R1" master lag_sw; ip link set "$R1" up; wait_link "$R1" "$R2"; flows
+ip link set "$R1" down; ip link set "$R1" master lag_sw; ip link set "$R1" up; wait_link; flows
 [ $((C1 + C2)) -eq $TOTAL ] && [ "$C1" -gt 0 ] && [ "$C2" -gt 0 ] && ok=1 || ok=0
 check "11. $R1 joins again: both members" $ok "$(D)"
 
@@ -240,7 +231,7 @@ if command -v mausezahn >/dev/null 2>&1; then
 	for p in "$R1" "$R2"; do ip link set "$p" nomaster; ip link set "$p" down; done
 	ip link set lag_sw type bond xmit_hash_policy layer3+4
 	for p in "$R1" "$R2"; do ip link set "$p" master lag_sw; ip link set "$p" up; done 2>"$T/l34"
-	wait_link "$R1" "$R2"
+	wait_link
 	if [ -z "${NOHW:-}" ] && grep -qi "not supported" "$T/l34"; then
 		echo "SKIP: 11b. the driver does not offload layer3+4"
 	else
@@ -251,7 +242,7 @@ if command -v mausezahn >/dev/null 2>&1; then
 	for p in "$R1" "$R2"; do ip link set "$p" nomaster; ip link set "$p" down; done
 	ip link set lag_sw type bond xmit_hash_policy "$HASH"
 	for p in "$R1" "$R2"; do ip link set "$p" master lag_sw; ip link set "$p" up; done
-	wait_link "$R1" "$R2"
+	wait_link
 else
 	echo "SKIP: 11a. and 11b. no mausezahn"
 fi

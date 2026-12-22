@@ -31,6 +31,7 @@
 #   NOHW=1        no switch underneath (reference run on veth pairs): 2 and 9 ask the bridge instead
 set -u
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+. "$(dirname "$0")/lib.sh" || exit 1
 
 R1=${1:-}; P1=${2:-}; R2=${3:-}; P2=${4:-}
 if [ -z "$R1" ] || [ -z "$P1" ] || [ -z "$R2" ] || [ -z "$P2" ]; then
@@ -142,11 +143,7 @@ for x in "l2b_a $P1 $A" "l2b_b $P2 02:00:00:00:99:0b"; do
 	ip netns exec "$1" sh -c 'echo 1 > /proc/sys/net/ipv6/conf/all/disable_ipv6; echo 1 > /proc/sys/net/ipv6/conf/default/disable_ipv6'
 	ip -n "$1" link set "$2" down; ip -n "$1" link set "$2" address "$3"; ip -n "$1" link set "$2" up
 done
-for i in $(seq 1 15); do
-	[ "$(cat "/sys/class/net/$R1/carrier" 2>/dev/null)$(cat "/sys/class/net/$R2/carrier" 2>/dev/null)" = 11 ] && break
-	sleep 1
-done
-[ "$(cat "/sys/class/net/$R1/carrier")$(cat "/sys/class/net/$R2/carrier")" = 11 ] || { echo "ABORT: no link on $R1 or $R2"; exit 1; }
+need_link "$R1" "$R2" "l2b_a:$P1" "l2b_b:$P2"
 sleep 2
 
 speak l2b_b "$P2"
@@ -214,7 +211,7 @@ check "5. more addresses of a standalone port than fit" $ok "got=$n/$((WAYS + 2)
 
 ip -n l2b_b link set "$P2" down; ip -n l2b_b link set "$P2" address "$(own $((WAYS + 2)))"
 ip -n l2b_b link set "$P2" up 2>"$T/err" && up=yes || up="no ($(head -1 "$T/err"))"
-for i in $(seq 1 15); do [ "$(cat "/sys/class/net/$R2/carrier" 2>/dev/null)" = 1 ] && break; sleep 1; done
+[ "$up" = yes ] && linked "$R2" "l2b_b:$P2"
 sleep 2
 n=$(heard "$(own $((WAYS + 2)))")
 [ "$up" = yes ] && [ "$n" -ge 1 ] && ok=1 || ok=0
@@ -222,7 +219,7 @@ check "6. a standalone port without room for its own address" $ok "up=$up got=$n
 
 for i in $(seq 0 $((WAYS + 1))); do ip -n l2b_b link del mv$i 2>/dev/null; done
 ip -n l2b_b link set "$P2" down; ip -n l2b_b link set "$P2" address 02:00:00:00:99:0b; ip -n l2b_b link set "$P2" up
-for i in $(seq 1 15); do [ "$(cat "/sys/class/net/$R2/carrier" 2>/dev/null)" = 1 ] && break; sleep 1; done
+linked "$R2" "l2b_b:$P2"
 sleep 2
 after=$(stray)
 [ "$before" = "$after" ] && ok=1 || ok=0

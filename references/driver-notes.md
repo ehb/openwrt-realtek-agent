@@ -17,6 +17,8 @@
   per port (MAB, isolated) in `port_bridge_join()`.
 - Entries of a bridge database without a VID (the bridge's address, host and MDB entries) are not replayed when
   `vlan_filtering` changes. A driver that keeps them in a VID of its own keeps that VID as long as the bridge exists.
+- Every flower rule takes a packet counter. RTL838x has 256 for the whole switch: more PIE entries do not mean more rules.
+- Rules of an nft chain share one priority, and nft frees key and mask after the commit: keep no pointer to them.
 - Flower rules come from nft as well (`flags offload`), with other masks than tc sends. Its VLAN key is wrong on big-endian
   CPUs (`flow_dissector_key_vlan` has no bitfield order for them): refuse a partial VID mask.
 - A macvlan on the bridge can share its address with a station on a port (VRRP). A static entry for the CPU port takes the

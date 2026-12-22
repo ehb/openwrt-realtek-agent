@@ -21,6 +21,7 @@
 # Usage: bash l3-mtu.sh <r1> <p1> <r2> <p2>
 set -u
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+. "$(dirname "$0")/lib.sh" || exit 1
 
 R1=${1:-}; P1=${2:-}; R2=${3:-}; P2=${4:-}
 if [ -z "$R1" ] || [ -z "$P1" ] || [ -z "$R2" ] || [ -z "$P2" ]; then
@@ -160,10 +161,7 @@ ip -n l3m_gw addr add $DST4/32 dev lo; ip -n l3m_gw -6 addr add $DST6/128 dev lo
 ip netns exec l3m_gw tc qdisc add dev "$P1" clsact || { echo "ABORT: no clsact (kmod-sched)"; exit 1; }
 over $SMALL || { echo "ABORT: no basic filter with cmp (kmod-sched, em_cmp)"; exit 1; }
 
-for _ in $(seq 1 15); do
-	[ "$(cat "/sys/class/net/$R1/carrier" 2>/dev/null)$(cat "/sys/class/net/$R2/carrier" 2>/dev/null)" = 11 ] && break
-	sleep 1
-done
+need_link "$R1" "$R2" "l3m_gw:$P1" "l3m_cl:$P2"
 sleep 3
 for d in $GW4 $GW6 192.0.20.2 2001:db8:20::2; do
 	ping -c 2 -W 1 $d >/dev/null || { echo "ABORT: the router cannot reach $d"; exit 1; }
@@ -198,7 +196,7 @@ ip -6 route del $GW6/128 dev $BR.10 2>/dev/null
 if ip link set "$R2" mtu $JUMBO 2>/dev/null && ip link set $BR mtu $JUMBO 2>/dev/null && ip link set $BR.20 mtu $JUMBO 2>/dev/null &&
    ip -n l3m_cl link set "$P2" mtu $JUMBO 2>/dev/null; then
 	ip link set $BR.10 mtu 1500; over 1500
-	for _ in $(seq 1 15); do [ "$(cat "/sys/class/net/$R2/carrier")" = 1 ] && break; sleep 1; done; sleep 3
+	linked "$R2" "l3m_cl:$P2"; sleep 3
 	pings 192.0.20.1 4000 probe 1500
 	if [ "$rx" != $N ]; then
 		echo "NOTE: 6. jumbo frames do not get as far as the router ($rx/$N), see bridge-jumbo"

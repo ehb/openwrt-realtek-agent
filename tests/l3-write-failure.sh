@@ -16,6 +16,7 @@
 # Usage: bash l3-write-failure.sh <r1> <p1> <r2> <p2>
 set -u
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+. "$(dirname "$0")/lib.sh" || exit 1
 
 R1=${1:-}; P1=${2:-}; R2=${3:-}; P2=${4:-}
 if [ -z "$R1" ] || [ -z "$P1" ] || [ -z "$R2" ] || [ -z "$P2" ]; then
@@ -131,7 +132,8 @@ ip -n wf_gw link set lo up
 ip -n wf_gw addr add $GW/24 dev "$P1"; ip -n wf_gw route add default via 198.51.100.1
 for r in 113 114 115 116; do ip -n wf_gw addr add 203.0.$r.1/32 dev lo; done
 ip -n wf_cl addr add 192.0.2.2/24 dev "$P2"; ip -n wf_cl route add default via 192.0.2.1
-sleep 5
+need_link "$R1" "$R2" "wf_gw:$P1" "wf_cl:$P2"
+sleep 2
 ping -c 3 -W 1 $GW >/dev/null || { echo "ABORT: the router does not reach the gateway"; exit 1; }
 ip route add 203.0.113.0/24 via $GW dev $BR.10
 sleep 2
@@ -184,35 +186,50 @@ f=$(failed)
 wait_hw 12 && [ "$f" -ge 1 ] && ok=1 || ok=0
 check "5. a route that was not written comes back" $ok "after $T s gw=$GOT/$N cpu=$CPU failures=$f"
 
-# 6: the gateway goes, and the trap that should replace its route is not written. The kernel reports a deleted neighbour
-# twice, and the driver tries twice each time, so four writes have to fail. With both ports isolated a second rule traps
+# 6: the gateway goes, and the trap that should replace its route is not written, nor anything the driver writes instead for
+# 0.2 s (the kernel reports a deleted neighbour twice). With both ports isolated a second rule traps
 # what the first one leaves out, so the CPU gets the frames. The next change of isolation must not bring the old route
 # back: the gateway has another MAC address by then, and frames to the old one are lost
 state() { ip route show "203.0.$1.0/24" | grep -o "rt_offload_failed\|rt_offload\|rt_trap" | head -1; }
-gateway_gone() {	# <last byte of its new MAC address> <writes that fail>: sets f, how many attempts failed
+gateway_gone() {	# <last byte of its new MAC address>: sets f, how many attempts failed
 	ip -n wf_gw link set "$P1" address "02:00:00:00:00:$1"
-	echo "$2" >"$PF"; ip neigh del $GW dev $BR.10; sleep 0.2
+	echo 1000 >"$PF"; ip neigh del $GW dev $BR.10; sleep 0.2
 	echo 0 >"$PF"; f=$(since | grep -c "not trapped")
 }
 bridge link set dev "$R1" isolated on; sleep 2
-mark 6; gateway_gone 66 4
+mark 6; gateway_gone 66
 bridge link set dev "$R2" isolated off; sleep 0.3
 send
 [ "$f" -ge 2 ] && [ "$GOT" -ge $N ] && ok=1 || ok=0
 check "6a. a change does not bring the route to the old gateway back" $ok "gw=$GOT/$N cpu=$CPU failed traps=$f"
 wait_hw 40 && ok=1 || ok=0
 check "6b. the switch routes to the new address of the gateway" $ok "after $T s gw=$GOT/$N cpu=$CPU"
-# the same without any change and without traffic: the driver writes the trap by itself, and reports it
+# the same without any change and without traffic: the driver gets rid of the old address by itself, with a trap or by
+# placing its routes again. A route left with it loses all frames, and the CPU sees none that makes it look for the gateway
 bridge link set dev "$R2" isolated on; ping -c 2 -W 1 $GW >/dev/null; sleep 3
-mark 6c; gateway_gone 67 4; sleep 7
-[ "$f" -ge 2 ] && [ "$(state 113)" = rt_trap ] && ok=1 || ok=0
-check "6c. the driver writes the trap again by itself" $ok "route=$(state 113) (want rt_trap) failed traps=$f"
+mark 6c; gateway_gone 67; sleep 7
+s=$(state 113); send
+[ "$f" -ge 2 ] && [ "$GOT" -ge $N ] && ok=1 || ok=0
+check "6c. the driver gets rid of the old address by itself" $ok "gw=$GOT/$N cpu=$CPU route=$s failed traps=$f"
+# and with the old address turning up on another port before that, which has the driver place the routes of the first port
+# again. This one must not come back with the old address. R2 joins VLAN 10 well before, as a change of the VLANs has the
+# driver write the trap at once
+bridge vlan add dev "$R2" vid 10
+ping -c 2 -W 1 $GW >/dev/null; sleep 3
+s=$(state 113)
+mark 6d; gateway_gone 69
+bridge fdb replace 02:00:00:00:00:67 dev "$R2" vlan 10 master static; sleep 7
+s="$s, then $(state 113)"; send
+[ "${s%%,*}" = rt_offload ] && [ "$f" -ge 2 ] && [ "$GOT" -ge $N ] && ok=1 || ok=0
+check "6d. also when the old address moves to another port" $ok "gw=$GOT/$N cpu=$CPU route=$s failed traps=$f"
+bridge fdb del 02:00:00:00:00:67 dev "$R2" vlan 10 master 2>/dev/null
+bridge vlan del dev "$R2" vid 10; sleep 1
 
 # 7: a route goes while only its second rule is in place. Its row has to be found, or the rows of the others no longer
 # are where the driver counts them
 ping -c 2 -W 1 $GW >/dev/null
 ip route add 203.0.114.0/24 via $GW dev $BR.10; sleep 3
-mark 7; gateway_gone 68 8
+mark 7; gateway_gone 68
 ip route del 203.0.113.0/24; sleep 1
 m=$(since | grep -c "holds another route\|was not in hardware")
 [ "$f" -ge 4 ] && [ "$m" -eq 0 ] && ok=1 || ok=0

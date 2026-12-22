@@ -42,6 +42,10 @@ survive the reboot.
 
 ## A new test case: veth first
 
+Source `lib.sh` and call `need_link <port> <namespace>:<port> ...` with **all** cable ends once the far ends are in their
+namespaces. A switch port shows its old link for up to a second after the far end moved, so its own `carrier` is not enough.
+A test that changes the speed or the flow control of a port calls `link_save` before and `link_restore` in its cleanup.
+
 A case that is meant to catch the switch has to pass where Linux does all the work, then fail on plain main and pass
 with the fix. `veth.sh` runs a test or `run-all` on veth pairs on any Linux machine, as root, in namespaces of its own,
 with `NOHW=1`:
@@ -73,6 +77,7 @@ without arguments a script prints its usage.
 | `l3-ipv4-host-route.sh` | 2 | The same for IPv4 (openwrt#27702), and a host route that moves from one device to another |
 | `l3-mtu.sh` | 2 | Routed packets larger than the MTU of the way out: fragmented, or refused with ICMP, and forwarded by the switch again once the MTU is back; jumbo frames into a network with 1500 |
 | `l3-forwarding-off.sh` | 2 | No hardware routing where Linux does not forward: `ip_forward=0` before and after the route, forwarding off on the ingress device, IPv6 `all.forwarding=0` |
+| `l3-vrf.sh` | 2 | A VRF changes the routing of its own devices only: the switch routes next to an empty VRF and to the rule it leaves behind, and never what comes in through one |
 | `l3-standalone-vlan-routing.sh` | 1 | Routing between VLAN uppers of one standalone port, received tagged. First after a cold boot |
 | `l3-vlan-separation.sh` | 2 | Routing only from VLANs Linux routes, also while VLANs, uppers and the PVID change |
 | `l3-bridge-vid.sh` | 2, `[port]` | Routes through a bridge while its VID changes, and added before its first port; the flag has to match what happens |
@@ -87,12 +92,15 @@ without arguments a script prints its usage.
 | `tc-vs-l3.sh` | 2 | tc flower against routes: drop and trap win whichever came first, counters start at 0, `pref` order, full tables |
 | `tc-flower.sh` | 2 | Every key of a tc flower rule matches what it says and nothing else; pass, trap, mirror and the counter |
 | `tc-flower-lag.sh` | 3 | A tc flower rule on a member of a bond acts on that member only, also after it lost its link, left and joined again |
-| `tc-flower-many.sh` | 2 | tc flower rules until the table is full, deleted and added again; overlapping ones in random order: `pref` decides, never the order of adding |
+| `tc-flower-many.sh` | 2 | tc flower rules until the table is full, deleted and added again; overlapping ones in random order: `pref` decides, never the order of adding; rules for IPv4, IPv6 and all frames on one port |
+| `nft-order.sh` | `<h1> <s1> <s2> <h2>` | Rules nft offloads (`flags offload`) act in the order of their chain, also when they come in several transactions. Needs `kmod-nft-netdev` |
+| `tc-mirror.sh` | `<h1> <s1> <s2> <h2> <s3> <h3>` | Port mirror (`matchall`, `mirred egress mirror`): received, sent and CPU frames, both directions, two ports to one, and what is left once a rule is deleted |
 | `tc-rate.sh` | 2 | Police on a port, for one address and for broadcasts, and a root tbf: the rate, and that others are not limited |
 | `lag-hw.sh` | 3 | Bond of the first two loops: both members used, hash policies, failover, joining and leaving, routing |
 | `lag-multicast.sh` | 3 | A multicast group on that bond: every frame once while members fail, leave and join, and nothing once the group is deleted |
 | `port-congestion.sh` | 3 | Bursts to one port arrive while another port gets twice what it can send |
 | `qos-ets-qtbf.sh` | `<h1> <swp1> <swp2> <h2>` | Root ETS (strict and weighted), TBF per queue, refused set-ups stay in software |
+| `qos-prio.sh` | `<h1> <s1> <s2> <h2>` | Which priority a frame gets, seen at a full port with strict queues: from its tag, its DSCP or the port, and what `dcb app` and `dcb apptrust` change. Needs an offloaded ETS |
 
 What the switch has to do may not be done by the CPU: that is a failure. `NOHW=1` accepts it, and then the tests pass on veth
 pairs of any Linux machine, which tells a broken test from a broken switch. A `NOTE` line says what a result does not prove. A
@@ -103,6 +111,8 @@ routing test is skipped when the driver leaves no flag (`rt_offload`, `rt_trap`)
 - All: `bash`, `ip-full`, `ip-bridge`, `gawk`, `diffutils`. All that send: `iputils-ping`, `tcpdump`, `mausezahn`.
 - `host-delivery`, `fdb-cross-db-vlan`: `kmod-macvlan`. `l3-bridge-vid`: `kmod-dummy`. `lag-hw`, `lag-multicast`, `bridge-basics` (L5), `port-separation` (8b): `kmod-bonding`. `tc-vs-l3`,
   `bridge-basics` (L4): `tc-tiny` or `tc-full`, `kmod-sched-core`, `kmod-sched-flower`.
+- `tc-mirror`: `tc-tiny` or `tc-full`, `kmod-sched-core`. `qos-prio`: `tc-tiny` or `tc-full`, `ethtool-full`, `kmod-macvlan`,
+  `kmod-sched-ets`, and for the DSCP cases `dcb` with `CONFIG_KERNEL_DCB=y`.
 - `qos-ets-qtbf`: `tc-tiny` or `tc-full`, `ethtool-full`, `kmod-vrf`, `kmod-sched-core`, `kmod-sched-ets`, and
   `CONFIG_NET_L3_MASTER_DEV=y`.
 
