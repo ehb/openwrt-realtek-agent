@@ -216,6 +216,7 @@ list() {
 	echo "port-congestion 3 $R1 $P1 $R2 $P2 $R3 $P3"
 	echo "two-bridges 3 $R1 $P1 $R2 $P2 $R3 $P3"
 	echo "l3-gateway-gone 2 $R1 $P1 $R2 $P2"
+	echo "l3-gateway-idle 2 $R1 $P1 $R2 $P2"
 	echo "l3-gateway-move 3 $R1 $P1 $R2 $P2 $R3 $P3"
 	echo "lag-hw 3 $R1 $P1 $R2 $P2 $R3 $P3"
 	echo "lag-multicast 3 $R1 $P1 $R2 $P2 $R3 $P3"
