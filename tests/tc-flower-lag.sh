@@ -13,6 +13,9 @@
 #   5  R1 leaves the bond, a port of the bridge by itself        6  R1 joins again with its rule
 #      where the driver refuses rules on a member, R1 gets its rule in 5, and 2 to 4 are left out
 #   7  a rule on the bond itself: refused, or it acts on both members        8  all deleted
+#   9  a rule on R2 with a MAC and an IPv4 address: refused, or it acts on R2 only. A switch may have the real port in some
+#      rules only: RTL838x has no room for it next to these two keys
+#   10 R2 leaves the bond, gets that rule and joins again
 #
 # Usage: bash tc-flower-lag.sh <r1> <p1> <r2> <p2> <r3> <p3>
 #   NOHW=1: rules without skip_sw (reference run on veth pairs)
@@ -88,9 +91,9 @@ probe() {
 		FAIL=$((FAIL + 1)); printf "FAIL: %-58s %s\n" "$1" "$got (want $2)"
 	fi
 }
-drop() {	# <device> <address>
+drop() {	# <device> <address> [<MAC>]
 	# shellcheck disable=SC2086
-	tc filter add dev "$1" ingress pref 1 handle 1 protocol ip flower $SW dst_ip "$2" action drop 2>"$T/err"
+	tc filter add dev "$1" ingress pref 1 handle 1 protocol ip flower $SW ${3:+dst_mac "$3"} dst_ip "$2" action drop 2>"$T/err"
 }
 
 echo "# tc-flower-lag on $R1-$P1 / $R2-$P2 / $R3-$P3 ($(uname -r), $(date '+%F %T')), copies of X Y Z into $R1 / $R2"
@@ -144,6 +147,19 @@ fi
 
 for p in "$R1" "$R2"; do tc filter del dev "$p" ingress 2>/dev/null; done
 probe "8. all deleted" "$N $N $N / $N $N $N"
+
+WANT="$N $N $N / 0 $N $N"
+if drop "$R2" $X $M3; then
+	probe "9. X dropped on $R2 by MAC and address" "$WANT"
+else
+	echo "NOTE: 9. no rule with a MAC and an IPv4 address on $R2: $(grep -v '^We have an error' "$T/err" | head -1 | cut -c1-90)"
+fi
+tc filter del dev "$R2" ingress 2>/dev/null
+ip link set "$R2" nomaster; ip link set "$R2" down
+drop "$R2" $X $M3 || { echo "ABORT: no rule on $R2 outside the bond: $(head -1 "$T/err" | cut -c1-90)"; exit 1; }
+ip link set "$R2" master $BOND || { echo "ABORT: $R2 does not join the bond again"; exit 1; }
+ip link set "$R2" up; wait_link
+probe "10. $R2 joined again with that rule" "$WANT"
 
 echo "SUMMARY: PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]

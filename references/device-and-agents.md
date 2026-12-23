@@ -12,6 +12,8 @@
   RTL838x `mw.l <0xbb004100 + 4 * port> 0`, the port isolation mask, which Linux sets again. Tried on a DGS-1210-10P.
 - **A script for TFTP** watches the progress and starts over (Ctrl-C) after 3 s without any: there U-Boot often stalled in
   the middle of a transfer and lost more than a minute before it did so by itself.
+- **After a RAM boot, every reboot brings back the flashed image,** also one after a crash. Check that `/` is a tmpfs before
+  you believe a result, and have the scripts boot the image from RAM again.
 - **Connect it to your PC, not to a network others use.** After a normal reboot ours flooded a home network: logs had
   filled the flash, the configuration was lost, and the default one had cable loops in the bridge. So:
   - the default configuration of the image keeps the loop ports out of every bridge,

@@ -5,7 +5,9 @@ RTL8380M (D-Link DGS-1210-10P), three loops, connected to nothing but a PC.
 ## `run-all.sh` on main 1052fed55, 2026-12-23
 
 One run of 85 minutes after a cold boot. Of 67 tests 31 pass, 28 have red cases and 8 are skipped. The kernel log has only the message
-of `l3-ipv4-via-ipv6`, see there.
+of `l3-ipv4-via-ipv6`, see there; it still comes during `l3-mtu`. A run on main c1de32302
+with a patch for flower rules on LAG members, booted from RAM, had the same result, case by case, but for two tests: `fdb-dump` passes 8 of 8
+since openwrt#27799, and `tc-flower-lag` 8 of 8 with the patch. `bridge-qinq` has seven more cases since, 17 of 17.
 
 All green: `bridge-basics` 18, `bridge-jumbo` 6, `bridge-leave-vlan-crash` 1, `bridge-qinq` 10, `bridge-unaware-isolation` 4,
 `bridge-vlan-leave` 6, `bridge-wire-rate` 5, `conduit-frames` 4, `conduit-stats` 2, `eth-tx-reclaim` 3, `fdb-cross-db-vlan` 6,

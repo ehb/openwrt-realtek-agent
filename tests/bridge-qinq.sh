@@ -22,6 +22,8 @@
 #   8    two customer ports of one S-VLAN: the C-tag goes through
 #   9    an 802.1Q bridge with the same VID: refused, or kept apart
 #   10   back on an ordinary 802.1Q bridge the port filters by C-tag again
+#   11   an 802.1ad bridge whose VLAN filtering is turned off passes every frame as it is: untagged, C-tag, S-tag, both
+#   12-14  turned on again: as 1, 2 and 6
 #
 # Usage: bash bridge-qinq.sh <r1> <p1> <r2> <p2>
 #   NOHW=1: do not ask for hardware forwarding (reference run on veth pairs)
@@ -83,6 +85,7 @@ cu() { ip netns exec qq_cu "$@"; }
 pr() { ip netns exec qq_pr "$@"; }
 replies() { awk -F', ' '/received/{split($2, f, " "); n = f[1]} END {print n + 0}'; }
 dev_rx() { ip netns exec "$1" cat "/sys/class/net/$2/statistics/rx_packets"; }
+dev_tx() { ip netns exec "$1" cat "/sys/class/net/$2/statistics/tx_packets"; }
 
 # Frames the CPU gets on the bridge ports: none, once the switch has learnt both ends. No promiscuous
 # mode (-p), which could change what the switch sends to the CPU.
@@ -160,9 +163,9 @@ a=$(($(dev_rx qq_pr qq_s100c200) - a0)); b=$(($(dev_rx qq_pr qq_s200) - b0))
 [ "$a" -ge 1 ] && [ "$b" -eq 0 ] && ok=1 || ok=0
 check "5. broadcast with C-tag 200 not in S-VLAN 200" $ok "S100/C200=$a S200=$b (want >0, 0)"
 
-b0=$(dev_rx qq_pr qq_s200); c0=$(ip netns exec qq_cu cat /sys/class/net/qq_bad200/statistics/tx_packets)
+b0=$(dev_rx qq_pr qq_s200); c0=$(dev_tx qq_cu qq_bad200)
 shout qq_cu qq_bad200 192.0.201.9
-b=$(($(dev_rx qq_pr qq_s200) - b0)); c=$(($(ip netns exec qq_cu cat /sys/class/net/qq_bad200/statistics/tx_packets) - c0))
+b=$(($(dev_rx qq_pr qq_s200) - b0)); c=$(($(dev_tx qq_cu qq_bad200) - c0))
 [ "$c" -ge 1 ] && [ "$b" -eq 0 ] && ok=1 || ok=0
 check "6. S-tag 200 sent into the customer port is dropped" $ok "sent=$c S200=$b (want >0, 0)"
 
@@ -213,6 +216,41 @@ b=$(($(dev_rx qq_pr qq_p200) - b0))
 rx=$(cu ping -c "$N" -i 0.05 -W 1 -q 192.0.10.2 2>/dev/null | replies)
 [ "$rx" -ge "$N" ] && [ "$b" -eq 0 ] && ok=1 || ok=0
 check "10. 802.1Q bridge afterwards: VLAN 10 passes, 200 does not" $ok "replies=$rx/$N vid200=$b (want $N, 0)"
+
+# VLAN filtering off and on with the ports in the bridge. Both ends get the same devices, each with a subnet of its own: untagged, C-tag 10,
+# S-tag 200, S-tag 100 with C-tag 10
+for p in "$R1" "$R2"; do ip link set "$p" nomaster; done
+ip link del $BRQ
+ip -n qq_pr link del qq_p10; ip -n qq_pr link del qq_p200; ip -n qq_pr addr flush dev "$P2"
+ip link add $BR type bridge vlan_filtering 1 vlan_protocol 802.1ad vlan_default_pvid 0 mcast_snooping 0; ip link set $BR up
+for p in "$R1" "$R2"; do ip link set "$p" master $BR; done
+bridge vlan add dev "$R1" vid 100 pvid untagged; bridge vlan add dev "$R2" vid 100
+ip -n qq_cu link add link "$P1" name qq_c100 type vlan proto 802.1ad id 100; ip -n qq_cu link set qq_c100 up
+ip -n qq_cu link add link qq_c100 name qq_c100c10 type vlan id 10; ip -n qq_cu link set qq_c100c10 up
+ip -n qq_pr link add link "$P2" name qq_u10 type vlan id 10; ip -n qq_pr link set qq_u10 up
+for s in 100 200; do ip -n qq_pr link add link "$P2" name qq_u$s type vlan proto 802.1ad id $s; ip -n qq_pr link set qq_u$s up; done
+ip -n qq_pr link add link qq_u100 name qq_u100c10 type vlan id 10; ip -n qq_pr link set qq_u100c10 up
+pair() { ip -n qq_cu addr add "192.0.$1.1/24" dev "$2"; ip -n qq_pr addr add "192.0.$1.2/24" dev "$3"; }
+pair 30 "$P1" "$P2"; pair 31 qq_c10 qq_u10; pair 32 qq_bad200 qq_u200; pair 33 qq_c100c10 qq_u100c10
+pair 34 "$P1" qq_u100; pair 35 qq_c10 qq_u100c10
+sleep 2
+
+ip link set $BR type bridge vlan_filtering 0
+sleep 2
+both_ways "11a. filtering off: untagged frames stay untagged" 192.0.30.2
+both_ways "11b. filtering off: C-tag 10 stays" 192.0.31.2
+both_ways "11c. filtering off: S-tag 200 stays" 192.0.32.2
+both_ways "11d. filtering off: S-tag 100 and C-tag 10 stay" 192.0.33.2
+
+ip link set $BR type bridge vlan_filtering 1
+sleep 2
+both_ways "12. filtering on again: untagged frames get the S-tag" 192.0.34.2
+both_ways "13. filtering on again: C-tag 10 stays inside the S-tag" 192.0.35.2
+b0=$(dev_rx qq_pr qq_u200); c0=$(dev_tx qq_cu qq_bad200)
+shout qq_cu qq_bad200 192.0.32.9
+b=$(($(dev_rx qq_pr qq_u200) - b0)); c=$(($(dev_tx qq_cu qq_bad200) - c0))
+[ "$c" -ge 1 ] && [ "$b" -eq 0 ] && ok=1 || ok=0
+check "14. filtering on again: S-tag 200 is dropped" $ok "sent=$c S200=$b (want >0, 0)"
 
 echo "SUMMARY: PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]
