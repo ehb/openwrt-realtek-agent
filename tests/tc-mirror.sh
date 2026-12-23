@@ -153,6 +153,32 @@ fi
 name "11. all rules deleted"
 frame 1 unicast - 0 1 0; frame 2 unicast - 1 0 0; frame 2 broadcast 100 1 0 0
 
+# Linux stops at the first rule that matches. A switch may do both, and then has to refuse the second rule: the frames go
+# the same way as if it were behind the first one.
+flower() {	# <pref> <action>: for all frames of this test
+	# shellcheck disable=SC2086
+	tc filter add dev "$S1" ingress pref "$1" handle 1 protocol all flower $SW dst_mac 02:00:00:00:00:dd action "$2" 2>"$T/err" && return 0
+	echo "NOTE: $CASE: refused: $(grep -v '^We have an error' "$T/err" | head -1 | cut -c1-90)"
+}
+name "12. a drop rule behind the mirror does not act"
+if mirror "$S1" ingress; then
+	flower 2 drop
+	frame 1 unicast - 0 1 1; frame 1 unicast 100 0 1 1
+	unmirror "$S1" ingress
+	tc filter del dev "$S1" ingress pref 2 2>/dev/null
+fi
+for x in "13:pass:1" "14:drop:0"; do
+	a=${x#*:}; a=${a%:*}
+	name "${x%%:*}. a $a rule before the mirror: no copy"
+	flower 1 "$a"
+	# shellcheck disable=SC2086
+	tc filter add dev "$S1" ingress pref 2 handle 1 protocol all matchall $SW action mirred egress mirror dev "$S3" 2>"$T/err" ||
+		echo "NOTE: $CASE: refused: $(grep -v '^We have an error' "$T/err" | head -1 | cut -c1-90)"
+	frame 1 unicast - 0 "${x##*:}" 0; frame 1 unicast 100 0 "${x##*:}" 0
+	unmirror "$S1" ingress
+	tc filter del dev "$S1" ingress pref 2 2>/dev/null
+done
+
 sleep 2
 # shellcheck disable=SC2086
 kill $TDS; wait $TDS 2>/dev/null; TDS=

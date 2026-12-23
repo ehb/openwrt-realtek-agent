@@ -17,10 +17,12 @@
 #   1, 2   client behind R3 -> bond, forwarded by the switch; 16 flows use both members
 #   3, 4   a broadcast arrives once, and does not come back to the bond it came from
 #   5-8    a member goes down, locally and by losing the link, and comes back
+#   8a     the bond stops forwarding for a moment: what the switch learnt behind it is forgotten
 #   9      frames lost while a member goes down under traffic
 #   10, 11 a member leaves the bond and joins again
 #   11a    layer2+3: flows that differ only in their UDP ports share a member
 #   11b    layer3+4, which RTL838x and RTL839x offload as well: the same flows use both
+#   11c    layer2, the default of Linux: IP frames of 16 stations use both
 #   12, 13 the bond as a router port: routed from its VLAN upper, not from a VLAN without one
 #
 # Usage: bash lag-hw.sh <r1> <p1> <r2> <p2> <r3> <p3>
@@ -195,6 +197,24 @@ ip -n lag_pe link set "$P2" up; wait_link; flows
 [ $((C1 + C2)) -eq $TOTAL ] && [ "$C1" -gt 0 ] && [ "$C2" -gt 0 ] && ok=1 || ok=0
 check "8. $R2 has a link again: both members" $ok "$(D)"
 
+# The peer is silent, so an address the switch still knows afterwards is a leftover, and frames to it would go nowhere if the
+# station had moved to another port
+hw_knows() { bridge fdb show br $BR 2>/dev/null | grep -i "^$PEMAC" | grep -cw self; }
+if [ -z "${NOHW:-}" ]; then
+	before=$(hw_knows)
+	if [ "$before" = 0 ]; then
+		echo "NOTE: 8a. the switch does not show the address behind the bond"
+	elif bridge link set dev lag_sw state 4 2>"$T/state"; then	# blocking, as STP would
+		sleep 2; after=$(hw_knows)
+		bridge link set dev lag_sw state 3
+		[ "$after" = 0 ] && ok=1 || ok=0
+		check "8a. the bond stops forwarding: address forgotten" $ok "entries $before, then $after"
+		pe ping -c 3 -i 0.2 -W 1 -q 192.0.2.101 >/dev/null 2>&1	# learnt again
+	else
+		echo "NOTE: 8a. $(head -1 "$T/state")"
+	fi
+fi
+
 # 16 flows of 5 requests/s for 6 s; $R1 goes down after 2 s. Half of the flows may lose up to one second.
 cap_start; pids=
 for i in $(seq 1 $FLOWS); do
@@ -233,18 +253,34 @@ if command -v mausezahn >/dev/null 2>&1; then
 	for p in "$R1" "$R2"; do ip link set "$p" master lag_sw; ip link set "$p" up; done 2>"$T/l34"
 	wait_link
 	if [ -z "${NOHW:-}" ] && grep -qi "not supported" "$T/l34"; then
-		echo "SKIP: 11b. the driver does not offload layer3+4"
+		# What the switch learnt on the bond it had must not get in the way of the one in software
+		udp
+		[ $((C1 + C2)) -eq 64 ] && ok=1 || ok=0
+		check "11b. layer3+4 is not offloaded: they still arrive" $ok "$(UD)"
 	else
 		udp
 		[ $((C1 + C2)) -eq 64 ] && [ "$C1" -gt 0 ] && [ "$C2" -gt 0 ] && { [ -n "${NOHW:-}" ] || [ "$CPU" -le 2 ]; } && ok=1 || ok=0
 		check "11b. layer3+4: they use both, forwarded by the switch" $ok "$(UD)"
 	fi
 	for p in "$R1" "$R2"; do ip link set "$p" nomaster; ip link set "$p" down; done
+	ip link set lag_sw type bond xmit_hash_policy layer2
+	for p in "$R1" "$R2"; do ip link set "$p" master lag_sw; ip link set "$p" up; done
+	wait_link
+	WHAT="udp and dst port 9"; LINE="UDP"
+	cap_start
+	for i in $(seq 1 16); do
+		cl mausezahn "$P3" -q -c 4 -a "02:00:00:00:04:$(printf %02x "$i")" -b $PEMAC -A 192.0.2.101 -B 192.0.2.2 -t udp "sp=2000,dp=9" >/dev/null 2>&1
+	done
+	cap_stop
+	WHAT=icmp; LINE="echo request"
+	[ $((C1 + C2)) -eq 64 ] && [ "$C1" -gt 0 ] && [ "$C2" -gt 0 ] && { [ -n "${NOHW:-}" ] || [ "$CPU" -le 2 ]; } && ok=1 || ok=0
+	check "11c. layer2: 16 stations use both, forwarded by the switch" $ok "$(UD)"
+	for p in "$R1" "$R2"; do ip link set "$p" nomaster; ip link set "$p" down; done
 	ip link set lag_sw type bond xmit_hash_policy "$HASH"
 	for p in "$R1" "$R2"; do ip link set "$p" master lag_sw; ip link set "$p" up; done
 	wait_link
 else
-	echo "SKIP: 11a. and 11b. no mausezahn"
+	echo "SKIP: 11a. to 11c. no mausezahn"
 fi
 
 # The bond as a router port, the gateway behind R3: VLAN 20 with an upper on the bond, 99 without one

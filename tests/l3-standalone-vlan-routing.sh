@@ -15,15 +15,19 @@
 # end are the gateway and the client, in namespaces of their own. The gateway
 # receives a routed frame only if it comes in tagged with VLAN 10.
 #
-# Usage: bash l3-standalone-vlan-routing.sh <r> <p>
+# With another port, which needs no cable: the route also gets into the hardware
+# when a bridge had the address of its gateway in VLAN 10 before, as a static
+# FDB entry, and gave it up. Nothing reports that, and nothing learns on R.
+#
+# Usage: bash l3-standalone-vlan-routing.sh <r> <p> [<other port>]
 #   DUMP=1: print the driver's route rows after every case (rtl_otto debugfs)
 set -u
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 . "$(dirname "$0")/lib.sh" || exit 1
 
-R=${1:-}; P=${2:-}
+R=${1:-}; P=${2:-}; O=${3:-}
 if [ -z "$R" ] || [ -z "$P" ]; then
-	echo "Usage: $0 <r> <p>"
+	echo "Usage: $0 <r> <p> [<other port>]"
 	echo "  Cable loop required: r-p (both outside any bridge)"
 	exit 2
 fi
@@ -37,7 +41,7 @@ for cmd in ip ping awk; do
 done
 # busybox ping takes no intervals below a second and no -b or -M
 ping -V 2>&1 | grep -q iputils || { echo "ABORT: needs ping from iputils"; exit 1; }
-for p in "$R" "$P"; do
+for p in "$R" "$P" ${O:+"$O"}; do
 	[ -d "/sys/class/net/$p" ] || { echo "ABORT: interface $p not found"; exit 1; }
 	[ ! -e "/sys/class/net/$p/master" ] || { echo "ABORT: $p is in a bridge"; exit 1; }
 done
@@ -46,6 +50,8 @@ N=50
 PASS=0
 FAIL=0
 DST=203.0.113.1
+GWMAC=02:00:00:00:10:01
+BR=br_sv
 
 check() {
 	local name=$1 ok=$2 detail=${3:-}
@@ -76,6 +82,7 @@ cleanup() {
 	trap "" INT TERM
 	[ -n "${FWD4:-}" ] && sysctl -qw net.ipv4.ip_forward="$FWD4"
 	ip route del 203.0.113.0/24 2>/dev/null || true
+	ip link del $BR 2>/dev/null || true
 	for ns in sv_cl sv_gw; do ip netns del "$ns" 2>/dev/null || true; done
 	for l in "$R.10" "$R.20" "$P.10" "$P.20"; do ip link del "$l" 2>/dev/null || true; done
 	[ "${L3MDEV_V4:-0}" = 1 ] && ip -4 rule add pref 1000 l3mdev 2>/dev/null || true
@@ -103,7 +110,7 @@ ip addr add 198.51.100.1/24 dev "$R.10"; ip addr add 192.0.2.1/24 dev "$R.20"
 ip netns add sv_cl; ip netns add sv_gw
 # MACs of their own: both ends of the loop share the switch's L2 table
 ip link add link "$P" name "$P.20" address 02:00:00:00:20:01 type vlan id 20
-ip link add link "$P" name "$P.10" address 02:00:00:00:10:01 type vlan id 10
+ip link add link "$P" name "$P.10" address $GWMAC type vlan id 10
 ip link set "$P.20" netns sv_cl; ip link set "$P.10" netns sv_gw
 ip -n sv_cl link set lo up; ip -n sv_cl addr add 192.0.2.2/24 dev "$P.20"; ip -n sv_cl link set "$P.20" up
 ip -n sv_cl route add default via 192.0.2.1
@@ -117,16 +124,34 @@ ip route add 203.0.113.0/24 via 198.51.100.2 dev "$R.10"
 need_offload
 sleep 3
 
-e0=$(echos); c0=$(cat "/sys/class/net/$R.10/statistics/tx_packets")
-ip netns exec sv_cl ping -c "$N" -i 0.05 -W 1 -q $DST >/dev/null 2>&1 || true
-sleep 1
-GOT=$(($(echos) - e0)); CPU=$(($(cat "/sys/class/net/$R.10/statistics/tx_packets") - c0))
-STATE=$(state)
+measure() {	# sets GOT, CPU and STATE
+	local e0 c0
+	e0=$(echos); c0=$(cat "/sys/class/net/$R.10/statistics/tx_packets")
+	ip netns exec sv_cl ping -c "$N" -i 0.05 -W 1 -q $DST >/dev/null 2>&1 || true
+	sleep 1
+	GOT=$(($(echos) - e0)); CPU=$(($(cat "/sys/class/net/$R.10/statistics/tx_packets") - c0))
+	STATE=$(state)
+}
+measure
 [ "$GOT" -ge "$N" ] && ok=1 || ok=0
 check "1. $R.20 -> $R.10, received tagged in VLAN 10" "$ok" "gw=$GOT/$N cpu_tx=$CPU route=${STATE:-none}"
 if [ -z "${NOHW:-}" ]; then
 	[ "$STATE" = rt_offload ] && [ "$CPU" -le 2 ] && ok=1 || ok=0
 	check "2. offloaded route routes in hardware" "$ok" "cpu_tx=$CPU"
+fi
+if [ -n "$O" ]; then
+	ip route del 203.0.113.0/24
+	ip link add $BR type bridge vlan_filtering 1 mcast_snooping 0; ip link set "$O" master $BR; ip link set $BR up; ip link set "$O" up
+	bridge vlan add dev "$O" vid 10 && bridge fdb add $GWMAC dev "$O" master static vlan 10 || { echo "ABORT: no static entry on $O"; exit 1; }
+	ip neigh replace 198.51.100.2 lladdr $GWMAC nud permanent dev "$R.10"
+	ip route add 203.0.113.0/24 via 198.51.100.2 dev "$R.10"
+	sleep 2; first=$(state)
+	bridge fdb del $GWMAC dev "$O" master static vlan 10
+	for t in $(seq 1 20); do [ -n "${NOHW:-}" ] || [ "$(state)" = rt_offload ] && break; sleep 1; done
+	measure
+	[ "$GOT" -ge "$N" ] && { [ -n "${NOHW:-}" ] || { [ "$STATE" = rt_offload ] && [ "$CPU" -le 2 ]; }; } && ok=1 || ok=0
+	check "3. a bridge had the address of the gateway before" "$ok" \
+		"gw=$GOT/$N cpu_tx=$CPU route=${first:-none}, $t s later ${STATE:-none}"
 fi
 
 echo "SUMMARY: PASS=$PASS FAIL=$FAIL"

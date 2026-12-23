@@ -13,11 +13,14 @@
 #   1  we are master from the start, the other router has not said a word
 #   2  the other one takes over, we are backup         4  our macvlan restarts while we are backup
 #   3  we take over, the other one stays as backup     5  the other one is unplugged, we take over
+#   6  as 3, with a tc rule on the port of the client that lets its frames go on: "ok", and police far below its limit. The
+#      other router still gets each frame once: none is missing, and the bridge sends no second one
 # "changing" is how many of 50 pings in 5 s got lost while the roles changed.
 #
 # Works with veth pairs as well, which shows what a Linux bridge does: all cases pass there.
 #
 # Usage: bash bridge-vrrp.sh <r1> <p1> <r2> <p2>
+#   NOHW=1: the tc rules of 6 may stay in software (veth pairs)
 set -u
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 . "$(dirname "$0")/lib.sh" || exit 1
@@ -66,6 +69,7 @@ apart() {
 	done
 	sleep 1	# sysfs shows them a moment before ip finds them
 	ip link del vr_own 2>/dev/null || true
+	tc qdisc del dev "$R1" clsact 2>/dev/null || true
 	for p in "$R1" "$R2"; do ip link set "$p" nomaster 2>/dev/null || true; done
 	ip link del $BR 2>/dev/null || true
 }
@@ -105,6 +109,22 @@ case_() {
 }
 restart() { ip -n vr_us link set vr_own down; sleep 1; ip -n vr_us link set vr_own up; }
 unplug() { ip -n vr_other link set "$P2" down; we; }
+SW=skip_sw; [ -n "${NOHW:-}" ] && SW=
+ruled() {	# <bridge> <name> <action ...>: both routers get every ping once
+	local w=$1 a=$2 rx n ok=0; shift 2
+	tc qdisc add dev "$R1" clsact 2>/dev/null
+	# shellcheck disable=SC2086
+	if ! tc filter add dev "$R1" ingress pref 1 protocol all flower $SW action "$@" 2>"$T/tc"; then
+		echo "NOTE: 6. $w: tc $a refused: $(head -1 "$T/tc")"; tc qdisc del dev "$R1" clsact 2>/dev/null; return
+	fi
+	ip netns exec vr_other tcpdump -l -n -e -i "$P2" -Q in "ether src $CMAC and ether dst $VMAC and icmp" >"$T/twice" 2>/dev/null & TD=$!
+	sleep 2; rx=$(answered)
+	sleep 1; kill "$TD" 2>/dev/null; wait "$TD" 2>/dev/null; TD=
+	n=$(grep -c "$CMAC > $VMAC" "$T/twice")
+	[ "$rx" = "$N" ] && [ "$n" = "$N" ] && ok=1
+	check "6. $w: as 3, tc $a on the port" $ok "$rx/$N answered, $n of $N at the other router"
+	tc qdisc del dev "$R1" clsact
+}
 
 setup() {	# <vlan_filtering>
 	ip link add $BR type bridge vlan_filtering "$1" vlan_default_pvid 77	# VLAN 1 may be that of another bridge
@@ -147,6 +167,12 @@ for f in 0 1; do
 	[ "$n" -gt 0 ] && echo "NOTE: 1. $w: $n of $N pings went to the other port as well"
 	case_ "2. $w: the other takes over" other
 	case_ "3. $w: we take over, the other stays" we
+	if command -v tc >/dev/null 2>&1; then
+		ruled "$w" ok ok
+		ruled "$w" police police rate 100mbit burst 100k conform-exceed drop/pipe
+	else
+		echo "NOTE: 6. $w: left out, no tc"
+	fi
 	other; sleep 2
 	case_ "4. $w: our macvlan restarts as backup" restart
 	case_ "5. $w: the other is unplugged, we take over" unplug

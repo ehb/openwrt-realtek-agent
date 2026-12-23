@@ -5,7 +5,7 @@ are in the git history.
 
 | Family | Tested on | OpenWrt main | `run-all.sh` | File |
 |---|---|---|---|---|
-| RTL838x | RTL8380M, D-Link DGS-1210-10P | a385966ed | 12 of 15 green, the others not run again since openwrt#27421 | [rtl838x.md](rtl838x.md) |
+| RTL838x | RTL8380M, D-Link DGS-1210-10P | d7f5a2a31 | 27 of 47 green, 3 skipped | [rtl838x.md](rtl838x.md) |
 | RTL839x | RTL8393M, HPE 1920-48G | b46cd5b9d | 3 of 23 green | [rtl839x.md](rtl839x.md) |
 | RTL839x | RTL8393M, NETGEAR GS750E | b46cd5b9d | 5 of 25 green | [rtl839x.md](rtl839x.md#netgear-gs750e) |
 | RTL839x | RTL8393M, NETGEAR GS750E | c943fbc8b | IPv6 host routes only, 5/10 cases on main and 10/10 with [#27611](https://github.com/openwrt/openwrt/pull/27611) | [rtl839x.md](rtl839x.md#netgear-gs750e) |

@@ -53,3 +53,103 @@ link_restore() {
 	done
 	return 0
 }
+
+# --- The packet generator of RTL838x: one stream at wire rate, where the CPU manages about 1250 frames/s.
+# It has addresses, a VLAN tag, a length and a fill byte, but no IP header, and all its ports send the same. It counts the frames
+# itself, so it ends even if nobody is left to stop it. The other families have one too, with other registers: not done yet.
+#   hw_ready <port> ...            0 if it is there and unused, else HW_WHY says why not. These are the only ports it will use
+#   hw_sink <bridge> <port> <mac>  a bridge for a far end in which the switch drops the frames for <mac>, or the CPU gets them all
+#   hw_send ...                    see there; it starts, and the shell goes on
+#   hw_wait / hw_hold / hw_stop    until all are out / some seconds while it sends / now
+#   hw_rx, hw_tx <port>            unicast frames so far, read from the port: sysfs may be 3 s behind
+#   hw_end                         belongs into the cleanup of the test, before the ports go
+HW_MAX=20000000	# frames for one start, 13 s of the smallest
+HW_PORTS=; HW_OLD=; HW_TRIED=; HW_WHY=; HW_FROM=; HW_N=0; HW_X=0; HW_CPU=
+declare -A HW_NR
+hw_r() { devmem $((0x1b000000 + $1)) 32; }
+hw_w() { devmem $((0x1b000000 + $1)) 32 "$2"; }
+hw_now() { local u; read -r u _ </proc/uptime; echo $((10#${u/./})); }	# in 1/100 s
+hw_nr() { sed -n 's/^p\([0-9]*\)$/\1/p' "/sys/class/net/$1/phys_port_name" 2>/dev/null; }
+hw_soc() { grep -q 'RTL83[38][0-2]' /proc/cpuinfo; }
+hw_rx() { echo $(($(hw_r $((0x1214 + (HW_NR[$1] << 8)))))); }
+hw_tx() { echo $(($(hw_r $((0x1220 + (HW_NR[$1] << 8)))))); }
+hw_cpu() { cat "$HW_CPU" 2>/dev/null || echo 0; }
+hw_wire() {	# <port> <bytes>: frames per second that fit on its cable
+	echo $(($(cat "/sys/class/net/$1/speed") * 125000 / ($2 + 20)))
+}
+hw_ready() {
+	local p n i
+	HW_PORTS=; HW_WHY=
+	hw_soc || { HW_WHY="only RTL838x has a packet generator we know"; return 1; }
+	command -v devmem >/dev/null 2>&1 || { HW_WHY="no devmem"; return 1; }
+	[ $(($(hw_r 0xce60) | $(hw_r 0xce64))) = 0 ] || { HW_WHY="the packet generator is in use"; return 1; }
+	for p in "$@"; do
+		n=$(hw_nr "$p"); [ -n "$n" ] && [ "$n" -lt 28 ] || { HW_WHY="$p is no port of the switch"; return 1; }
+		HW_NR[$p]=$n
+	done
+	i=$(cat "/sys/class/net/$1/iflink")
+	for p in /sys/class/net/*/ifindex; do [ "$(cat "$p")" = "$i" ] && HW_CPU=${p%/ifindex}/statistics/rx_packets; done
+	[ -r "$HW_CPU" ] || { HW_WHY="no conduit found"; return 1; }
+	[ -n "$HW_OLD" ] || for n in 0xce6c 0xce70 0xce74 0xce78 0xce7c 0xce80 0xce84 0xce88; do HW_OLD="$HW_OLD $n=$(hw_r $n)"; done
+	HW_PORTS=$*
+}
+hw_sink() {
+	ip link add "$1" type bridge vlan_filtering 0 mcast_snooping 0 && ip link set "$2" master "$1" && ip link set "$1" up &&
+		bridge fdb replace "$3" dev "$2" master static
+}
+# The ports may only change while there is no command, or the new one goes on with the old. Never use the stop command (9): after it
+# the next start ignores its count and goes on for ever. Taking the start back and the ports out stops it as well
+hw_stop() { hw_w 0xce60 1; hw_w 0xce64 0; hw_w 0xce60 0; }
+hw_end() {
+	local r
+	[ -n "$HW_OLD" ] || return 0
+	hw_stop
+	for r in $HW_OLD; do hw_w "${r%=*}" "${r#*=}"; done
+	HW_PORTS=; HW_OLD=
+}
+hw_go() {	# <ports as bits> <frames>
+	hw_w 0xce60 1; hw_w 0xce64 0; hw_w 0xce70 "$2"
+	[ $(($(hw_r 0xce70))) = "$2" ] || { HW_WHY="the chip does not take the count"; return 1; }	# 0 would never end
+	HW_N=$2; HW_X=$(hw_tx "$HW_FROM")
+	hw_w 0xce64 "$1"; hw_w 0xce60 5
+}
+# hw_send "<port> ..." <destination> <source> <bytes with FCS> <frames> [<vid> <pcp>]: each of the ports sends that many.
+# 1 if it does not, with HW_WHY. The first time 200 frames go ahead: if they reach the CPU, so would the rest, and it would stand still
+hw_send() {
+	local d=${2//:/} s=${3//:/} m=0 p c k="$1 $2 ${6:-}"
+	[ -n "$HW_PORTS" ] || { HW_WHY="hw_ready was not called"; return 1; }
+	for p in $1; do
+		case " $HW_PORTS " in *" $p "*) m=$((m | 1 << HW_NR[$p])) ;; *) HW_WHY="$p was not given to hw_ready"; return 1 ;; esac
+	done
+	[ $m != 0 ] && [ "$5" -ge 1 ] && [ "$5" -le $HW_MAX ] && [ "$4" -ge 64 ] && [ "$4" -le 1518 ] && [ $((0x${d:0:2} & 1)) = 0 ] ||
+		{ HW_WHY="hw_send $*: not possible"; return 1; }
+	hw_stop; HW_FROM=${1%% *}
+	hw_w 0xce6c $(((${6:-0} != 0) << 11 | 0xa5 << 1)); hw_w 0xce84 $((0x8100 << 16 | ${7:-0} << 13 | ${6:-0}))
+	hw_w 0xce74 "0x${d:0:8}"; hw_w 0xce78 "0x${d:8:4}${s:0:4}"; hw_w 0xce7c "0x${s:4:8}"; hw_w 0xce88 $(($4 << 14 | $4))
+	case "$HW_TRIED" in *"[$k]"*) ;; *)
+		c=$(hw_cpu); hw_go $m 200 && hw_wait 2 || return 1
+		sleep 0.5
+		[ $(($(hw_cpu) - c)) -lt 100 ] || { HW_WHY="these frames reach the CPU"; return 1; }
+		HW_TRIED="$HW_TRIED[$k]" ;;
+	esac
+	hw_go $m "$5"
+}
+hw_wait() {	# [<seconds>]: 0 once the first port has sent them all, 1 when that takes longer or the CPU gets them. It has stopped then
+	local c e r=1
+	c=$(hw_cpu); e=$(($(hw_now) + ${1:-15} * 100))
+	while :; do
+		[ $((($(hw_tx "$HW_FROM") - HW_X) & 0xffffffff)) -lt "$HW_N" ] || { r=0; break; }
+		[ $(($(hw_cpu) - c)) -lt 5000 ] || { HW_WHY="the frames reach the CPU"; break; }
+		[ "$(hw_now)" -lt $e ] || { HW_WHY="it did not send them all"; break; }
+	done
+	hw_stop
+	return $r
+}
+hw_hold() {	# <seconds>: 1, and it has stopped, if the frames reach the CPU
+	local c
+	c=$(hw_cpu)
+	for _ in $(seq 1 $(($1 * 2))); do
+		sleep 0.5
+		[ $(($(hw_cpu) - c)) -lt 5000 ] || { hw_stop; HW_WHY="the frames reach the CPU"; return 1; }
+	done
+}

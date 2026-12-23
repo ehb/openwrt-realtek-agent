@@ -23,6 +23,11 @@
   CPUs (`flow_dissector_key_vlan` has no bitfield order for them): refuse a partial VID mask.
 - A macvlan on the bridge can share its address with a station on a port (VRRP). A static entry for the CPU port takes the
   frames away from that station (`tests/bridge-vrrp.sh`).
+- **Trap a route the switch cannot forward, do not refuse it in the FIB notifier.** A refused replace also hides that the old
+  route is gone: the driver keeps its reference, and the device can never be removed (`tests/l3-ipv4-via-ipv6.sh`).
+- A bridge enters a static address in every VLAN of the port, even while it does not filter VLANs.
+- `port_fdb_dump()` has to return the error of the callback, or the list ends early when a netlink message is full.
+- IPv6 forwards by the `mtu6` of the device, not by its MTU, and no notifier reports a change of it.
 
 ## Writing hardware state
 
@@ -85,6 +90,10 @@
 - The same bit name can mean something else on another chip: RTL838x tells `KEEP_FORMAT` from `KEEP_CONTENT`; the one
   `ITAG_KEEP` bit of the others freezes the VID and breaks routing on standalone ports.
 
+- Copy, redirect and route are one action group of the PIE: where rows of several blocks match, only the lowest one acts.
+- **Mirroring is no substitute for forwarding.** RTL83xx mirror a frame that a rule drops, wherever the target is, but stop while
+  the target port is congested: bursts to a slower port lost 18 to 33 %, forwarded ones none.
+
 ## Packet buffer of RTL838x
 
 - 2048 pages of 256 bytes for all ports. By default a port that is too slow for its traffic fills about 800. Then the switch
@@ -95,6 +104,7 @@
   change of set 0 reaches it as well.
 - A small limit costs TCP: one stream from 1 Gbit/s to 100 Mbit/s fell from 70 to 53 Mbit/s with 96 pages, to 64 with 255.
 - `FC_GLB_PAGE_CNT`, `FC_P_EGR_PAGE_CNT` and `FC_PQ_EGR_PAGE_CNT*` show the pages in use.
+- What a congested port loses is counted at the port it came in on (`dot1dTpPortInDiscards` in `ethtool -S`), not in `tx_dropped`.
 
 ## C details reviewers and compilers catch
 
@@ -103,6 +113,7 @@
 - Guard switchdev callbacks with their change mask (`flags.mask` in `port_bridge_flags()`).
 - A timer that xmit arms under the queue lock reads the ring under that lock too: on SMP a lockless check misses the
   frame xmit just counted, and nobody arms the timer again.
+- With a transmit timestamp a program gets its frame back and compares it: leave the DSA tag out while `skb_tx_timestamp()` copies it.
 - A list walk does not start over after every change (O(n^2)): collect with a reference, then change.
 - `dsa_is_user_port(ds, p)` dereferences `dsa_to_port()` without a NULL check: for an unchecked `p` use
   `dp = dsa_to_port(ds, p); dp && dsa_port_is_user(dp)`.

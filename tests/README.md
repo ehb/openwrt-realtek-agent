@@ -61,6 +61,15 @@ without arguments a script prints its usage.
 | Script | Loops | What it verifies |
 |---|---|---|
 | `bridge-basics.sh` | 2 | Learning, moving, ageing, flood flags, VLAN membership, other TPIDs, priority tags, no PVID, locked ports and MAB, with and without VLAN filtering (as `bridge_vlan_unaware`, `bridge_vlan_aware`, `bridge_locked_port`) |
+| `bridge-wire-rate.sh` | 2, better 3 | Frames of 64, 512 and 1518 bytes at the rate of the cable, none lost, and two senders for one port keep it full. RTL838x sends them with its packet generator, elsewhere the CPU sends a few |
+| `bridge-vlan-leave.sh` | 2, better 3 | A port that leaves a VLAN: the switch forgets what it learnt on it there, and nothing else, so a host that has moved gets its frames |
+| `port-pause.sh` | 2 | A congested port sends pause frames, or none, and a sender obeys them, or not, as `ethtool -A` says and not as the PHYs have negotiated. Needs `ethtool-full` |
+| `bridge-fdb-flush.sh` | 2 | Flushing the FDB of a bridge port, of one of its VLANs or of the whole bridge also makes the switch forget what it learnt, and nothing else (RSTP daemons rely on it) |
+| `bridge-hairpin.sh` | 2 | `hairpin on` of a bridge port: known, unknown, broadcast and multicast frames come back out of the port they came in on, once, with and without VLANs; not when it is off, isolated or out of the bridge; a LAG does it or refuses |
+| `bridge-port-vlan-upper.sh` | `<s1> <h1> <s2> <h2>` | A VLAN device on a port of a VLAN-unaware bridge gets its frames and the bridge does not, whichever came first; also with a MAC of its own, in a second bridge, down and gone |
+| `bridge-ageing.sh` | 2, `[port]` | A longer ageing time after a short one reaches the switch, on the same bridge and on the next one, also while a port that left with the short time stays out |
+| `bridge-ageing-range.sh` | 2 | An ageing time of 0 and very long ones: forgotten at once, and not too early |
+| `bridge-foreign-port.sh` | 2 | A bridge port of another driver (a dummy device in place of a WLAN or a tunnel) gets unknown unicast and broadcast from the switch, each port one copy, also after it left and came back and as its `flood` flag says |
 | `bridge-multicast.sh` | 2 | Entries by hand, IGMPv2/v3 and MLDv1/v2 joins and leaves, groups that share a MAC address, groups of the bridge itself, 224.0.0.x and ff02::1, port down and up, queries with their VLAN tag (as `bridge_mdb`, `bridge_vlan_mcast`, without source lists) |
 | `port-separation.sh` | 2 | Nothing passes between ports that are not bridged together: standalone, two bridges, different PVIDs, isolated ports; 7 kinds of frames in 11 VLANs (as `no_forwarding`) |
 | `host-delivery.sh` | 1 | The CPU gets what is meant for it, in eight set-ups: own and second address, broadcast, groups, promiscuous, STP, LLDP, 802.1X, PTP (as `local_termination`) |
@@ -72,34 +81,49 @@ without arguments a script prints its usage.
 | `bridge-leave-vlan-crash.sh` | `<port>` | Leaving a VLAN-unaware bridge while a VLAN upper exists does not crash the kernel |
 | `fdb-cross-db-vlan.sh` | `<port> <port>` | Tagged host entries of a port and of its bridge: none left over, none removed for the other |
 | `l2-bucket.sh` | 2 | More addresses in one bucket of the L2 table than it and the CAM take: all get their frames, move and are flushed; the same for the addresses of standalone ports |
+| `fdb-dump.sh` | 3 | `bridge fdb show` lists every address of a port once: 1000 static ones, 900 learned ones on each of two ports, and those behind a bond; prints how long the list takes |
 | `l3-hw-contract.sh` | 2 | IPv4 and IPv6 routed by the switch: TTL, Time Exceeded, frames for another MAC address are bridged, longest prefix in any order |
 | `l3-ipv6-host-route.sh` | 2 | IPv6 host routes to a device, without a gateway: forwarded by the switch in both directions, and nothing left once deleted |
 | `l3-ipv4-host-route.sh` | 2 | The same for IPv4 (openwrt#27702), and a host route that moves from one device to another |
-| `l3-mtu.sh` | 2 | Routed packets larger than the MTU of the way out: fragmented, or refused with ICMP, and forwarded by the switch again once the MTU is back; jumbo frames into a network with 1500 |
+| `l3-ipv4-via-ipv6.sh` | 2 | IPv4 routes with an IPv6 gateway are taken and work, also after a better route is deleted. Reboot when it fails: the driver may hold the bridge of the test for good |
+| `l3-mtu.sh` | 2 | Routed packets larger than the MTU of the way out: fragmented, or refused with ICMP, and forwarded by the switch again once the MTU is back; jumbo frames into a network with 1500; also with an IPv6 MTU of its own |
+| `l3-lag.sh` | 3 | Routes out of a bond in no bridge, IPv4 and IPv6: by the switch and exactly once, while members go down, leave and join again, and once another port has given up the address of the gateway |
+| `l3-flowtable.sh` | 2 or 3 | Connections the firewall let through (nft flowtable, `flags offload`) are routed by the switch exactly as Linux would, and nothing else is; idle, closed and moved ones leave it. Needs `kmod-nft-offload` |
 | `l3-forwarding-off.sh` | 2 | No hardware routing where Linux does not forward: `ip_forward=0` before and after the route, forwarding off on the ingress device, IPv6 `all.forwarding=0` |
 | `l3-vrf.sh` | 2 | A VRF changes the routing of its own devices only: the switch routes next to an empty VRF and to the rule it leaves behind, and never what comes in through one |
-| `l3-standalone-vlan-routing.sh` | 1 | Routing between VLAN uppers of one standalone port, received tagged. First after a cold boot |
+| `l3-standalone-vlan-routing.sh` | 1, `[port]` | Routing between VLAN uppers of one standalone port, received tagged. First after a cold boot. With another port also after a bridge had the address of the gateway |
 | `l3-vlan-separation.sh` | 2 | Routing only from VLANs Linux routes, also while VLANs, uppers and the PVID change |
 | `l3-bridge-vid.sh` | 2, `[port]` | Routes through a bridge while its VID changes, and added before its first port; the flag has to match what happens |
+| `l3-bridge-port-vlan.sh` | 2 | Routing between VLAN devices on a bridge port, with a VLAN-aware and a VLAN-unaware bridge |
 | `l3-isolation.sh` | 2 | Routing against port isolation: between standalone ports, from a bridge, out of the same port |
 | `l3-gateway-gone.sh` | 2 | A route that waits for the switch to learn its gateway goes to hardware by itself, and lets go of the address when the neighbour goes |
 | `l3-gateway-idle.sh` | 2 | A gateway that only receives stays in hardware: the driver reports it in use while the switch routes to it, and the CPU routes no more than 2 % of a one-way stream, IPv4 and IPv6 |
 | `l3-gateway-move.sh` | 3 | A gateway moves between an ordinary and an isolated port without any event |
 | `nexthop-conflicts.sh` | 2 | One gateway `(MAC, VID)` wanted twice: two standalone routes, a static bridge entry, a bridge route, in both orders |
 | `eth-tx-reclaim.sh` | 1 | The ethernet driver frees sent frames also when nothing is received, or programs with a small send buffer stop |
+| `conduit-frames.sh` | 2 | What eth0 sends for itself leaves through no port |
+| `conduit-stats.sh` | 1 | eth0 counts the packets and bytes it sends and receives, with `LONG=1` also past 4 GiB (a few minutes, `kmod-pktgen`) |
 | `l3-ipv6-src-route.sh` | 0 | A route next to a source-specific one is let go once deleted: its network device can be removed |
 | `l3-write-failure.sh` | 2 | Routes recover from a table write that fails, and no old gateway comes back. Needs a test kernel with `l3-write-failure.diff`, skipped without |
 | `tc-vs-l3.sh` | 2 | tc flower against routes: drop and trap win whichever came first, counters start at 0, `pref` order, full tables |
 | `tc-flower.sh` | 2 | Every key of a tc flower rule matches what it says and nothing else; pass, trap, mirror and the counter |
 | `tc-flower-lag.sh` | 3 | A tc flower rule on a member of a bond acts on that member only, also after it lost its link, left and joined again |
 | `tc-flower-many.sh` | 2 | tc flower rules until the table is full, deleted and added again; overlapping ones in random order: `pref` decides, never the order of adding; rules for IPv4, IPv6 and all frames on one port |
-| `nft-order.sh` | `<h1> <s1> <s2> <h2>` | Rules nft offloads (`flags offload`) act in the order of their chain, also when they come in several transactions. Needs `kmod-nft-netdev` |
+| `nft-order.sh` | `<h1> <s1> <s2> <h2>` | Rules nft offloads (`flags offload`) act in the order of their chain, also when they come in several transactions, and match tagged frames too. Needs `kmod-nft-netdev` |
 | `tc-mirror.sh` | `<h1> <s1> <s2> <h2> <s3> <h3>` | Port mirror (`matchall`, `mirred egress mirror`): received, sent and CPU frames, both directions, two ports to one, and what is left once a rule is deleted |
-| `tc-rate.sh` | 2 | Police on a port, for one address and for broadcasts, and a root tbf: the rate, and that others are not limited |
+| `tc-redirect.sh` | `<h1> <s1> <s2> <h2>` | `mirred egress redirect` and `mirror` of a flower rule between two ports in one bridge, in two, in none, isolated, and in VLANs the target is not in: the frame arrives once and unchanged, also while the ports join, leave or get isolated, or the driver leaves the rule to Linux |
+| `tc-offload-off.sh` | `<h1> <s1> <s2> <h2>` | A tc rule leaves the switch when it is deleted after `hw-tc-offload off`. Reboot when it fails: the rule stays in the switch |
+| `tc-actions.sh` | `<h1> <s1> <s2> <h2>` | Flower rules that change a frame: a rewritten DSCP with the ECN bits and the checksum right, and `skbedit priority` at a full port, alone and with police. Needs `kmod-sched` and `kmod-sched-ets` |
+| `tc-shared-block.sh` | 2 | A rule for a tc block or an nft chain of two ports acts on both, counts both, and stays on one when the other leaves; two rules of one pref keep their order for a port that joins later |
+| `tc-sample.sh` | `<h1> <s1> <s2> <h2>` | `action sample` of a flower rule: how many samples psample gets, port, rate, length and bytes of each, no copy in the stack, forwarding unchanged, frames for the CPU as well, two ports at once, and that deleting ends it. Needs `socat` and `kmod-sched-act-sample` |
+| `tc-rate.sh` | 2 | Police on a port (`matchall` and flower), for one address and for broadcasts, and a root tbf: the rate, that others are not limited, that deleting ends it, and that what the chip cannot do is refused |
 | `lag-hw.sh` | 3 | Bond of the first two loops: both members used, hash policies, failover, joining and leaving, routing |
+| `lag-static-fdb.sh` | 3 | A static FDB entry on a bond that takes no unknown frames, while members go down, leave and join again, and when the entry is moved to a port and back |
 | `lag-multicast.sh` | 3 | A multicast group on that bond: every frame once while members fail, leave and join, and nothing once the group is deleted |
 | `port-congestion.sh` | 3 | Bursts to one port arrive while another port gets twice what it can send |
+| `qos-red.sh` | 3 | RED keeps the queue of a slow port short, and the ports without it stay as they are |
 | `qos-ets-qtbf.sh` | `<h1> <swp1> <swp2> <h2>` | Root ETS (strict and weighted), TBF per queue, refused set-ups stay in software |
+| `ptp-hwtstamp.sh` | 2 | PTP hardware clock (set, step, frequency) and hardware timestamps of all four event messages, with ptp4l over one cable; on RTL838x also what the switch itself notes; PTP frames that are trapped on a bridge port do not cross the bridge, and those of others go through it unchanged. Needs `linuxptp` |
 | `qos-prio.sh` | `<h1> <s1> <s2> <h2>` | Which priority a frame gets, seen at a full port with strict queues: from its tag, its DSCP or the port, and what `dcb app` and `dcb apptrust` change. Needs an offloaded ETS |
 
 What the switch has to do may not be done by the CPU: that is a failure. `NOHW=1` accepts it, and then the tests pass on veth
@@ -109,8 +133,9 @@ routing test is skipped when the driver leaves no flag (`rt_offload`, `rt_trap`)
 ## Packages
 
 - All: `bash`, `ip-full`, `ip-bridge`, `gawk`, `diffutils`. All that send: `iputils-ping`, `tcpdump`, `mausezahn`.
-- `host-delivery`, `fdb-cross-db-vlan`: `kmod-macvlan`. `l3-bridge-vid`: `kmod-dummy`. `lag-hw`, `lag-multicast`, `bridge-basics` (L5), `port-separation` (8b): `kmod-bonding`. `tc-vs-l3`,
+- `host-delivery`, `fdb-cross-db-vlan`: `kmod-macvlan`. `bridge-foreign-port`, `l3-bridge-vid`: `kmod-dummy`. `lag-hw`, `lag-multicast`, `bridge-basics` (L5), `port-separation` (8b), `bridge-hairpin` (5), `fdb-dump` (B1, B2), `l3-lag`: `kmod-bonding`. `tc-vs-l3`,
   `bridge-basics` (L4): `tc-tiny` or `tc-full`, `kmod-sched-core`, `kmod-sched-flower`.
+- `bridge-wire-rate`, `tc-rate` (7): `devmem` (busybox) on RTL838x, `bridge-wire-rate` also `ethtool-full`.
 - `tc-mirror`: `tc-tiny` or `tc-full`, `kmod-sched-core`. `qos-prio`: `tc-tiny` or `tc-full`, `ethtool-full`, `kmod-macvlan`,
   `kmod-sched-ets`, and for the DSCP cases `dcb` with `CONFIG_KERNEL_DCB=y`.
 - `qos-ets-qtbf`: `tc-tiny` or `tc-full`, `ethtool-full`, `kmod-vrf`, `kmod-sched-core`, `kmod-sched-ets`, and

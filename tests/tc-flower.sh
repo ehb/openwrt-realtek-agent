@@ -11,7 +11,8 @@
 #
 #   K*  one key each     A1 pass before drop     A2 trap     A3 a copy to another port     A4 the counter
 #   A5  a deleted rule no longer matches        A6 a rule added later with a lower pref wins
-#   A7  a rule in a reused entry counts from 0
+#   A7  a rule in a reused entry counts from 0  A8  port ranges: shared, used up, given back
+#   A9  the order of the filters of one pref, with one of them not in hardware, and with port ranges
 #
 # Usage: bash tc-flower.sh <h1> <s1> <s2> <h2>
 #   NOHW=1: rules without skip_sw (reference run on veth pairs)
@@ -38,7 +39,7 @@ SW=skip_sw; [ -n "${NOHW:-}" ] && SW=
 T=$(mktemp -d); TD=
 ID=0
 M1=02:00:00:00:0c:01; M2=02:00:00:00:0c:02
-: >"$T/expect"; : >"$T/notes"; : >"$T/failed"
+: >"$T/expect"; : >"$T/notes"; : >"$T/failed"; : >"$T/may"
 
 cleanup() {
 	trap "" INT TERM
@@ -69,20 +70,31 @@ csum() {	# <header in hex>: the IPv4 header checksum
 A6=20010db8000100000000000000000001; B6=20010db8000200000000000000000002	# IPv6 source and destination
 frame() {	# [<key>=<value> ...]: a frame in hex, IPv4 UDP unless told otherwise
 	local dst=$M2 src=$M1 stag= stype=88a8 tag= type=0800 tos=0 proto=17 sip=192.0.2.1 dip=198.51.100.2 sport=1000 dport=2000
-	local s6=$A6 d6=$B6 l4 mark hdr out "$@"
+	local s6=$A6 d6=$B6 flags=2 frag= l4 mark hdr off=0000 next out "$@"
 	ID=$((ID + 1)); mark=f10e5a5a$(hex 2 $ID)
 	case $proto in
 	17) l4=$(hex 2 "$sport")$(hex 2 "$dport")$(hex 2 20)0000 ;;
-	6) l4=$(hex 2 "$sport")$(hex 2 "$dport")00000001000000005002040000000000 ;;
+	6) l4=$(hex 2 "$sport")$(hex 2 "$dport")000000010000000050$(hex 1 "$flags")040000000000 ;;
 	1) l4=0800000000010001 ;;
 	58) l4=8000000000010001 ;;
 	2) l4=1600000000000000 ;;
 	esac
+	next=$(hex 1 "$proto")
+	# A fragment: the first, one with an offset of 1480 and more to come, or the last. The later ones have data where the
+	# header would be, here the same bytes: a switch that takes them for ports is found out.
+	case $type$frag in
+	0800first) off=2000 ;;
+	0800middle) off=20b9 ;;
+	0800last) off=00b9 ;;
+	86ddfirst) l4=${next}00000100000001$l4; next=2c ;;
+	86ddmiddle) l4=${next}0005c900000001$l4; next=2c ;;
+	86ddlast) l4=${next}0005c800000001$l4; next=2c ;;
+	esac
 	case $type in
 	0800)
-		hdr=45$(hex 1 "$tos")$(hex 2 $((20 + ${#l4} / 2 + 12)))0000000040$(hex 1 "$proto")0000$(ip4hex "$sip")$(ip4hex "$dip")
+		hdr=45$(hex 1 "$tos")$(hex 2 $((20 + ${#l4} / 2 + 12)))0001${off}40${next}0000$(ip4hex "$sip")$(ip4hex "$dip")
 		out=${hdr:0:20}$(csum "$hdr")${hdr:24}$l4 ;;
-	86dd) out=6$(hex 1 "$tos")00000$(hex 2 $((${#l4} / 2 + 12)))$(hex 1 "$proto")40$s6$d6$l4 ;;
+	86dd) out=6$(hex 1 "$tos")00000$(hex 2 $((${#l4} / 2 + 12)))${next}40$s6$d6$l4 ;;
 	0806) out=0001080006040001${src//:/}$(ip4hex "$sip")000000000000$(ip4hex "$dip") ;;
 	*) out=00010002000300040005 ;;
 	esac
@@ -96,6 +108,8 @@ send() {	# <frame in hex>
 expect() { echo "$ID;$CASE;$1;$2" >>"$T/expect"; }	# <what> <copies that arrive>
 no() { send "$(frame "$@")"; ID=$((ID + 1)); expect "matching frame" 0; }
 yes() { send "$(frame "$@")"; ID=$((ID + 1)); expect "other frame" 1; }
+# A frame that should arrive, but that a switch may not be able to tell from a matching one
+may() { send "$(frame "$@")"; ID=$((ID + 1)); echo "$ID;$CASE" >>"$T/may"; }
 
 rule() {	# <pref> <protocol> <match and action ...>: 1 if the driver refuses it
 	local pref=$1 prot=$2
@@ -114,6 +128,18 @@ key() {	# <name> <protocol> <match> -- <matching frame> -- <other frame>
 	b=("$@")
 	rule 1 "$prot" "${m[@]}" action drop || return
 	no "${a[@]}"; yes "${b[@]}"
+	del 1
+}
+
+ports() {	# <name> <protocol> <match> -- <key of the port in a frame> <lowest> <highest> [<key>=<value> ...]
+	local m=() prot=$2 k lo hi
+	CASE="K. $1"; shift 2
+	while [ "$1" != -- ]; do m+=("$1"); shift; done; shift
+	k=$1 lo=$2 hi=$3; shift 3
+	rule 1 "$prot" "${m[@]}" action drop || return
+	no "$k=$lo" "$@"; no "$k=$(((lo + hi) / 2))" "$@"; no "$k=$hi" "$@"
+	yes "$k=$((lo - 1))" "$@"
+	[ "$hi" -eq 65535 ] || yes "$k=$((hi + 1))" "$@"
 	del 1
 }
 
@@ -147,6 +173,8 @@ key "protocol arp" arp -- type=0806 -- type=0800
 key "protocol 0x88b5" 0x88b5 -- type=88b5 -- type=88b6
 # The protocol of a tagged frame is that of its tag
 key "protocol ip, not tagged" ip -- -- tag=0064
+key "protocol ipv6, not tagged" ipv6 -- type=86dd -- tag=0064 type=86dd
+key "protocol ip and address, not tagged" ip dst_ip 198.51.100.2 -- -- tag=0064
 key "protocol 802.1Q" 802.1Q -- tag=0064 --
 key "protocol 802.1Q, a priority tag" 802.1Q -- tag=a000 --
 key "dst_mac" all dst_mac $M2 -- -- dst=ff:ff:ff:ff:ff:ff
@@ -171,6 +199,11 @@ key "IPv6 ip_proto and dst_port" ipv6 ip_proto udp dst_port 2000 -- type=86dd --
 key "IPv6 ip_proto icmpv6" ipv6 ip_proto icmpv6 -- type=86dd proto=58 -- type=86dd
 key "IPv6 ip_tos" ipv6 ip_tos 0xb8 -- type=86dd tos=184 -- type=86dd tos=40
 key "vlan_id" 802.1Q vlan_id 100 -- tag=0064 -- tag=0065
+key "vlan_ethtype" 802.1Q vlan_ethtype ip -- tag=0064 -- tag=0064 type=86dd
+key "vlan_ethtype, not untagged" 802.1Q vlan_ethtype ip -- tag=0064 --
+key "vlan_id and an address behind it" 802.1Q vlan_id 100 vlan_ethtype ip dst_ip 198.51.100.2 -- tag=0064 -- tag=0064 dip=198.51.100.3
+key "vlan_id and a port behind it" 802.1Q vlan_id 100 vlan_ethtype ip ip_proto udp dst_port 2000 -- tag=0064 -- tag=0064 dport=2001
+key "vlan_ethtype ipv6" 802.1Q vlan_id 100 vlan_ethtype ipv6 -- tag=0064 type=86dd -- tag=0064
 key "vlan_prio" 802.1Q vlan_prio 5 -- tag=a064 -- tag=6064
 key "vlan_id and prio" 802.1Q vlan_id 100 vlan_prio 5 -- tag=a064 -- tag=a065
 key "vlan_id, not untagged" 802.1Q vlan_id 1 -- tag=0001 --
@@ -190,6 +223,82 @@ key "five keys, one off" ip src_mac $M1 dst_mac $M2 src_ip 192.0.2.1 ip_proto ud
 key "indev" all indev "$S1" src_mac $M1 -- -- src=02:00:00:00:0c:11
 # A key that only some templates hold, beside keys that more of them hold: the driver must not pick one without it
 key "dst_mac and ip_tos" ip dst_mac $M2 ip_tos 0xb8 -- tos=184 -- tos=40
+
+CASE="K. none, TCP flags and ports (control)"; yes proto=6 flags=18; yes proto=6 flags=255; yes dport=65535; yes sport=1
+for f in fin:1 syn:2 rst:4 psh:8 ack:16 urg:32 ece:64 cwr:128; do
+	n=${f#*:} x=$(printf "0x%x" "${f#*:}")	# tc reads hex only
+	key "tcp_flags ${f%:*}" ip ip_proto tcp tcp_flags "$x/$x" -- proto=6 flags=$n -- proto=6 flags=$((255 - n))
+done
+key "tcp_flags syn, no ack" ip ip_proto tcp tcp_flags 0x2/0x12 -- proto=6 flags=2 -- proto=6 flags=18
+key "tcp_flags, none set" ip ip_proto tcp tcp_flags 0/0x3f -- proto=6 flags=192 -- proto=6 flags=1
+key "tcp_flags, not udp" ip ip_proto tcp tcp_flags 0/0x3f -- proto=6 flags=0 -- proto=17
+key "tcp_flags, an address and a port" ip dst_ip 198.51.100.2 ip_proto tcp dst_port 2000 tcp_flags 0x2/0x12 -- proto=6 -- proto=6 dport=2001
+key "tcp_flags behind a tag" 802.1Q vlan_id 100 vlan_ethtype ip ip_proto tcp tcp_flags 0x2/0x12 -- tag=0064 proto=6 -- tag=0064 proto=6 flags=18
+key "IPv6 tcp_flags" ipv6 ip_proto tcp tcp_flags 0x2/0x12 -- type=86dd proto=6 -- type=86dd proto=6 flags=18
+key "IPv6 tcp_flags, dst_ip and dst_port" ipv6 dst_ip 2001:db8:2::2 ip_proto tcp dst_port 2000 tcp_flags 0x2/0x12 -- type=86dd proto=6 -- type=86dd proto=6 flags=18
+
+ports "udp dst_port range" ip ip_proto udp dst_port 2000-2010 -- dport 2000 2010
+ports "udp src_port range" ip ip_proto udp src_port 1000-1010 -- sport 1000 1010
+ports "tcp dst_port range" ip ip_proto tcp dst_port 1-1023 -- dport 1 1023 proto=6
+ports "dst_port range to the last port" ip ip_proto udp dst_port 1024-65535 -- dport 1024 65535
+ports "dst_port range and addresses" ip src_ip 192.0.2.1 dst_ip 198.51.100.2 ip_proto udp dst_port 2000-2010 -- dport 2000 2010
+ports "dst_port range and a MAC address" ip src_mac $M1 ip_proto udp dst_port 2000-2010 -- dport 2000 2010
+ports "dst_port range behind a tag" 802.1Q vlan_id 100 vlan_ethtype ip ip_proto udp dst_port 2000-2010 -- dport 2000 2010 tag=0064
+ports "IPv6 dst_port range" ipv6 ip_proto udp dst_port 2000-2010 -- dport 2000 2010 type=86dd
+ports "IPv6 dst_port range and src_ip" ipv6 src_ip 2001:db8:1::1 ip_proto tcp dst_port 2000-2010 -- dport 2000 2010 type=86dd proto=6
+key "dst_port range, not the source" ip ip_proto udp dst_port 2000-2010 -- sport=5 dport=2005 -- sport=2005 dport=5
+key "udp dst_port range, not tcp" ip ip_proto udp dst_port 2000-2010 -- -- proto=6
+key "src_port and dst_port range, source off" ip ip_proto udp src_port 1000-1010 dst_port 2000-2010 -- -- sport=1011
+key "src_port and dst_port range, destination off" ip ip_proto udp src_port 1000-1010 dst_port 2000-2010 -- -- dport=2011
+key "src_port beside a dst_port range" ip ip_proto udp src_port 1000 dst_port 2000-2010 -- -- sport=1001
+
+# Software finds no ports and no TCP flags in any fragment, but the IP header
+CASE="K. none, fragments (control)"
+for f in first middle last; do yes frag=$f; yes frag=$f proto=6; yes type=86dd frag=$f; done
+for t in ip:0800 ipv6:86dd; do
+	p=${t%:*} t=${t#*:}
+	for f in middle last; do
+		key "$p dst_ip, $f fragment" $p dst_ip "$([ $p = ip ] && echo 198.51.100.2 || echo 2001:db8:2::2)" -- type=$t frag=$f --\
+			type=$t frag=$f dip=198.51.100.3 d6=20010db8000200000000000000000003
+		key "$p ip_proto udp, $f fragment" $p ip_proto udp -- type=$t frag=$f -- type=$t frag=$f proto=6
+		key "$p ip_proto tcp, $f fragment" $p ip_proto tcp -- type=$t frag=$f proto=6 -- type=$t frag=$f
+		key "$p dst_port, not the $f fragment" $p ip_proto udp dst_port 2000 -- type=$t -- type=$t frag=$f
+		key "$p tcp_flags, not the $f fragment" $p ip_proto tcp tcp_flags 0x2/0x12 -- type=$t proto=6 -- type=$t frag=$f proto=6
+		key "$p dst_port range, not the $f fragment" $p ip_proto udp dst_port 2000-2010 -- type=$t -- type=$t frag=$f
+	done
+	for m in "dst_port 2000" "dst_port 2000-2010"; do
+		CASE="K. $p $m, first fragment"
+		# shellcheck disable=SC2086
+		rule 1 $p ip_proto udp $m action drop && { may type=$t frag=first; del 1; }
+	done
+	CASE="K. $p ip_flags frag/nofirstfrag"
+	if rule 1 $p ip_flags frag/nofirstfrag action drop; then
+		no type=$t frag=middle; no type=$t frag=last; no type=$t frag=last proto=6
+		yes type=$t; yes type=$t frag=first
+		del 1
+	fi
+	CASE="K. $p ip_flags frag/nofirstfrag and dst_ip"
+	if rule 1 $p dst_ip "$([ $p = ip ] && echo 198.51.100.2 || echo 2001:db8:2::2)" ip_flags frag/nofirstfrag action drop; then
+		no type=$t frag=last; yes type=$t
+		yes type=$t frag=last dip=198.51.100.3 d6=20010db8000200000000000000000003
+		del 1
+	fi
+	# ... which makes them 0, so a rule that takes 0 matches every fragment
+	for m in "udp dst_port 0/0xfc00:dport=5:dport=2000" "tcp tcp_flags 0/0x2:proto=6 flags=16:proto=6 flags=18"; do
+		CASE="K. $p ip_proto ${m%%:*}, and all fragments"
+		o=${m#*:} l4=; [ "${m%% *}" = tcp ] && l4=proto=6
+		# shellcheck disable=SC2086
+		if rule 1 $p ip_proto ${m%%:*} action drop; then
+			no type=$t ${o%:*}; yes type=$t ${o#*:}
+			for f in first middle last; do no type=$t frag=$f $l4; done
+			del 1
+		fi
+	done
+	key "$p ip_flags frag" $p ip_flags frag -- type=$t frag=first -- type=$t
+	key "$p ip_flags nofrag" $p ip_flags nofrag -- type=$t -- type=$t frag=first
+	key "$p ip_flags firstfrag" $p ip_flags firstfrag -- type=$t frag=first -- type=$t frag=last
+	key "$p ip_flags nofirstfrag" $p ip_flags nofirstfrag -- type=$t frag=last -- type=$t frag=first
+done
 
 CASE="A1. pass before drop"
 if rule 1 ip src_ip 192.0.2.1 action pass; then
@@ -226,6 +335,12 @@ if rule 1 ip dst_ip 198.51.100.2 action drop; then
 	n=$(tc -s filter show dev "$S1" ingress pref 1 2>/dev/null | awk '/Sent/ {for (i = 1; i < NF; i++) if ($(i + 1) ~ /^pkt/) {print $i; exit}}')
 	[ "${n:-0}" -eq 5 ] && r=ok || r="bad (${n:-none} of 5)"
 	echo "$ID;$CASE;packets counted;$r" >>"$T/expect"
+	CASE="A4b. when it was last used"; sleep 3; no
+	n=$(tc -s filter show dev "$S1" ingress pref 1 2>/dev/null | awk '
+		{for (i = 1; i < NF; i++) {if ($i == "installed" && a == "") a = $(i + 1); if ($i == "used" && u == "") u = $(i + 1)}}
+		END {if (a != "") print a - u}')	# tc leaves out "used 0 sec"
+	[ "${n:-0}" -ge 3 ] && r=ok || r="bad (tc says ${n:-nothing about it} s after it was added)"
+	echo "$ID;$CASE;time;$r" >>"$T/expect"
 	CASE="A5. deleted rule"; del 1; yes
 fi
 
@@ -256,6 +371,70 @@ if rule 1 ip dst_ip 198.51.100.2 action drop; then
 	fi
 fi
 
+# A switch has few range checks (RTL838x 16). Rules with the same range can share one. When all are in use it has to refuse
+# a rule and not take the check of another one, and all have to be free again afterwards.
+CASE="A8. port ranges, shared by two rules"
+if rule 1 ip src_ip 192.0.2.1 ip_proto udp dst_port 2000-2010 action drop; then
+	if rule 2 ip src_ip 192.0.2.2 ip_proto udp dst_port 2000-2010 action drop; then
+		no; no sip=192.0.2.2; yes dport=2011; yes sip=192.0.2.3
+		del 1
+		yes; no sip=192.0.2.2; yes sip=192.0.2.2 dport=2011
+		del 2
+	fi
+	del 1
+	ranges() {	# fill up, and say how many the driver took
+		local n=0
+		while [ $n -lt 40 ]; do
+			# shellcheck disable=SC2086
+			tc filter add dev "$S1" ingress pref $((10 + n)) handle 1 protocol ip flower $SW ip_proto udp \
+				dst_port $((3000 + n * 10))-$((3005 + n * 10)) action drop 2>/dev/null || break
+			n=$((n + 1))
+		done
+		echo $n
+	}
+	CASE="A8. port ranges, all in use"
+	n=$(ranges)
+	for i in 0 1 $((n / 2)) $((n - 1)); do no dport=$((3000 + i * 10)); no dport=$((3005 + i * 10)); yes dport=$((3006 + i * 10)); done
+	yes dport=$((3000 + n * 10))
+	CASE="A8. port ranges, given back"
+	for i in $(seq 0 $((n - 1))); do del $((10 + i)); done
+	yes dport=3000
+	m=$(ranges)
+	[ "$n" -gt 0 ] && [ "$m" -eq "$n" ] && x=ok || x="bad ($m after $n)"
+	echo "$ID;$CASE;as many as before;$x" >>"$T/expect"
+	[ "$n" -lt 40 ] && echo "A8: the driver takes $n different port ranges" >>"$T/notes"
+	for i in $(seq 0 39); do del $((10 + i)); done
+fi
+
+# Within one pref flower goes through its masks in the order it added them, and through those with port ranges in the order
+# of its list, where a changed filter keeps its place. The first filter here is one that no switch takes: it carries no
+# skip_sw, and the third one has its mask.
+add() {	# <handle> <flags> <match and action ...>: one of several filters with pref 1
+	local h=$1 f=$2
+	shift 2
+	# shellcheck disable=SC2086
+	tc filter "${CMD:-add}" dev "$S1" ingress pref 1 handle "$h" protocol ip flower $f "$@" 2>"$T/err" && return 0
+	echo "$CASE: not offloaded: $(grep -v '^We have an error' "$T/err" | head -1 | cut -c1-90)" >>"$T/notes"
+	return 1
+}
+CASE="A9. order of masks, the first filter not offloaded"
+add 1 "" ip_proto sctp action pass
+if add 2 "$SW" dst_ip 198.51.100.2 action pass && add 3 "$SW" ip_proto tcp action drop; then
+	no proto=6; no proto=6 dip=198.51.100.3; yes; yes dip=198.51.100.3
+fi
+del 1
+CASE="A9. port ranges, the same for two addresses"
+if add 1 "$SW" src_ip 192.0.2.1 ip_proto udp dst_port 2000-2010 action drop && add 2 "$SW" src_ip 192.0.2.2 ip_proto udp dst_port 2005-2020 action drop; then
+	no; yes dport=2015; no sip=192.0.2.2 dport=2015; yes sip=192.0.2.2 dport=2001
+fi
+del 1
+CASE="A9. port ranges that overlap, the first one changed"
+if add 1 "$SW" ip_proto udp dst_port 1000-2100 action pass && add 2 "$SW" ip_proto udp dst_port 2000-2200 action drop &&
+   CMD=change add 1 "$SW" ip_proto udp dst_port 1000-2050 action pass; then
+	yes dport=2040; no dport=2060; yes dport=1500; yes dport=2201
+fi
+del 1
+
 # With 802.1ad the bridge goes by the S-tag, and a switch looks at both tags. A rule for 802.1Q means the outer one. Last,
 # as the ports go to a bridge of their own: a driver may not change the protocol of a bridge with ports, and VLAN 1 may
 # be that of the management bridge, for 802.1Q.
@@ -282,6 +461,8 @@ tcpdump -r "$T/cap" -n -xx 2>/dev/null | awk '
 	/^[0-9]/ { out(); h = ""; next }
 	{ sub(/^[ \t]*0x[0-9a-f]+:/, ""); gsub(/[ \t]/, ""); h = h $0 }
 	END { out() }' | while read -r x; do echo $((0x$x)); done | sort -n | uniq -c | awk '{print $2, $1}' >"$T/seen"
+awk -F';' 'FILENAME == ARGV[1] {split($0, x, " "); seen[x[1]] = x[2]; next}
+	!seen[$1] {print $2 ": matches, unlike in software"}' "$T/seen" "$T/may" >>"$T/notes"
 awk -F';' 'FILENAME == ARGV[1] {split($0, x, " "); seen[x[1]] = x[2]; next}
 	!($2 in n) {order[++k] = $2}
 	{n[$2]++; if ($4 ~ /^ok/) next

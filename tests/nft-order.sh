@@ -11,7 +11,8 @@
 #   2  the same rules in two transactions
 #   3  prefixes of different length that overlap, dropped or let through, added in transactions of one to five rules
 #   4  the same after some were deleted and others added
-#   5  the chain is deleted: nothing is left in the table
+#   5  frames with a VLAN tag: nft looks behind it, so "ip daddr" matches them too (for tc "protocol ip" does not)
+#   6  the chain is deleted: nothing is left in the table
 # What has to happen is worked out from the chain as nft lists it.
 #
 # Usage: bash nft-order.sh <h1> <s1> <s2> <h2>
@@ -172,8 +173,21 @@ compare "3. overlapping rules in small transactions"
 random_rules 24
 compare "4. some deleted, others added"
 
+chain
+{ rule 1 32 drop; rule 16 30 drop; } | commit
+for p in "$S1" "$S2"; do bridge vlan add dev "$p" vid 10; done
+bridge vlan add dev "$S2" vid 10 untagged	# arrives without its tag, for the capture
+bridge fdb add $M2 dev "$S2" master static vlan 10
+ip -n nfo_1 link add link "$H1" name "$H1.10" type vlan id 10
+ip -n nfo_1 link set "$H1.10" up
+ip -n nfo_1 neigh add 192.0.2.254 lladdr $M2 dev "$H1.10" nud permanent
+ip -n nfo_1 route replace 198.18.0.0/15 via 192.0.2.254 dev "$H1.10" onlink src 192.0.2.1 || { echo "ABORT: no route on the VLAN device"; exit 1; }
+compare "5. frames with a VLAN tag"
+ip -n nfo_1 route replace 198.18.0.0/15 via 192.0.2.254 dev "$H1"
+ip -n nfo_1 link del "$H1.10"
+
 "$NFT" delete table netdev nfo
-compare "5. the chain deleted"
+compare "6. the chain deleted"
 [ $REFUSED = 0 ] || echo "NOTE: $REFUSED transactions refused, the last with: $(head -1 "$T/err" | cut -c1-90)"
 
 echo "SUMMARY: PASS=$PASS FAIL=$FAIL"

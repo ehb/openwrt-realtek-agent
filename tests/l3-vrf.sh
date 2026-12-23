@@ -11,6 +11,7 @@
 #   1  control: no l3mdev rule, the switch routes              2  a VRF without devices: the switch still routes
 #   3  the client's VLAN device joins the VRF, whose table has no way to the gateway: nothing may get there
 #   4  the device leaves the VRF: the switch routes again      5  the VRF is gone, its rule stays: the switch routes
+#   6  the device joins while the switch forwards 500 packets/s for it: none may get to the gateway afterwards
 # Works with veth pairs as well, which shows what Linux does: NOHW=1, all cases pass there.
 #
 # Usage: bash l3-vrf.sh <r1> <p1> <r2> <p2>
@@ -166,9 +167,10 @@ ip link add $VRF type vrf table $TABLE 2>/dev/null || { echo "SKIP: no VRF (kmod
 ip route add table $TABLE unreachable default metric 4278198272
 ip -6 route add table $TABLE unreachable default metric 4278198272
 ip link set $VRF up; sleep 2
-for f in -4 -6; do
-	ip $f rule | grep -q l3mdev || { echo "ABORT: the kernel added no l3mdev rule ($f)"; exit 1; }
+for f in -4 -6; do	# the kernel adds them with the first VRF since boot only
+	ip $f rule | grep -q l3mdev || ip $f rule add pref 1000 l3mdev || { echo "ABORT: no l3mdev rule ($f)"; exit 1; }
 done
+sleep 1
 forwarded 2 "a VRF without devices"
 
 # The device loses its IPv6 addresses on the way into the VRF and out of it
@@ -183,6 +185,30 @@ forwarded 4 "the device has left the VRF"
 ip link del $VRF; sleep 2
 ip rule | grep -q l3mdev || echo "NOTE: the l3mdev rule went with the VRF"
 forwarded 5 "the VRF is gone, its rule stays"
+
+# A stream that the switch forwards, 500 packets/s, while the device joins: none may take the route of the main table once
+# the command is done
+ip link add $VRF type vrf table $TABLE; ip link set $VRF up
+ip route replace table $TABLE unreachable default metric 4278198272
+ip -6 route replace table $TABLE unreachable default metric 4278198272
+x=a
+for d in $DST4 $DST6; do
+	pings "$d"; before=$cpu
+	ip netns exec l3v_gw tcpdump -p -l -n -tt -i "$P1" "dst host $d and (icmp or icmp6)" >"$T/join" 2>/dev/null & td=$!
+	sleep 1
+	ip netns exec l3v_cl ping -q -i 0.002 -c 2000 "$d" >/dev/null 2>&1 & pi=$!
+	sleep 2
+	t0=$EPOCHREALTIME; ip link set $BR.20 master $VRF; t1=$EPOCHREALTIME
+	sleep 1; kill $pi $td 2>/dev/null; wait $pi $td 2>/dev/null
+	# shellcheck disable=SC2046
+	set -- $(awk -v a="${t0/,/.}" -v b="${t1/,/.}" '/echo request/ {if ($1 < a) n++; else l = $1; if ($1 > b) late++}
+		END {print n + 0, late + 0, l ? int((l - a) * 1000) : 0}' "$T/join")
+	[ "$1" -ge 200 ] && [ "$2" = 0 ] && { [ -n "${NOHW:-}" ] || [ "$before" -le $MAXCPU ]; } && ok=1 || ok=0
+	check "6$x. the device joins during a stream" $ok "$1 before, $2 after the command, the last one $3 ms after its start"
+	ip link set $BR.20 nomaster; ip -6 addr replace $RT6/64 dev $BR.20 nodad; sleep 3
+	client_side || { echo "ABORT: the router cannot reach the client after the VRF"; exit 1; }
+	x=b
+done
 
 echo "SUMMARY: PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]

@@ -141,6 +141,17 @@ asis() {	# nothing to set, so nothing to expect: say what the switch does
 	if [ "$A" -ge 85 ]; then echo "NOTE: untagged, DSCP 56 goes before DSCP 0 ($A % of $RATE kbit/s)"
 	else echo "NOTE: untagged, the DSCP gives no priority (DSCP 56 against 0: $A % of $RATE kbit/s)"; fi
 }
+newtag() {	# in S1 without a tag, out of S2 with one: nothing says which priority has to be in it, so only a NOTE
+	command -v tcpdump >/dev/null 2>&1 || return
+	bridge vlan add dev "$S2" vid 1	# leaves with its tag now
+	ip netns exec qpr_2 timeout 6 tcpdump -nn -e -c 3 -i "$H2" "vlan and ether src 02:00:00:00:0f:01" >"$T/tag" 2>/dev/null & TD=$!
+	sleep 2; stream $MA other; sleep 1
+	# shellcheck disable=SC2086
+	{ kill $PIDS; wait $PIDS; } 2>/dev/null
+	PIDS=; wait $TD
+	echo "NOTE: 9d. a tag that the switch adds carries priority $(sed -n 's/.*vlan 1, p \([0-7]\).*/\1/p' "$T/tag" | sort -u | tr '\n' ' ')(default priority 7)"
+	bridge vlan add dev "$S2" vid 1 pvid untagged; sleep 1
+}
 if ! command -v dcb >/dev/null 2>&1; then
 	asis
 	echo "SKIP: 4. to 10.: no dcb (package dcb)"
@@ -157,6 +168,12 @@ else
 		wins "6. DSCP 10 mapped to 7: before DSCP 48" "dscp=10" "dscp=48"
 		dcb app replace dev "$S1" dscp-prio "$MAP"
 		wins "7. mapped back: behind it again" "dscp=48" "dscp=10"
+		# A second entry for the DSCP, then without it: the first one counts again
+		if dcb app add dev "$S1" dscp-prio 10:7 2>"$T/err" && dcb app del dev "$S1" dscp-prio 10:7 2>"$T/err"; then
+			wins "7b. another entry added and deleted: still behind" "dscp=48" "dscp=10"
+		else
+			FAIL=$((FAIL + 1)); echo "FAIL: 7b. an entry added and deleted: $(head -1 "$T/err")"
+		fi
 	else
 		echo "NOTE: 6. and 7. the driver refuses to map a DSCP: $(head -1 "$T/err")"
 	fi
@@ -166,6 +183,8 @@ fi
 if dcb app add dev "$S1" default-prio 7 2>"$T/err"; then
 	DEF=1
 	wins "9. default priority 7: untagged, not IP, before PCP 6" "other" "pcp=6 other"
+	[ -z "$MAP" ] || wins "9c. it does not count for IP, which has a DSCP" "pcp=6 other" "dscp=0"
+	newtag
 	dcb app del dev "$S1" default-prio 7; DEF=
 	wins "9b. deleted: behind it" "pcp=6 other" "other"
 else
@@ -180,6 +199,14 @@ if [ -n "$TRUST" ] && [ -n "$MAP" ] && dcb apptrust set dev "$S1" order pcp 2>"$
 	else
 		echo "NOTE: 10b. refused: $(head -1 "$T/err")"
 	fi
+	if dcb apptrust set dev "$S1" order 2>"$T/err"; then
+		even "10c. nothing trusted: PCP 7 and DSCP 56 are the same" "pcp=7 other" "dscp=56"
+	else
+		echo "NOTE: 10c. refused: $(head -1 "$T/err")"
+	fi
+	# shellcheck disable=SC2086
+	dcb apptrust set dev "$S1" order $TRUST
+	wins "10d. as at the start: the DSCP counts again" "dscp=48" "dscp=10"
 else
 	echo "SKIP: 10. the driver has no choice of what to trust (dcb apptrust)"
 	TRUST=

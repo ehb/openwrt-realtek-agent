@@ -85,6 +85,8 @@ TEST lines, not rc, and grep the logs for "command not found", "Unknown device t
 **State left behind**
 - **The switch can stay at a 10 s ageing time** after the kernel selftests, whatever later bridges ask for (DSA bug, fixed in
   net-next in late 2026). Learnt addresses vanish during a test and their frames are flooded. Use static entries, or reboot.
+- The switch ages by the shortest time of all its ports, also of those in another bridge or in none any more. A test of a long
+  time has to raise theirs first, or it is green on every driver.
 - A left `smcrouted` breaks `router` (multicast MAC mismatch): `pkill -x smcrouted` between tests.
 - The kernel adds the `l3mdev` rule with the first VRF and never removes it. While it exists `rtl_otto` offloads no
   routes; without it later VRF tests fail (`ip -4/-6 rule add pref 1000 l3mdev`). Remove it when no VRF is left.
@@ -107,6 +109,9 @@ TEST lines, not rc, and grep the logs for "command not found", "Unknown device t
   8000-byte frames. The rates of `tc_police`, `sch_tbf_root`, `sch_ets` and `sch_red` are out of reach; lower them and
   say so. A test of a limit has to offer clearly more than the limit, or it measures the sender. Several senders take turns
   on the one core, so each sends in bursts; one process with a schedule for all streams does not.
+  RTL838x has a packet generator for L2 frames at wire rate: `hw_send` in `tests/lib.sh`. The far end has to drop them in the
+  switch (`hw_sink`), or the CPU gets them all and stands still. Do not wait for its done bit, count the frames, and never send its stop
+  command: the next start then ignores its count.
 - With flow control on, a full port pauses its sender, and with it all streams alike: priorities look broken. Turn it off at both
   ends, and back on afterwards (`link_save`, `link_restore` in `tests/lib.sh`).
 - Do not count injected failures: the driver may write more than it did when you counted. Let all writes fail for a moment.
@@ -199,6 +204,9 @@ tests of that area are enough, no kernel selftests.
 ## Reading registers
 
 `devmem` from busybox; no new debugfs files for register dumps. Debugfs is welcome for state only the driver holds.
+Without `devmem`, on any image, for example at the reporter of a bug:
+`dd if=/sys/kernel/debug/regmap/dummy-ethernet-switch@0x1b000000/registers bs=15 skip=$((0xREG/4)) count=1`. Never read
+the whole file or range: registers of ports the model does not have can hang the bus, and the switch reboots.
 
 - It takes the physical address, the switch starts at `0x1b000000` (RTL8380 `DMA_IF_CTRL` = `0x1b009f58`). The `0xbb...`
   address from driver and SDK reads 0 without an error.

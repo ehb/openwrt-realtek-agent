@@ -6,6 +6,8 @@
 # small CAM takes a few more. Hosts whose addresses share a bucket beyond that
 # are not learnt, and their frames have to be flooded: late, but not lost. The
 # driver searches bucket and CAM as well, for every static entry and dump.
+# RTL931x learns nothing into the CAM (openwrt/openwrt#27298), so there a full
+# bucket is enough.
 #
 # The addresses are chosen to share a bucket. The hash functions only XOR and
 # shift, so MAC addresses that differ by certain patterns always collide. The
@@ -152,8 +154,10 @@ deliver l2b_a "$P1" l2b_b "$P2"
 check "1. every address gets its frame" $ok "got=$GOT/$COUNT twice=$DUP sent=$SENT"
 
 h=$(held "$R2"); o=$(held "$R1")
-[ "$h" -gt "$WAYS" ] && [ "$o" -eq 0 ] && ok=1 || ok=0
-check "2. learnt on $R2, more than the bucket takes" $ok "$R2=$h $R1=$o (want more than $WAYS, 0)"
+least=$((WAYS + 1)); what="more than the bucket takes"
+[ "$FAMILY" = 931x ] && { least=$WAYS; what="as many as the bucket takes"; }
+[ "$h" -ge "$least" ] && [ "$o" -eq 0 ] && ok=1 || ok=0
+check "2. learnt on $R2, $what" $ok "$R2=$h $R1=$o (want at least $least, 0)"
 # rtl_otto shows where the entries are: they have to share a bucket, or this test tests nothing
 F=/sys/kernel/debug/realtek_otto_fdb/fdb
 if [ -r $F ] && [ -z "${NOHW:-}" ]; then

@@ -12,6 +12,8 @@
 #
 # 7: a direct IPv6 host route with a locked MTU (openwrt/openwrt#27611 offloads direct host routes; until the switch can
 # honour the MTU, such a route has to stay with the CPU). Linux honours only a locked route MTU when it forwards IPv6.
+# 8: IPv6 has an MTU of its own for each device (net.ipv6.conf.<device>.mtu), which a router advertisement can lower as well.
+# The kernel tells nobody when it changes, so the route is added anew here. Whether the driver notices by itself is only noted.
 #
 # Path MTU exceptions are not tested: Linux does not use them for forwarding by default (ip_forward_use_pmtu).
 #
@@ -191,6 +193,30 @@ pings $GW6 $SMALL probe
 [ "$rx" = $N ] && ok=1 || ok=0
 check "7b. direct IPv6 host route, MTU lock $SMALL: what fits arrives" "$ok" "answers $rx/$N"
 ip -6 route del $GW6/128 dev $BR.10 2>/dev/null
+
+# The IPv6 MTU of the device alone: IPv4 does not care
+mtu6() { echo "$1" >"/proc/sys/net/ipv6/conf/$BR.10/mtu"; sleep 2; }
+again() { ip -6 route del $NET6; ip -6 route add $NET6 via $GW6 dev $BR.10; sleep 2; }
+if mtu6 $SMALL 2>/dev/null; then
+	pings $DST6 1500 probe
+	[ "$big" = 0 ] || echo "NOTE: 8. the route does not follow the IPv6 MTU of the device until something else changes ($big too large)"
+	again
+	pings $DST6 1500 probe
+	[ "$rx" = 0 ] && [ "$big" = 0 ] && [ "$told" -ge 1 ] && ok=1 || ok=0
+	check "8a. device with IPv6 MTU $SMALL: IPv6 is refused" "$ok" "answers $rx, too large at the gateway $big, told $told times"
+	pings $DST6 $SMALL probe
+	[ "$rx" = $N ] && ok=1 || ok=0
+	check "8b. device with IPv6 MTU $SMALL: what fits arrives" "$ok" "answers $rx/$N, $(by)"
+	pings $DST4 1500 probe
+	[ "$rx" = $N ] && { [ -n "${NOHW:-}" ] || [ "$cpu" -le $MAXCPU ]; } && ok=1 || ok=0
+	check "8c. device with IPv6 MTU $SMALL: IPv4 as before" "$ok" "answers $rx/$N, $(by)"
+	mtu6 1500; again
+	pings $DST6 1500 probe
+	[ "$rx" = $N ] && { [ -n "${NOHW:-}" ] || [ "$cpu" -le $MAXCPU ]; } && ok=1 || ok=0
+	check "8d. the IPv6 MTU back at 1500: IPv6" "$ok" "answers $rx/$N, $(by)"
+else
+	echo "NOTE: 8. the device takes no IPv6 MTU of $SMALL"
+fi
 
 # The usual place for this: jumbo frames in one network, 1500 in the other
 if ip link set "$R2" mtu $JUMBO 2>/dev/null && ip link set $BR mtu $JUMBO 2>/dev/null && ip link set $BR.20 mtu $JUMBO 2>/dev/null &&
