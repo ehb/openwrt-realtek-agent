@@ -91,6 +91,7 @@
   `ITAG_KEEP` bit of the others freezes the VID and breaks routing on standalone ports.
 
 - Copy, redirect and route are one action group of the PIE: where rows of several blocks match, only the lowest one acts.
+- The manuals have the TCP flags ECE and CWR swapped in the PIE. On RTL8380 they are as in the TCP header.
 - **Mirroring is no substitute for forwarding.** RTL83xx mirror a frame that a rule drops, wherever the target is, but stop while
   the target port is congested: bursts to a slower port lost 18 to 33 %, forwarded ones none.
 
@@ -114,6 +115,10 @@
 - A timer that xmit arms under the queue lock reads the ring under that lock too: on SMP a lockless check misses the
   frame xmit just counted, and nobody arms the timer again.
 - With a transmit timestamp a program gets its frame back and compares it: leave the DSA tag out while `skb_tx_timestamp()` copies it.
+- With `port_rxtstamp` DSA runs every received frame through the PTP classifier, 14 us each on RTL8380, also with timestamps off.
+- RTL8380M: a port notes PTP messages only in full duplex, ports 10 and 11 look at the duplex mode of each other, and a MAC without a link
+  is in half duplex. `FORCE_EN` without `FORCE_LINK` keeps it in full duplex, link down; the MAC reports no new link then, polling the PHY does.
+- The MAC of RTL83xx ignores the pause bits you write unless `MAC_FORCE_FC_EN` is set.
 - A list walk does not start over after every change (O(n^2)): collect with a reference, then change.
 - `dsa_is_user_port(ds, p)` dereferences `dsa_to_port()` without a NULL check: for an unchecked `p` use
   `dp = dsa_to_port(ds, p); dp && dsa_port_is_user(dp)`.

@@ -59,6 +59,7 @@ TEST lines, not rc, and grep the logs for "command not found", "Unknown device t
 
 - `mausezahn -t udp dp=...` without `sp=` sends from port 0, which RTL931x drops.
 - `mausezahn -B <first>-<last>` (and `-A`) sends every address with its bytes reversed on big-endian CPUs.
+- tc leaves out "used 0 sec": a rule that was used just now shows no "used" at all.
 - awk `NR == FNR` takes the second file for the first when that one is empty: "nothing arrived" turns green. Use
   `FILENAME == ARGV[1]`, and run each new test once with an empty capture.
 - A script that waits for `listening` in tcpdump's messages has to empty that file before each start, or the last one's counts.
@@ -93,6 +94,8 @@ TEST lines, not rc, and grep the logs for "command not found", "Unknown device t
 - **A table entry the driver never writes keeps its boot value**, until some test touches it. Frames routed out of
   `lan8.10` left untagged after a cold boot, 0 of 20, and tagged once any bridge had used VID 10. Prove a fix first after
   a cold boot.
+- A port that comes back from a deleted namespace is down. `run-all.sh` brings all ports up before each test; after a test you
+  started by hand do it yourself.
 - "Random" failures are nearly always left-over state. Count runs per boot before you call a test flaky.
 - A time limit on the waiting machine does not stop the test on the switch: the next one runs beside it, and both
   results are worthless. Kill its process group, remove its leftovers and reboot first. Check that the last case was

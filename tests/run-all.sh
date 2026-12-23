@@ -207,7 +207,7 @@ list() {
 	echo "bridge-wire-rate 2 $R1 $P1 $R2 $P2 $R3 $P3"
 	echo "bridge-vlan-leave 2 $R1 $P1 $R2 $P2 $R3 $P3"
 	echo "port-pause 2 $R1 $P1 $R2 $P2"
-	echo "ptp-hwtstamp 2 $R1 $P1 $R2 $P2"
+	echo "ptp-hwtstamp 2 $R1 $P1 $R2 $P2 $R3 $P3"
 	echo "bridge-hairpin 2 $R1 $P1 $R2 $P2"
 	echo "bridge-fdb-flush 2 $R1 $P1 $R2 $P2"
 	echo "bridge-port-vlan-upper 2 $P1 $R1 $P2 $R2"

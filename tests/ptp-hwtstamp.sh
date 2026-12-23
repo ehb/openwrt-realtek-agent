@@ -11,6 +11,9 @@
 # Software timestamps miss both by far.
 # On RTL838x first what the switch itself notes (needs devmem and mausezahn): ptp4l sets the two-step flag in Sync and
 # Pdelay_Resp only, and stops at the first message without a timestamp, so it does not show which of them have one.
+# With more loops, once more while none of their ports has a link: a port of RTL8380M notes messages only in full duplex, but
+# ports 10 and 11 look at the duplex mode of each other, and without a link that is half. So an empty port next door ended PTP.
+# Give all three loops: whether a port has such a neighbour is only known for ports that took part.
 # With a second loop also: a port with timestamps is the end of a PTP link, so its bridge must not pass PTP frames on, not
 # even in software, and has to do so again once the timestamps are off. What others send out of it stays as it is.
 #
@@ -18,12 +21,12 @@
 # may lose its timestamp. One in a hundred measurements is allowed. For ptp4l a lost transmit timestamp is a port fault,
 # from which it recovers at once here (after 16 s by default). SECS=300 gives a rate.
 #
-# Runs ON the switch with one or two cable loops: A <-> B, C <-> D, all outside any bridge. They go into namespaces.
+# Runs ON the switch with one to three cable loops: A <-> B, C <-> D, E <-> F, all outside any bridge. They go into namespaces.
 # Needs linuxptp (ptp4l, phc_ctl, hwstamp_ctl) and a kernel with PTP_1588_CLOCK. Only PTP over Ethernet, not UDP.
 # The system clock is not touched. The PTP clock is set to the system time at the end.
 #
-# Usage: bash ptp-hwtstamp.sh <a> <b> [<c> <d>]
-#   SECS=15        how long ptp4l runs each of the three times
+# Usage: bash ptp-hwtstamp.sh <a> <b> [<c> <d> [<e> <f>]]
+#   SECS=15        how long ptp4l runs each of the three or four times
 #   MAXOFF=200     allowed offset in ns
 #   MAXDELAY=5000  allowed path delay in ns
 #   LONG=1         also leave the clock alone for 80 s: the conversion of its counter may overflow
@@ -32,20 +35,20 @@ set -u
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 . "$(dirname "$0")/lib.sh" || exit 1
 
-A=${1:-}; B=${2:-}; C=${3:-}; D=${4:-}
-if [ -z "$B" ] || [ -n "$C" ] && [ -z "$D" ]; then
-	echo "Usage: $0 <a> <b> [<c> <d>]"
-	echo "  Cable loops required: a-b, and c-d for the part with a bridge (all outside any bridge)"
+A=${1:-}; B=${2:-}; C=${3:-}; D=${4:-}; E=${5:-}; F=${6:-}
+if [ -z "$B" ] || [ -n "$C" ] && [ -z "$D" ] || [ -n "$E" ] && [ -z "$F" ]; then
+	echo "Usage: $0 <a> <b> [<c> <d> [<e> <f>]]"
+	echo "  Cable loops required: a-b, c-d for the part with a bridge, and e-f for neighbours without a link (all outside any bridge)"
 	exit 2
 fi
 for cmd in ip ethtool awk ${D:+bridge mausezahn tcpdump}; do
 	command -v "$cmd" >/dev/null 2>&1 || { echo "ABORT: missing $cmd"; exit 1; }
 done
-for p in "$A" "$B" ${D:+"$C" "$D"}; do
+for p in "$A" "$B" ${D:+"$C" "$D"} ${F:+"$E" "$F"}; do
 	[ -d "/sys/class/net/$p" ] || { echo "ABORT: interface $p not found"; exit 1; }
 	[ ! -e "/sys/class/net/$p/master" ] || { echo "ABORT: $p is in a bridge"; exit 1; }
 done
-echo "# ptp-hwtstamp on $A-$B${D:+ / $C-$D} ($(uname -r), $(date '+%F %T'))"
+echo "# ptp-hwtstamp on $A-$B${D:+ / $C-$D}${F:+ / $E-$F} ($(uname -r), $(date '+%F %T'))"
 
 # <port>: number of its PTP clock if it has hardware timestamps for both directions, else nothing
 phc() {
@@ -88,11 +91,14 @@ cleanup() {
 	sleep 1	# sysfs shows them a moment before ip finds them
 	ip link set "$A" down; ip link set "$A" address "$MACA"; ip link set "$A" up
 	ip link set "$B" down; ip link set "$B" address "$MACB"; ip link set "$B" up
-	[ -n "$D" ] && ip link set "$D" up
+	for p in ${D:+"$C" "$D"} ${F:+"$E" "$F"}; do ip link set "$p" up; done
 	rm -rf "${T:?}"
 }
 trap cleanup EXIT
 trap "exit 130" INT TERM
+# All of them have a link until 6c takes it away
+for p in ${D:+"$C" "$D"} ${F:+"$E" "$F"}; do ip link set "$p" up; done
+[ -z "$D" ] || need_link "$C" "$D" ${F:+"$E" "$F"}
 
 # ---------- the clock
 # the "--" goes first: musl stops looking for options at the device, and would leave it to phc_ctl as a command
@@ -142,7 +148,7 @@ ptp_regs() {	# <port>: where the registers of the port are, nothing if it has no
 	n=$(hw_nr "$1")
 	case $n in 8|9|1[0-5]) echo $((0xe420 + (n - 8) * 0x40)) ;; 24) echo $((0xe620)) ;; 26) echo $((0xe660)) ;; esac
 }
-ptp_ms() {	# <registers>: time of the last message in ms
+ptp_ms() {	# <registers>: time in ms of the message whose sequence number was read last
 	echo $(((($(hw_r $(($1 + 44))) & 0xffff) << 16 | $(hw_r $(($1 + 40))) & 0xffff) * 1000 +
 		(($(hw_r $(($1 + 36))) & 0x7ff) << 16 | $(hw_r $(($1 + 32))) & 0xffff) / 125000))
 }
@@ -155,7 +161,7 @@ message() {
 }
 KINDS="00:Sync 01:Delay_Req 02:Pdelay_Req 03:Pdelay_Resp"
 noted() {
-	local ra rb m t f fl n=$((0x4101)) ntx= nrx= still= ta tb la=-1 lb=-1
+	local ra rb m t f fl n=$((0x4101)) ntx= nrx= still= sa sb ta tb la=-1 lb=-1
 	ra=$(ptp_regs "$A") rb=$(ptp_regs "$B")
 	ip link set "$A" up; ip link set "$B" up; need_link "$A" "$B"
 	hwstamp_ctl -i "$A" -t 1 -r 0 >/dev/null 2>&1; hwstamp_ctl -i "$B" -t 1 -r 0 >/dev/null 2>&1
@@ -165,10 +171,11 @@ noted() {
 			t=$((0x${m%%:*}))
 			hw_w $((ra + 48)) 0x1ff; hw_w $((rb + 48)) 0x1ff
 			mausezahn "$A" -q -c 1 "01:1b:19:00:00:00 02:00:00:00:5e:01 $(message "${m%%:*}" "$f" $n)" >/dev/null 2>&1
-			ta=$(ptp_ms "$ra") tb=$(ptp_ms "$rb")
-			if [ $(($(hw_r $((ra + t * 4))) & 0xffff)) != $n ]; then ntx="$ntx, ${m#*:}$fl"
+			sa=$(($(hw_r $((ra + t * 4))) & 0xffff)); ta=$(ptp_ms "$ra")
+			sb=$(($(hw_r $((rb + 16 + t * 4))) & 0xffff)); tb=$(ptp_ms "$rb")
+			if [ $sa != $n ]; then ntx="$ntx, ${m#*:}$fl"
 			elif [ "$ta" -le $la ] || [ $la -ge 0 ] && [ $((ta - la)) -gt 5000 ]; then still="$still, ${m#*:}$fl sent"; fi
-			if [ $(($(hw_r $((rb + 16 + t * 4))) & 0xffff)) != $n ]; then nrx="$nrx, ${m#*:}$fl"
+			if [ $sb != $n ]; then nrx="$nrx, ${m#*:}$fl"
 			elif [ "$tb" -le $lb ] || [ $lb -ge 0 ] && [ $((tb - lb)) -gt 5000 ]; then still="$still, ${m#*:}$fl received"; fi
 			la=$ta lb=$tb n=$((n + 0x101))
 		done
@@ -250,6 +257,14 @@ else
 	echo "SKIP: 6b. no VLAN devices"
 fi
 ip -n ptp_a link del "$A.10" 2>/dev/null; ip -n ptp_b link del "$B.10" 2>/dev/null
+if [ -n "$D" ]; then
+	for p in "$C" "$D" ${F:+"$E" "$F"}; do ip link set "$p" down; done
+	sleep 2
+	sync_test 6c E "Sync and Delay_Req while $C $D${F:+ $E $F} have no link"
+	for p in "$C" "$D" ${F:+"$E" "$F"}; do ip link set "$p" up; done
+else
+	echo "SKIP: 6c. needs a second loop, better a third as well"
+fi
 
 # ---------- and off again
 out=

@@ -123,7 +123,7 @@ without arguments a script prints its usage.
 | `port-congestion.sh` | 3 | Bursts to one port arrive while another port gets twice what it can send |
 | `qos-red.sh` | 3 | RED keeps the queue of a slow port short, and the ports without it stay as they are |
 | `qos-ets-qtbf.sh` | `<h1> <swp1> <swp2> <h2>` | Root ETS (strict and weighted), TBF per queue, refused set-ups stay in software |
-| `ptp-hwtstamp.sh` | 2 | PTP hardware clock (set, step, frequency) and hardware timestamps of all four event messages, with ptp4l over one cable; on RTL838x also what the switch itself notes; PTP frames that are trapped on a bridge port do not cross the bridge, and those of others go through it unchanged. Needs `linuxptp` |
+| `ptp-hwtstamp.sh` | 2 | PTP hardware clock (set, step, frequency) and hardware timestamps of all four event messages, with ptp4l over one cable, once more while the ports of the other loops have no link; on RTL838x also what the switch itself notes; PTP frames that are trapped on a bridge port do not cross the bridge, and those of others go through it unchanged. Needs `linuxptp` |
 | `qos-prio.sh` | `<h1> <s1> <s2> <h2>` | Which priority a frame gets, seen at a full port with strict queues: from its tag, its DSCP or the port, and what `dcb app` and `dcb apptrust` change. Needs an offloaded ETS |
 
 What the switch has to do may not be done by the CPU: that is a failure. `NOHW=1` accepts it, and then the tests pass on veth

@@ -100,14 +100,14 @@ in_hw() { [ -n "$NOHW" ] || tc qdisc show dev "$1" | grep "qdisc red $2: " | gre
 
 rx() { ip netns exec "qred_$1" cat "/sys/class/net/$2/statistics/rx_bytes"; }
 now() { awk '{print $1 * 1000}' /proc/uptime; }
-# Fills both slow ports and sets D2, D3 (ms, 0 if nothing came back) and K2, K3 (kbit/s that arrive).
+# measure [2|3]: fills both slow ports, or only one, and sets D2, D3 (ms, 0 if nothing came back) and K2, K3 (kbit/s that arrive).
 # The load is one large ping per port to an address nobody has. The kernel cuts it into fragments, which costs a slow CPU less
 # than single frames, and a tbf on P1 sends both loads on evenly, 11.5 Mbit/s each. The pings that measure pass it in a prio: in
 # step with the bursts of the load they would always meet the same end of the queue
 measure() {
 	local a b t i
-	for i in 12 13; do
-		ip netns exec qred_1 ping -q -n -S 400000 -s $((LEN * 1480 - 100)) -i 0.005 $NET.$i >/dev/null 2>&1 &
+	for i in ${1:-2 3}; do
+		ip netns exec qred_1 ping -q -n -S 400000 -s $((LEN * 1480 - 100)) -i 0.005 $NET.1$i >/dev/null 2>&1 &
 		PIDS="$PIDS $!"
 	done
 	sleep 3
@@ -122,6 +122,8 @@ measure() {
 	PIDS=; sleep 1	# the queues drain
 }
 full() { [ "$1" -ge 8500 ]; }
+# Without RED the two ports share what is left of the packet buffer, and not always in halves: one after the other
+measure_each() { local d k; measure 2; d=$D2 k=$K2; measure 3; D2=$d K2=$k; }
 
 echo "# qos-red on $R1-$P1 / $R2-$P2 / $R3-$P3 ($(uname -r), $(date '+%F %T'))"
 ip link add $BR type bridge vlan_filtering 0 mcast_snooping 0 && ip link set $BR up || { echo "ABORT: cannot create a bridge"; exit 1; }
@@ -166,7 +168,7 @@ LEN=$(ip netns exec qred_1 ping -q -n -w 2 -i 0.005 $NET.12 2>/dev/null | awk '/
 ip netns exec qred_1 tc qdisc add dev "$P1" root handle 1: prio &&
 	ip netns exec qred_1 tc qdisc add dev "$P1" parent 1:2 handle 20: tbf rate 23mbit burst 3100 limit 150000 ||
 	{ echo "ABORT: needs sch_prio and sch_tbf"; exit 1; }
-measure
+measure_each
 [ "$D2" -gt $LONG ] && [ "$D3" -gt $LONG ] && full "$K2" && full "$K3" && ok=1 || ok=0
 check "1. without RED the queues are long" $ok "$D2 and $D3 ms, $K2 and $K3 kbit/s"
 [ $ok = 1 ] || { echo "ABORT: the ports are not full, or something else keeps the queues short"; exit 1; }
@@ -217,7 +219,7 @@ if [ -z "$NOHW" ]; then
 fi
 
 qdisc "$R2"
-measure
+measure_each
 [ "$D2" -gt $LONG ] && [ "$D3" -gt $LONG ] && full "$K2" && full "$K3" && ok=1 || ok=0
 check "8. without RED again as in 1" $ok "$D2 and $D3 ms, $K2 and $K3 kbit/s"
 
