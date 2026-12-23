@@ -24,9 +24,9 @@ You cannot plug cables. Tell your human before you start which ones you will ask
   was too short start it again: the ports stay out of the bridge until the next reboot.
 - Then look every few minutes, and start nothing beside it. It has ended when `/tmp/realtek-tests/DONE` exists, also after an abort:
   the end of `/tmp/run.txt` tells which.
-- At the end have the loops unplugged, and only then reboot.
-- If the switch stops answering or reboots by itself, have the loops unplugged first, as their ports are back in the bridge after a
-  reboot, then the power cycled. Say in your report which test ran last.
+- A reboot puts the ports back into their bridge, and loops there are a storm. If the switch is only for tests, offer your human
+  `uci commit network` right after the start: it keeps the ports out for good. Otherwise have the loops unplugged before you reboot.
+- If the switch stops answering, have the loops unplugged and the power cycled. Say in your report which test ran last.
 
 ## Read the result
 

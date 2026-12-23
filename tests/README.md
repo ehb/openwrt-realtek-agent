@@ -6,7 +6,7 @@ QinQ, bonds, ETS and TBF in hardware), and ask some of what those do ask in a fr
 
 Use a test device that is connected to nothing but the PC you work from: one port to the PC, the cable loops, no link to
 any other network. A loop that ends up in a bridge floods everything behind that bridge, so plug the loops in when `run-all.sh -p`
-asks for them, and unplug them before a reboot, which puts the ports back into their bridge. While a test runs, the switch
+asks for them. A reboot puts the ports back into their bridge: unplug the loops before, or see `-p` below. While a test runs, the switch
 forwards between the loop ports, has addresses and routes from 192.0.0.0/16, 198.18.0.0/15, 198.51.0.0/16 and
 203.0.0.0/16, and may stop routing other traffic for a moment.
 
@@ -24,8 +24,9 @@ from in `VERSION` and a checksum compared on both sides. Then run them there:
 
 Before the first test it checks what the tests need and lists what is missing, refuses a port that carries the ssh
 session, and before each test brings the loop ports up and waits for their link. `-p` changes nothing in
-`/etc/config`: it takes the ports out of the bridge with a `uci` change that is not committed. Do not run `uci commit`
-afterwards; `uci revert network` and a `network reload`, or a reboot, bring them back.
+`/etc/config`: it takes the ports out of the bridge with a `uci` change that is not committed. `uci revert
+network` and a `network reload`, or a reboot, bring them back; `uci commit network` keeps them out for good, which suits a switch
+that is only there for tests.
 
 It prints one table: cases passed, failed, skipped, warnings in the kernel log, and what a test did not put back; below
 it every FAIL, ABORT, NOTE and SKIP line in full. An ABORT is a set-up that did not work and is counted apart from a

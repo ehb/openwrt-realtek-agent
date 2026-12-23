@@ -37,7 +37,8 @@ The switch has to run OpenWrt, or be [supported by it](https://openwrt.org/toh/s
    `-t "bridge-basics port-separation l3-vlan-separation lag-hw"`.
 5. **[Post the whole output](https://github.com/ehb/openwrt-realtek-agent/issues/new?template=test-results.md)**, red or green.
    Nobody expects all green: [this is what plain OpenWrt passes today](tests/results/README.md).
-6. **Unplug the loops before you reboot:** the ports are back in their bridge then.
+6. **To run them again,** maybe with a patch, reboot first. That puts the ports back into their bridge, so either unplug the loops
+   before, or run `uci commit network` once after step 4: it keeps the ports out for good, and the loops can stay.
 
 Most wanted: RTL839x (its results are old and cover a third of the tests), and any second device of a family, which tells the
 chip from the board. If you want to do more, take a red case of your family and look for the cause.
