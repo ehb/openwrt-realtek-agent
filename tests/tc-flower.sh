@@ -70,13 +70,13 @@ csum() {	# <header in hex>: the IPv4 header checksum
 A6=20010db8000100000000000000000001; B6=20010db8000200000000000000000002	# IPv6 source and destination
 frame() {	# [<key>=<value> ...]: a frame in hex, IPv4 UDP unless told otherwise
 	local dst=$M2 src=$M1 stag= stype=88a8 tag= type=0800 tos=0 proto=17 sip=192.0.2.1 dip=198.51.100.2 sport=1000 dport=2000
-	local s6=$A6 d6=$B6 flags=2 frag= l4 mark hdr off=0000 next out "$@"
+	local s6=$A6 d6=$B6 flags=2 icmp= frag= l4 mark hdr off=0000 next out "$@"	# icmp: type and code in hex
 	ID=$((ID + 1)); mark=f10e5a5a$(hex 2 $ID)
 	case $proto in
 	17) l4=$(hex 2 "$sport")$(hex 2 "$dport")$(hex 2 20)0000 ;;
 	6) l4=$(hex 2 "$sport")$(hex 2 "$dport")000000010000000050$(hex 1 "$flags")040000000000 ;;
-	1) l4=0800000000010001 ;;
-	58) l4=8000000000010001 ;;
+	1) l4=${icmp:-0800}000000010001 ;;
+	58) l4=${icmp:-8000}000000010001 ;;
 	2) l4=1600000000000000 ;;
 	esac
 	next=$(hex 1 "$proto")
@@ -186,6 +186,10 @@ key "dst_ip with a prefix" ip dst_ip 198.51.100.0/25 -- dip=198.51.100.127 -- di
 key "ip_proto udp" ip ip_proto udp -- -- proto=6
 key "ip_proto tcp" ip ip_proto tcp -- proto=6 -- proto=17
 key "ip_proto icmp" ip ip_proto icmp -- proto=1 -- proto=17
+key "icmp type" ip ip_proto icmp type 8 -- proto=1 -- proto=1 icmp=0000
+key "icmp type 0" ip ip_proto icmp type 0 -- proto=1 icmp=0000 -- proto=1
+key "icmp type and code" ip ip_proto icmp type 3 code 4 -- proto=1 icmp=0304 -- proto=1 icmp=0301
+key "icmp type, not udp" ip ip_proto icmp type 3 -- proto=1 icmp=0301 -- sport=$((0x0301))	# the same bytes
 key "ip_proto igmp" ip ip_proto 2 -- proto=2 -- proto=17
 key "udp dst_port" ip ip_proto udp dst_port 2000 -- -- dport=2001
 key "udp src_port" ip ip_proto udp src_port 1000 -- -- sport=1001
@@ -197,6 +201,9 @@ key "IPv6 dst_ip" ipv6 dst_ip 2001:db8:2::2 -- type=86dd -- type=86dd d6=20010db
 key "IPv6 src_ip with a prefix" ipv6 src_ip 2001:db8:1::/64 -- type=86dd -- type=86dd s6=20010db8000100010000000000000001
 key "IPv6 ip_proto and dst_port" ipv6 ip_proto udp dst_port 2000 -- type=86dd -- type=86dd dport=2001
 key "IPv6 ip_proto icmpv6" ipv6 ip_proto icmpv6 -- type=86dd proto=58 -- type=86dd
+key "IPv6 icmpv6 type" ipv6 ip_proto icmpv6 type 134 -- type=86dd proto=58 icmp=8600 -- type=86dd proto=58 icmp=8500
+key "IPv6 icmpv6 type and code" ipv6 ip_proto icmpv6 type 1 code 4 -- type=86dd proto=58 icmp=0104 -- type=86dd proto=58 icmp=0101
+key "IPv6 icmpv6 type, not udp" ipv6 ip_proto icmpv6 type 134 -- type=86dd proto=58 icmp=8600 -- type=86dd sport=$((0x8600))
 key "IPv6 ip_tos" ipv6 ip_tos 0xb8 -- type=86dd tos=184 -- type=86dd tos=40
 key "vlan_id" 802.1Q vlan_id 100 -- tag=0064 -- tag=0065
 key "vlan_ethtype" 802.1Q vlan_ethtype ip -- tag=0064 -- tag=0064 type=86dd

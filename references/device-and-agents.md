@@ -7,8 +7,11 @@
   when nobody watches. Know how to reach U-Boot and TFTP-boot an initramfs before you need it.
 - **New kernel or big change: RAM boot first**, flash when it boots and has network. Risky changes in the RX path, CPU port
   or rings as a module parameter with the old behaviour as default.
-- **Do not halt U-Boot while cable loops are plugged in.** Vendor recovery modes may switch all ports without STP, and the
-  loop becomes a storm in your network.
+- **Halt U-Boot only while the switch is on your PC alone.** Vendor recovery modes may switch all ports without STP, and a cable
+  loop becomes a storm. Loops can stay plugged in if you cut their ports off at the prompt, before any network command: on
+  RTL838x `mw.l <0xbb004100 + 4 * port> 0`, the port isolation mask, which Linux sets again. Tried on a DGS-1210-10P.
+- **A script for TFTP** watches the progress and starts over (Ctrl-C) after 3 s without any: there U-Boot often stalled in
+  the middle of a transfer and lost more than a minute before it did so by itself.
 - **Connect it to your PC, not to a network others use.** After a normal reboot ours flooded a home network: logs had
   filled the flash, the configuration was lost, and the default one had cable loops in the bridge. So:
   - the default configuration of the image keeps the loop ports out of every bridge,

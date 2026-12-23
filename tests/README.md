@@ -28,6 +28,11 @@ session, and before each test brings the loop ports up and waits for their link.
 network` and a `network reload`, or a reboot, bring them back; `uci commit network` keeps them out for good, which suits a switch
 that is only there for tests.
 
+Booting an initramfs over TFTP works as well. Its ports are in the bridge after every boot, so plug the loops in when `-p` asks for
+them, or have a script in `files/etc/uci-defaults/` of your image take the ports out. Watch U-Boot the first time: on a D-Link
+DGS-1210-10P, stopping it on the console starts a recovery mode that joins all ports. Loops can stay plugged in there if you first cut
+their ports off, see `references/device-and-agents.md`.
+
 It prints one table: cases passed, failed, skipped, warnings in the kernel log, and what a test did not put back; below
 it every FAIL, ABORT, NOTE and SKIP line in full. An ABORT is a set-up that did not work and is counted apart from a
 FAIL. When it ends, also by Ctrl-C or an abort, it writes its exit code and the time to `DONE` in the log directory: a
