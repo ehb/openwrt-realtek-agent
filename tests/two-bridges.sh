@@ -28,7 +28,9 @@
 #      port, also while the bridge does not filter VLANs. Then the filtering changes, and the bridge loses the VLAN
 #
 # A switch with one table per VID can pass 3 if it keeps the VLAN of one bridge in another VID. Then entries have to
-# move with it: 6 to 10. "bridge fdb show" must not show that VID. It cannot pass 4 that way on RTL838x.
+# move with it: 6 to 10. "bridge fdb show" must not show that VID. To pass 4 it has to put the tagged frames of
+# one bridge into the other VID on the way in as well. By hand that works on RTL8380M (a PIE rule that keeps the tag), but not when
+# the bridge also has untagged ports in the VLAN. rtl_otto does not do it.
 #
 # Usage: bash two-bridges.sh <r1> <p1> <r2> <p2> <r3> <p3>
 set -u

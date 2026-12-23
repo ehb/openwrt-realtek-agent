@@ -259,6 +259,7 @@ list() {
 	echo "l3-flowtable 2 $R1 $P1 $R2 $P2"
 	echo "l3-gateway-gone 2 $R1 $P1 $R2 $P2"
 	echo "l3-gateway-idle 2 $R1 $P1 $R2 $P2"
+	echo "l3-gateway-late 1 $R1 $P1"
 	echo "l3-gateway-move 3 $R1 $P1 $R2 $P2 $R3 $P3"
 	echo "lag-hw 3 $R1 $P1 $R2 $P2 $R3 $P3"
 	echo "fdb-dump 3 $R1 $P1 $R2 $P2 $R3 $P3"

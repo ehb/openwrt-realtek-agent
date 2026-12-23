@@ -57,6 +57,7 @@ FAIL=0
 PIDS=
 T=$(mktemp -d)
 link_save "$R1" "$P1" "$R2" "$P2" "$R3" "$P3"
+MAC1=$(cat "/sys/class/net/$P1/address"); MAC2=$(cat "/sys/class/net/$P2/address"); MAC3=$(cat "/sys/class/net/$P3/address")
 
 cleanup() {
 	trap "" INT TERM
@@ -69,6 +70,7 @@ cleanup() {
 		sleep 1
 	done
 	sleep 1	# sysfs shows them a moment before ip finds them
+	for p in "$P1 $MAC1" "$P2 $MAC2" "$P3 $MAC3"; do ip link set "${p% *}" address "${p#* }" 2>/dev/null; done
 	link_restore "$R1" "$P1" "$R2" "$P2" "$R3" "$P3"
 	for p in "$R1" "$R2" "$R3"; do ip link set "$p" nomaster 2>/dev/null; done
 	ip link del $BR 2>/dev/null

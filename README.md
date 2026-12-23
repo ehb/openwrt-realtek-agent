@@ -21,7 +21,8 @@ The switch has to run OpenWrt, or be [supported by it](https://openwrt.org/toh/s
 
    Too big for your flash? Leave some out from the end. `run-all.sh` lists what is missing, and those tests abort. No snapshot
    can run the tests for `linuxptp` and `dcb` yet. The firmware selector and the image builder fail with `iputils-ping` at
-   the moment (openwrt/openwrt#27639), so add at least that one with `apk`. In a build of your own it works.
+   the moment (openwrt/openwrt#27639), but they
+   take the others. In a build of your own it works.
 2. **Then connect the switch to your PC and to nothing else.** A cable loop that ends up in a bridge floods everything behind it.
 3. **Copy the tests** from the PC:
 
@@ -40,8 +41,8 @@ The switch has to run OpenWrt, or be [supported by it](https://openwrt.org/toh/s
 6. **To run them again,** maybe with a patch, reboot first. That puts the ports back into their bridge, so either unplug the loops
    before, or run `uci commit network` once after step 4: it keeps the ports out for good, and the loops can stay.
 
-Most wanted: RTL839x (its results are old and cover a third of the tests), and any second device of a family, which tells the
-chip from the board. If you want to do more, take a red case of your family and look for the cause.
+Most wanted: a run of all tests on RTL839x, RTL930x or RTL931x, where half of them are new since the last one, and any second
+device of a family, which tells the chip from the board. If you want to do more, take a red case of your family and look for the cause.
 
 ## Work on the driver with an agent
 

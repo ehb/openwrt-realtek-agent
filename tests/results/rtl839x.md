@@ -1,5 +1,33 @@
 # RTL839x
 
+## Edgecore ECS4100-28P
+
+RTL8393, OpenWrt main at 1052fed55, 2026-12-23, three loops. The device itself is not in main yet. Run by plappermaul with an older
+copy of the tests ([issue 11](https://github.com/ehb/openwrt-realtek-agent/issues/11)). No warnings in the kernel log.
+
+Of 33 tests 22 pass, 8 have red cases and 3 are skipped or aborted.
+
+All green: `bridge-basics` 18, `bridge-jumbo` 6, `bridge-leave-vlan-crash` 1, `bridge-qinq` 10, `bridge-unaware-isolation` 4,
+`eth-tx-reclaim` 3, `fdb-cross-db-vlan` 6, `l2-bucket` 9, `l3-bridge-vid` 8, `l3-forwarding-off` 10, `l3-gateway-gone` 4,
+`l3-gateway-move` 2, `l3-hw-contract` 7, `l3-ipv6-host-route` 10, `l3-ipv6-src-route` 3, `l3-isolation` 4,
+`l3-standalone-vlan-routing` 2, `l3-vlan-separation` 13, `lag-hw` 15, `nexthop-conflicts` 9, `port-separation` 10, `tc-rate` 2.
+
+| Test | Passed | Red cases | Reason |
+|---|---|---|---|
+| `bridge-multicast` | 10/11 | M2 | as on RTL838x |
+| `bridge-vrrp` | 4/10 | 1, 3, 5 | as on RTL838x |
+| `host-delivery` | 24/40 | 3a to 8a, 3e to 8e, 3b to 8b | as on RTL838x |
+| `l3-mtu` | 11/19 | 2, 6; 4 | as on RTL838x |
+| `lag-multicast` | 13/14 | 6 | 30 of 32 frames arrived after a port had left the bond. Green on RTL838x, not looked at yet |
+| `tc-flower` | 43/45 | A6; K `protocol ip` | as on RTL838x |
+| `tc-vs-l3` | 10/12 | 9, 10 | as on RTL838x |
+| `two-bridges` | 4/6 | 3, 4 | as on RTL838x |
+
+Skipped: `l3-write-failure` (needs a patched driver), `qos-ets-qtbf` (no ETS offload). `port-congestion` aborted, there was no
+`sch_prio` or `sch_tbf` in the image.
+
+The runs below are from an older main, and much of what is red there is fixed since.
+
 ## HPE 1920-48G
 
 RTL8393M (HPE 1920-48G), OpenWrt main b46cd5b9d, 2026-12-16, initramfs, firewall stopped, three loops. Two runs in one

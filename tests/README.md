@@ -100,6 +100,7 @@ without arguments a script prints its usage.
 | `l3-isolation.sh` | 2 | Routing against port isolation: between standalone ports, from a bridge, out of the same port |
 | `l3-gateway-gone.sh` | 2 | A route that waits for the switch to learn its gateway goes to hardware by itself, and lets go of the address when the neighbour goes |
 | `l3-gateway-idle.sh` | 2 | A gateway that only receives stays in hardware: the driver reports it in use while the switch routes to it, and the CPU routes no more than 2 % of a one-way stream, IPv4 and IPv6 |
+| `l3-gateway-late.sh` | 1 | A route goes to the switch within seconds after its gateway has spoken up, also while the route of another silent gateway has waited for longer, IPv4 and IPv6 |
 | `l3-gateway-move.sh` | 3 | A gateway moves between an ordinary and an isolated port without any event |
 | `nexthop-conflicts.sh` | 2 | One gateway `(MAC, VID)` wanted twice: two standalone routes, a static bridge entry, a bridge route, in both orders |
 | `eth-tx-reclaim.sh` | 1 | The ethernet driver frees sent frames also when nothing is received, or programs with a small send buffer stop |
