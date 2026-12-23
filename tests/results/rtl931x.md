@@ -1,7 +1,7 @@
 # RTL931x
 
-RTL9311, OpenWrt main at 8cf07bd66, 2026-12-22, initramfs, three loops. Run by plappermaul with the tests before
-09f0a50 ([issue 8](https://github.com/ehb/openwrt-realtek-agent/issues/8)). The driver offloads no routes on this family, so
+RTL9311, Linksys LGS352C, OpenWrt main at 8cf07bd66, 2026-12-22, initramfs, three loops. Run by plappermaul with the
+tests before 09f0a50 ([issue 8](https://github.com/ehb/openwrt-realtek-agent/issues/8)). The driver offloads no routes on this family, so
 most `l3-*` tests are skipped. No warnings in the kernel log.
 
 ## `run-all.sh`

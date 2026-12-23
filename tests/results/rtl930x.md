@@ -1,6 +1,6 @@
 # RTL930x
 
-OpenWrt main at 8cf07bd66, 2026-12-22, three loops. Run by plappermaul
+RTL9301, Linksys LGS328C, OpenWrt main at 8cf07bd66, 2026-12-22, three loops. Run by plappermaul
 ([issue 10](https://github.com/ehb/openwrt-realtek-agent/issues/10)). No warnings in the kernel log.
 
 ## `run-all.sh`
