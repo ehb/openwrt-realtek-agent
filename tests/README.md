@@ -15,7 +15,7 @@ forwards between the loop ports, has addresses and routes from 192.0.0.0/16, 198
 Copy the directory to the switch with `push.sh`: a tar stream over ssh (dropbear has no scp), with the commit it is
 from in `VERSION` and a checksum compared on both sides. Then run them there:
 
-    bash push.sh root@switch /root/tests [<commit>]
+    bash push.sh root@switch /tmp/tests [<commit>]
 
     bash run-all.sh -p <r1> <p1> <r2> <p2> <r3> <p3>   one to three loops, right after a cold boot
       -p                 stop the firewall and take the ports out of their bridges, until the next reboot
@@ -36,7 +36,8 @@ OpenWrt revision. All tests with three loops take about an hour and a half on an
 
 Without a serial console, start `netwatch.sh` first: it reboots the switch when the PC has not answered for about a
 minute, at most three times, which also undoes `-p`. Then give `run-all.sh` an `-o` in flash, as `/tmp` does not
-survive the reboot.
+survive the reboot. That is for a switch nobody is near: the loops are in the bridge again then, so only do it if the
+configuration in flash keeps their ports out of it.
 
     setsid sh netwatch.sh </dev/null >/dev/null 2>&1 &   (targets: the ssh client, or name them)
 
