@@ -15,6 +15,7 @@ You need a switch you can spare for an afternoon, a PC with ssh, and two or thre
        kmod-macvlan kmod-dummy kmod-vrf kmod-sched-core kmod-sched-flower kmod-sched-red kmod-sched-ets
        kmod-sched-act-sample kmod-nft-netdev
 
+   Or `apk update` and `apk add` them on a running snapshot, and take the switch off your network afterwards.
    Too big for your flash? Leave some out from the end. `run-all.sh` lists what is missing, and those tests abort.
 3. **Copy the tests** from the PC:
 
