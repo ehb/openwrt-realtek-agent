@@ -12,16 +12,17 @@ do and what to ask you first. The cables stay your job.
 
 The switch has to run OpenWrt, or be [supported by it](https://openwrt.org/toh/start).
 
-1. **Connect the switch to your PC and to nothing else.** A cable loop that ends up in a bridge floods everything behind it.
-2. **Flash a current snapshot with these packages.** The [firmware selector](https://firmware-selector.openwrt.org/) builds them
-   into an image ("Customize installed packages and/or first boot script"), so the switch needs no internet:
+1. **Flash a current snapshot and add these packages** while the switch still has internet:
 
-       bash ip-full ip-bridge iputils-ping gawk diffutils tcpdump mausezahn tc-full ethtool-full socat kmod-bonding
-       kmod-macvlan kmod-dummy kmod-vrf kmod-sched-core kmod-sched-flower kmod-sched-prio kmod-sched-red
-       kmod-sched-ets kmod-sched-act-sample kmod-nft-netdev
+       apk update
+       apk add bash ip-full ip-bridge iputils-ping gawk diffutils tcpdump mausezahn tc-full ethtool-full socat \
+         kmod-bonding kmod-macvlan kmod-dummy kmod-vrf kmod-sched-core kmod-sched-flower kmod-sched-prio \
+         kmod-sched-red kmod-sched-ets kmod-sched-act-sample kmod-nft-netdev
 
-   Or, before step 1, `apk update` and `apk add` them on a running snapshot. Too big for your flash? Leave some out from the
-   end. `run-all.sh` lists what is missing, and those tests abort. No snapshot can run the tests for `linuxptp` and `dcb` yet.
+   Too big for your flash? Leave some out from the end. `run-all.sh` lists what is missing, and those tests abort. No snapshot
+   can run the tests for `linuxptp` and `dcb` yet. The firmware selector and the image builder fail with `iputils-ping` at
+   the moment (openwrt/openwrt#27639), so add at least that one with `apk`. In a build of your own it works.
+2. **Then connect the switch to your PC and to nothing else.** A cable loop that ends up in a bridge floods everything behind it.
 3. **Copy the tests** from the PC:
 
        git clone https://github.com/ehb/openwrt-realtek-agent

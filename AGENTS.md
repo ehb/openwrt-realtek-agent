@@ -8,7 +8,7 @@ Somebody has probably pointed you at this repository and said "go ahead". Most o
 - Which device is it, and is it spare? Never test on a switch that carries a network somebody needs.
 - Does it run OpenWrt already, and how do you reach it (address, login)? If not: is the model supported
   (https://openwrt.org/toh/start), and does your human want to install it by the instructions there?
-- What is plugged in? Only the PC may be. Which port is that, and which two, four or six ports can take the loops?
+- What is plugged in? Once the packages are installed only the PC may be. Which port is that, and which two, four or six ports can take the loops?
 - How do they get it back if it does not boot: a serial console, a stock image, a recovery mode?
 - May you flash it? Name the image and the profile you mean, and check the profile against the switch (`cat /tmp/sysinfo/board_name`).
 
