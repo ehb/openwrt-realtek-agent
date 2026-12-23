@@ -164,7 +164,11 @@ links() {
 	done
 	return 1
 }
-links || { echo "ABORT: no link on$nolink"; exit 1; }
+links || {	# now that -p has taken the ports out of their bridge the loops can be plugged in
+	[ -n "$PREP" ] && echo "# no link on$nolink: plug in the loops now, I wait for two minutes"
+	for _ in ${PREP:+1 2 3 4 5 6 7 8}; do links && break; done
+	[ -z "$nolink" ] || { echo "ABORT: no link on$nolink"; exit 1; }
+}
 sleep 2	# see netifd_release
 for p in $PORTS; do
 	[ ! -e "/sys/class/net/$p/master" ] || { echo "ABORT: $p went back into a bridge once it had a link"; exit 1; }

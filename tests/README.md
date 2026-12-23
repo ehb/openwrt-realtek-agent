@@ -2,11 +2,11 @@
 
 They run on the switch itself, with one to three cables that connect its ports in pairs. They cover what the kernel's
 `net/forwarding` selftests do not ask (hardware routing, next hops on a shared `(MAC, VID)` table, tc rules against routes,
-QinQ, bonds, ETS and TBF in hardware), and ask some of what those do ask in a fraction of the time. A reviewer still expects
-results of the kernel selftests in a PR.
+QinQ, bonds, ETS and TBF in hardware), and ask some of what those do ask in a fraction of the time.
 
 Use a test device that is connected to nothing but the PC you work from: one port to the PC, the cable loops, no link to
-any other network. A loop that ends up in a bridge floods everything behind that bridge. While a test runs, the switch
+any other network. A loop that ends up in a bridge floods everything behind that bridge, so plug the loops in when `run-all.sh -p`
+asks for them, and unplug them before a reboot, which puts the ports back into their bridge. While a test runs, the switch
 forwards between the loop ports, has addresses and routes from 192.0.0.0/16, 198.18.0.0/15, 198.51.0.0/16 and
 203.0.0.0/16, and may stop routing other traffic for a moment.
 
@@ -32,7 +32,7 @@ it every FAIL, ABORT, NOTE and SKIP line in full. An ABORT is a set-up that did 
 FAIL. When it ends, also by Ctrl-C or an abort, it writes its exit code and the time to `DONE` in the log directory: a
 script that waits for a run looks for that file. Run it without and with your patch, the second time with `-b`, so that
 what is red on your family anyway does not get in the way. Post the whole output: it names the tests, the SoC and the
-OpenWrt revision. All tests with three loops take about half an hour on an RTL8380M.
+OpenWrt revision. All tests with three loops take about an hour and a half on an RTL8380M.
 
 Without a serial console, start `netwatch.sh` first: it reboots the switch when the PC has not answered for about a
 minute, at most three times, which also undoes `-p`. Then give `run-all.sh` an `-o` in flash, as `/tmp` does not
