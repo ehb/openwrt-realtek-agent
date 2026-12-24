@@ -3,7 +3,7 @@
 What passes on plain OpenWrt main, and why the rest does not. One file per family, always the latest run; older ones are in the
 git history.
 
-**The suite has 70 tests** since 2026-12-24 14:20 UTC.
+**The suite has 71 tests** since 2026-12-24 20:13 UTC.
 
 It grows every few hours: 19 tests on 2026-12-16, 33 on 2026-12-21, 65 on 2026-12-23. Each run below had all the tests there were at
 that time, so compare green with "Tests then", not with another row. Many new tests come with a bug we found and stay red on main until

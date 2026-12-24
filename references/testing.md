@@ -80,6 +80,8 @@ TEST lines, not rc, and grep the logs for "command not found", "Unknown device t
   `nft list ruleset | grep "hook forward"` finds something.
 - A bridge takes the lowest MAC of its ports. A dummy port with a random one then decides whether a route is offloaded:
   set the bridge's address.
+- Every address and network of a device takes a route row (255 on RTL838x). Once they are full the CPU routes everything: give
+  many test devices one common address.
 - Ping every leg before you measure. On a driver whose standalone ports filter by VLAN, a "gateway" on a VLAN device there
   answers nothing (`dot1dTpPortInDiscards`).
 
@@ -96,6 +98,8 @@ TEST lines, not rc, and grep the logs for "command not found", "Unknown device t
   a cold boot.
 - A port that comes back from a deleted namespace is down. `run-all.sh` brings all ports up before each test; after a test you
   started by hand do it yourself.
+- A watchdog reboot without an oops need not be a hang: hundreds of kernel messages in a row keep the CPU busy on a console of
+  115200 baud. If the same test survives `dmesg -n 1`, look for what floods the log.
 - "Random" failures are nearly always left-over state. Count runs per boot before you call a test flaky.
 - A time limit on the waiting machine does not stop the test on the switch: the next one runs beside it, and both
   results are worthless. Kill its process group, remove its leftovers and reboot first. Check that the last case was

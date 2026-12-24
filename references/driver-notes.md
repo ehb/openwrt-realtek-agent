@@ -122,6 +122,7 @@
 - RTL8380M: a port notes PTP messages only in full duplex, ports 10 and 11 look at the duplex mode of each other, and a MAC without a link
   is in half duplex. `FORCE_EN` without `FORCE_LINK` keeps it in full duplex, link down; the MAC reports no new link then, polling the PHY does.
 - The MAC of RTL83xx ignores the pause bits you write unless `MAC_FORCE_FC_EN` is set.
+- `guard(mutex)` holds to the end of the function. A call you append there runs under the lock: one that takes it as well hangs the switch.
 - A list walk does not start over after every change (O(n^2)): collect with a reference, then change.
 - `dsa_is_user_port(ds, p)` dereferences `dsa_to_port()` without a NULL check: for an unchecked `p` use
   `dp = dsa_to_port(ds, p); dp && dsa_port_is_user(dp)`.

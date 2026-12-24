@@ -101,6 +101,7 @@ without arguments a script prints its usage.
 | `l3-vrf.sh` | 2 | A VRF changes the routing of its own devices only: the switch routes next to an empty VRF and to the rule it leaves behind, and never what comes in through one |
 | `l3-standalone-vlan-routing.sh` | 1, `[port]` | Routing between VLAN uppers of one standalone port, received tagged. First after a cold boot. With another port also after a bridge had the address of the gateway |
 | `l3-vlan-separation.sh` | 2 | Routing only from VLANs Linux routes, also while VLANs, uppers and the PVID change |
+| `l3-vlan-many.sh` | 2 | The same with 300 VLANs, more than the switch has entries for: the CPU routes the rest, and what is only bridged stays so. Needs `socat` |
 | `l3-bridge-vid.sh` | 2, `[port]` | Routes through a bridge while its VID changes, and added before its first port; the flag has to match what happens |
 | `l3-bridge-port-vlan.sh` | 2 | Routing between VLAN devices on a bridge port, with a VLAN-aware and a VLAN-unaware bridge |
 | `l3-isolation.sh` | 2 | Routing against port isolation: between standalone ports, from a bridge, out of the same port |

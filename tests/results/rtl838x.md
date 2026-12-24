@@ -67,6 +67,9 @@ Two tests came after the table. That branch does not touch what they check, so m
 - `bridge-bad-source` 2 of 8: the switch forwards frames whose source is a group address, broadcast or all zeros, and learns the zeros. With
   bit 9 of 0x3200 set by hand 6 of 8, only the zeros are left.
 
+`l3-vlan-many` came later still: 7 of 7 on main 792357f2e with openwrt#27860, where the switch routes 251 of the 300 VLANs, and on the
+branch above, where it routes 124.
+
 With lockdep `host-delivery` can report "inconsistent lock state" in `macvlan_process_broadcast` (the log names
 `macvlan_common_newlink`): a bug of macvlan on 32-bit CPUs. Lockdep is off after it, so run the others first.
 
