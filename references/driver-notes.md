@@ -94,6 +94,7 @@
 - **Match the ingress port of a PIE rule with SPM, not SPN,** where the template has it: in a LAG SPN and SPMM hold its lowest member, SPM
   the real port (measured on RTL8380, `tests/tc-flower-lag.sh`). The lookup enable per port follows the LAG as well.
 - The manuals have the TCP flags ECE and CWR swapped in the PIE. On RTL8380 they are as in the TCP header.
+- `MIR_MODE` of RTL93xx gives the copy the VLAN tag status of the mirror port. At 0, as on RTL838x, it is the frame as it was.
 - **Mirroring is no substitute for forwarding.** RTL83xx mirror a frame that a rule drops, wherever the target is, but stop while
   the target port is congested: bursts to a slower port lost 18 to 33 %, forwarded ones none.
 

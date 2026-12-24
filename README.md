@@ -56,6 +56,6 @@ Use with Claude Code: clone or copy this directory to `.claude/skills/openwrt-re
 `~/.claude/skills/`). Other agents: point them at `SKILL.md` from your `AGENTS.md`.
 
 Changes to the rules: as a pull request, with the reason in the description. Coordination (who works on what, test
-requests for another SoC family, ideas): as issues here; code and its review stay in openwrt/openwrt.
+requests for another SoC family, ideas): as issues here; bugs in the driver, code and its review belong to openwrt/openwrt.
 
 License: GPL-2.0-only, see `LICENSE`.

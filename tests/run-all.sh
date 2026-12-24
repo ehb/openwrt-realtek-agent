@@ -205,6 +205,7 @@ list() {
 	echo "eth-tx-reclaim 1 $R1 $P1"
 	echo "conduit-frames 2 $P1 $R1 $R2 $P2"
 	echo "conduit-stats 1 $R1 $P1"
+	echo "rx-checksum 1 $R1 $P1"
 	echo "cpu-forward-rate 2 $R1 $P1 $R2 $P2"
 	echo "fdb-cross-db-vlan 1 $R1 $P1"
 	echo "bridge-ageing-range 2 $R1 $P1 $R2 $P2"	# before a test sets a short ageing time
@@ -217,6 +218,7 @@ list() {
 	echo "bridge-fdb-flush 2 $R1 $P1 $R2 $P2"
 	echo "bridge-port-vlan-upper 2 $P1 $R1 $P2 $R2"
 	echo "bridge-ageing 2 $R1 $P1 $R2 $P2 $FREE"
+	echo "bridge-bad-source 2 $P1 $R1 $R2 $P2"
 	echo "bridge-foreign-port 2 $R1 $P1 $R2 $P2"
 	echo "bridge-multicast 2 $R1 $P1 $R2 $P2"
 	echo "port-separation 2 $R1 $P1 $R2 $P2"

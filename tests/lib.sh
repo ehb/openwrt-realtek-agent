@@ -113,6 +113,8 @@ hw_end() {
 	[ -n "$HW_OLD" ] || return 0
 	hw_stop
 	for r in $HW_OLD; do hw_w "${r%=*}" "${r#*=}"; done
+	# Now and then a port takes frames and sends none after the generator ran. Resetting the queues of the switch helps
+	[ "$HW_N" = 0 ] || { sleep 0.2; hw_w 0x3c 4; sleep 0.1; HW_N=0; }
 	HW_PORTS=; HW_OLD=
 }
 hw_go() {	# <ports as bits> <frames>

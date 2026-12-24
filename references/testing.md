@@ -113,7 +113,9 @@ TEST lines, not rc, and grep the logs for "command not found", "Unknown device t
   say so. A test of a limit has to offer clearly more than the limit, or it measures the sender. Several senders take turns
   on the one core, so each sends in bursts; one process with a schedule for all streams does not.
   RTL838x has a packet generator for L2 frames at wire rate: `hw_send` in `tests/lib.sh`. The far end has to drop them in the
-  switch (`hw_sink`), or the CPU gets them all and stands still. Do not wait for its done bit, count the frames, and never send its stop
+  switch (`hw_sink`), or the CPU gets them all and stands still. Afterwards a port, also one that took no part, may accept frames and send
+  none, link up, no drop counted (20 of 100 starts on lan3 of a DGS-1210-10P, 0 of 98 without the generator). Only a counter of the chip such as
+  `tx_BroadcastPkts` shows it; `devmem 0x1b00003c 32 4` (reset of the queues) heals it, and `hw_end` does that. Do not wait for its done bit, count the frames, and never send its stop
   command: the next start then ignores its count.
 - With flow control on, a full port pauses its sender, and with it all streams alike: priorities look broken. Turn it off at both
   ends, and back on afterwards (`link_save`, `link_restore` in `tests/lib.sh`).
@@ -138,7 +140,7 @@ On every family. What a chip cannot do and what its driver does not do yet is in
 The kernel interface:
 - `bridge_mdb` include/exclude, `bridge_mld` "blocked S,G": switchdev passes only MAC and VID, no source or group IP.
 - Two groups with one MAC (239.1.1.1, 239.129.1.1): a port leaving one silences the other. "pair the MDB additions and
-  deletions" (netdev, v2 2026-12, openwrt#27138) fixes it. Flooding hides it when the driver ignores `mcast_flood`.
+  deletions" (netdev, v2 2026-12) fixes it. Flooding hides it when the driver ignores `mcast_flood`.
 - `mirror_vlan` 2 of 4: mirroring to a VLAN upper comes back in with `offload_fwd_mark=1`. Test with `skip_sw` to a port.
 
 A deliberate choice:

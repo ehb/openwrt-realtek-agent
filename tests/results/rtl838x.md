@@ -57,8 +57,15 @@ and `qos-prio` 3 with ETS and TBF.
 
 `cpu-forward-rate`: 10600 packets/s on main, 14500 with the new version of #27061 (a runtime switch in one boot), 15100 with all of the above.
 
-With fixes that are not merged yet all of these pass, except `bridge-multicast` M2, `two-bridges` 4 (tagged ports in both bridges) and
-one case of `bridge-hairpin`, a bug of the Linux bridge.
+**Main 792357f2e with all fixes that are not merged yet, 2026-12-24** (branch [realtek-838x-wip-stack](https://github.com/ehb/openwrt/tree/realtek-838x-wip-stack),
+see its `STACK.md`): of 69 tests 60 pass, 6 have red cases, 3 are skipped. Red are `bridge-fdb-flush` and `bridge-multicast` M2 as on main,
+`two-bridges` 4 (tagged ports in both bridges), one case of `bridge-hairpin`, a bug of the Linux bridge, `tc-redirect` 8b, where one frame
+of 44 was missing (green in five more runs), and `rx-checksum`. `cpu-forward-rate`: 17900 packets/s.
+
+Two tests came after the table. That branch does not touch what they check, so main is the same:
+- `rx-checksum` 0 of 5: the driver calls every TCP, UDP and ICMP checksum right, but the switch only checks the frame, openwrt#26031.
+- `bridge-bad-source` 2 of 8: the switch forwards frames whose source is a group address, broadcast or all zeros, and learns the zeros. With
+  bit 9 of 0x3200 set by hand 6 of 8, only the zeros are left.
 
 With lockdep `host-delivery` can report "inconsistent lock state" in `macvlan_process_broadcast` (the log names
 `macvlan_common_newlink`): a bug of macvlan on 32-bit CPUs. Lockdep is off after it, so run the others first.

@@ -21,6 +21,14 @@ Several people change the same driver every day. Look before a patch, a build fo
   Recount who is active every few weeks:
   `gh api -X GET search/issues -f q='repo:openwrt/openwrt is:pr realtek updated:>=<date>' --jq '.items[].user.login'`
 
+**Unfinished work in forks.** Others can build on yours if they find it: put it on current main in a branch `realtek-<family>-wip-<topic>`,
+with a file that says what is in it, how it was tested and what needs what
+([example](https://github.com/ehb/openwrt/tree/realtek-838x-wip-stack)). This finds them:
+
+    for u in <user> ...; do gh api "repos/$u/openwrt/branches?per_page=100" --jq '.[].name' | grep wip | sed "s,^,$u:,"; done
+
+Most other branches in forks are merged or given up: `ahead_by` in the `compare` above and the PR of the branch tell.
+
 **Kernel lists.** lore.kernel.org refuses automated fetches, patchwork has an API:
 
     https://patchwork.kernel.org/api/1.3/series/?project=netdevbpf&q=<keyword>&order=-date
