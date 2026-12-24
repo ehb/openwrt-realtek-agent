@@ -111,6 +111,7 @@ without arguments a script prints its usage.
 | `eth-tx-reclaim.sh` | 1 | The ethernet driver frees sent frames also when nothing is received, or programs with a small send buffer stop |
 | `conduit-frames.sh` | 2 | What eth0 sends for itself leaves through no port |
 | `conduit-stats.sh` | 1 | eth0 counts the packets and bytes it sends and receives, with `LONG=1` also past 4 GiB (a few minutes, `kmod-pktgen`) |
+| `cpu-forward-rate.sh` | 2, `[file]` | How many packets per second the CPU routes, without a second machine: a number to compare, no verdict. With a file, such as a module parameter, for 0 and 1 written to it in turns. RTL838x only, whose packet generator is the load |
 | `l3-ipv6-src-route.sh` | 0 | A route next to a source-specific one is let go once deleted: its network device can be removed |
 | `l3-write-failure.sh` | 2 | Routes recover from a table write that fails, and no old gateway comes back. Needs a test kernel with `l3-write-failure.diff`, skipped without |
 | `tc-vs-l3.sh` | 2 | tc flower against routes: drop and trap win whichever came first, counters start at 0, `pref` order, full tables |
@@ -144,7 +145,7 @@ routing test is skipped when the driver leaves no flag (`rt_offload`, `rt_trap`)
 - All: `bash`, `ip-full`, `ip-bridge`, `gawk`, `diffutils`. All that send: `iputils-ping`, `tcpdump`, `mausezahn`.
 - `host-delivery`, `fdb-cross-db-vlan`: `kmod-macvlan`. `bridge-foreign-port`, `l3-bridge-vid`: `kmod-dummy`. `lag-hw`, `lag-multicast`, `bridge-basics` (L5), `port-separation` (8b), `bridge-hairpin` (5), `fdb-dump` (B1, B2), `l3-lag`: `kmod-bonding`. `tc-vs-l3`,
   `bridge-basics` (L4): `tc-tiny` or `tc-full`, `kmod-sched-core`, `kmod-sched-flower`.
-- `bridge-wire-rate`, `tc-rate` (7): `devmem` (busybox) on RTL838x, `bridge-wire-rate` also `ethtool-full`.
+- `bridge-wire-rate`, `tc-rate` (7), `cpu-forward-rate`: `devmem` (busybox) on RTL838x, `bridge-wire-rate` also `ethtool-full`.
 - `tc-mirror`: `tc-tiny` or `tc-full`, `kmod-sched-core`. `qos-prio`: `tc-tiny` or `tc-full`, `ethtool-full`, `kmod-macvlan`,
   `kmod-sched-ets`, and for the DSCP cases `dcb` with `CONFIG_KERNEL_DCB=y`.
 - `qos-ets-qtbf`: `tc-tiny` or `tc-full`, `ethtool-full`, `kmod-vrf`, `kmod-sched-core`, `kmod-sched-ets`, and

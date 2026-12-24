@@ -13,7 +13,7 @@ Cases passed:
 | `bridge-jumbo` | 6/6 |
 | `bridge-leave-vlan-crash` | 1/1 |
 | `bridge-multicast` | 10/11 |
-| `bridge-qinq` | 10/10 |
+| `bridge-qinq` | 10/10; 17/17 with the later cases (RTL9303, bloqaudio, 2026-12-24, openwrt#27744) |
 | `bridge-unaware-isolation` | 4/4 |
 | `bridge-vrrp` | 4/10 |
 | `eth-tx-reclaim` | 3/3 |

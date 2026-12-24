@@ -181,7 +181,7 @@ lack() { miss="$miss
 command -v tcpdump >/dev/null 2>&1 || lack tcpdump "most tests"
 command -v mausezahn >/dev/null 2>&1 || lack mausezahn "most tests"
 command -v tc >/dev/null 2>&1 || lack "tc-full or tc-tiny" "tc-flower, tc-flower-many, tc-flower-lag, tc-lastused, tc-mirror, tc-redirect, tc-offload-off, tc-rate, tc-vs-l3, qos-ets-qtbf, qos-prio, port-congestion, qos-red, bridge-basics"
-command -v ethtool >/dev/null 2>&1 || lack ethtool-full "eth-tx-reclaim, port-pause, tc-flower, tc-offload-off, qos-ets-qtbf, qos-prio, port-congestion, qos-red"
+command -v ethtool >/dev/null 2>&1 || lack ethtool-full "eth-tx-reclaim, cpu-forward-rate, port-pause, tc-flower, tc-offload-off, qos-ets-qtbf, qos-prio, port-congestion, qos-red"
 have_mod bonding || lack kmod-bonding "lag-hw, lag-multicast, bridge-basics, port-separation, lag-static-fdb, tc-flower-lag, fdb-dump, bridge-hairpin (5), l3-lag"
 command -v ptp4l >/dev/null 2>&1 || lack linuxptp "ptp-hwtstamp"
 have_mod macvlan || lack kmod-macvlan "host-delivery, fdb-cross-db-vlan, bridge-vrrp, bridge-port-vlan-upper, l2-bucket, tc-rate, qos-prio, tc-actions (8a, 8b)"
@@ -205,6 +205,7 @@ list() {
 	echo "eth-tx-reclaim 1 $R1 $P1"
 	echo "conduit-frames 2 $P1 $R1 $R2 $P2"
 	echo "conduit-stats 1 $R1 $P1"
+	echo "cpu-forward-rate 2 $R1 $P1 $R2 $P2"
 	echo "fdb-cross-db-vlan 1 $R1 $P1"
 	echo "bridge-ageing-range 2 $R1 $P1 $R2 $P2"	# before a test sets a short ageing time
 	echo "bridge-basics 2 $R1 $P1 $R2 $P2"

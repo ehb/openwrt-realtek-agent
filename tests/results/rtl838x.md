@@ -50,6 +50,13 @@ All green: `bridge-basics` 18, `bridge-jumbo` 6, `bridge-leave-vlan-crash` 1, `b
 Skipped, as main or the image does not have the function: `bridge-hairpin`, `l3-flowtable`, `l3-write-failure` (needs
 `l3-write-failure.diff`), `ptp-hwtstamp`, `qos-ets-qtbf`, `qos-prio`, `qos-red`, `tc-sample` and most of `tc-actions`.
 
+**Main 694008109 with the open pull requests #27061, #27753, #27761, #27773, #27774, #27800, #27809, #27818, #27823 and #27834 and two that
+are not sent yet, 2026-12-24:** no case got worse. The cases that name one of these numbers pass, also `l3-gateway-late`, `tc-flower-lag`,
+`tc-flower-many` and `tc-vs-l3`. `tc-rate` 14 of 15 with `matchall` police (2d: DSA does not tell the driver the protocol), `qos-ets-qtbf` 12
+and `qos-prio` 3 with ETS and TBF.
+
+`cpu-forward-rate`: 10600 packets/s on main, 14500 with the new version of #27061 (a runtime switch in one boot), 15100 with all of the above.
+
 With fixes that are not merged yet all of these pass, except `bridge-multicast` M2, `two-bridges` 4 (tagged ports in both bridges) and
 one case of `bridge-hairpin`, a bug of the Linux bridge.
 

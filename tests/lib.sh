@@ -55,11 +55,13 @@ link_restore() {
 }
 
 # --- The packet generator of RTL838x: one stream at wire rate, where the CPU manages about 1250 frames/s.
-# It has addresses, a VLAN tag, a length and a fill byte, but no IP header, and all its ports send the same. It counts the frames
-# itself, so it ends even if nobody is left to stop it. The other families have one too, with other registers: not done yet.
+# It has addresses, a VLAN tag, a length and a fill (0xce6c bits 10:9: 0 random, 1 the byte in bits 8:1, 2 counting up), but no
+# IP header, and all its ports send the same. It counts the frames itself, so it ends even if nobody is left to stop it. The
+# other families have one too, with other registers: not done yet.
 #   hw_ready <port> ...            0 if it is there and unused, else HW_WHY says why not. These are the only ports it will use
 #   hw_sink <bridge> <port> <mac>  a bridge for a far end in which the switch drops the frames for <mac>, or the CPU gets them all
 #   hw_send ...                    see there; it starts, and the shell goes on
+#   hw_route ...                   the same with IPv6 packets for the CPU to route
 #   hw_wait / hw_hold / hw_stop    until all are out / some seconds while it sends / now
 #   hw_rx, hw_tx <port>            unicast frames so far, read from the port: sysfs may be 3 s behind
 #   hw_end                         belongs into the cleanup of the test, before the ports go
@@ -133,6 +135,20 @@ hw_send() {
 		HW_TRIED="$HW_TRIED[$k]" ;;
 	esac
 	hw_go $m "$5"
+}
+# hw_route <port> <MAC address of the router> <packets>: IPv6 packets from and to $HW_IP6, hop limit 2. What the generator takes for a
+# VLAN tag is the EtherType and the first two bytes of the header, and the fill byte 2 makes the rest, the length too (0x0202).
+# IPv6 has no checksum there. They all go to the CPU, so hw_wait is not for them; hw_stop ends it early
+HW_IP6=202:202:202:202:202:202:202:202
+HW_IP6_LEN=572	# bytes with FCS
+hw_route() {
+	local d=${2//:/}
+	case " $HW_PORTS " in *" $1 "*) ;; *) HW_WHY="$1 was not given to hw_ready"; return 1 ;; esac
+	[ "$3" -ge 1 ] && [ "$3" -le $HW_MAX ] || { HW_WHY="hw_route $*: not possible"; return 1; }
+	hw_stop; HW_FROM=$1
+	hw_w 0xce6c $((1 << 11 | 1 << 9 | 2 << 1)); hw_w 0xce84 0x86dd6000
+	hw_w 0xce74 "0x${d:0:8}"; hw_w 0xce78 "0x${d:8:4}0200"; hw_w 0xce7c 0x0000cf01; hw_w 0xce88 $((HW_IP6_LEN << 14 | HW_IP6_LEN))
+	hw_go $((1 << HW_NR[$1])) "$3"
 }
 hw_wait() {	# [<seconds>]: 0 once the first port has sent them all, 1 when that takes longer or the CPU gets them. It has stopped then
 	local c e r=1

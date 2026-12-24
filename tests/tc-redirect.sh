@@ -113,11 +113,12 @@ slow() {
 	sleep 1; need_link "$S1" "$S2" "tcr_1:$H1" "tcr_2:$H2"
 	if [ "$(cat "/sys/class/net/$S2/speed")" != 10 ]; then echo "NOTE: 8. bursts: left out, $S2 is not at 10 Mbit/s"; return 1; fi
 	if [ $RATE -lt 940 ]; then echo "NOTE: 8. bursts: left out, the CPU sends only $RATE frames/s, too few to fill a queue"; return 1; fi
+	echo "# bursts at $RATE frames/s"
 }
 # So many frames that <queued> of them wait at S2 in the end: 813 leave per second meanwhile
 burst() {	# <name> <queued>
 	local n=$(($2 * RATE / (RATE - 813)))
-	CASE="$1, $n frames at $RATE/s to 10 Mbit/s"
+	CASE="$1, a burst to 10 Mbit/s"
 	frame - $n $n
 	sleep 2
 }

@@ -14,7 +14,7 @@ Cases passed:
 | `bridge-jumbo` | 5/6 |
 | `bridge-leave-vlan-crash` | 1/1 |
 | `bridge-multicast` | 9/11 |
-| `bridge-qinq` | skipped, the driver takes no port into an 802.1ad bridge |
+| `bridge-qinq` | skipped, the driver takes no port into an 802.1ad bridge; 17/17 with openwrt#27744 (RTL9313, bloqaudio, 2026-12-24) |
 | `bridge-unaware-isolation` | 4/4 |
 | `bridge-vrrp` | 4/10 |
 | `eth-tx-reclaim` | 3/3 |

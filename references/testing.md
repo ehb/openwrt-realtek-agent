@@ -192,7 +192,9 @@ tests of that area are enough, no kernel selftests.
 
 ## Measuring throughput
 
-- Route or NAT through the CPU with a host on each side, one and four TCP streams.
+- Packets per second through the CPU: `tests/cpu-forward-rate.sh` on RTL838x needs no second machine. Give it a module parameter,
+  and it compares 0 and 1 in one boot; the values of one setting stay within 5 %.
+- Throughput: route or NAT through the CPU with a host on each side, one and four TCP streams.
 - Compare in one boot with a runtime switch, alternate and repeat.
 - perf is of little use on MIPS 4KEc: no hardware counters, code with interrupts off is invisible. Count `get_cycles()`
   around the code (half the CPU clock on RTL838x, calibrate against `/proc/uptime`).

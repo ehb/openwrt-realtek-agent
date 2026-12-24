@@ -92,8 +92,8 @@ Aims: hardening and refactoring before new features, one solution for all SoC fa
 - **Fixing review findings, rebase onto main in the same push.**
 - **Before a push:** `git range-diff` against the head the PR has now, the base with `git merge-base --is-ancestor`;
   every change belongs to a review comment or the commit text; `Tested-by` only on commits whose code the tester ran.
-  **After a rebase with conflicts also diff the result against the last state you tested**: only what main changed may
-  be left.
+  **After a rebase or merge, also one without conflicts, diff the result against the last state you tested**: only what main
+  changed may be left. Where one side moved a field or a helper, grep for every reader of the old one.
 - **After a push** say in one or two sentences what changed since the last review.
 - **Comments:** where someone asked, two or three sentences, no measurement series. A question like "what did I miss?"
   asks whether there is a better way: look for it before you answer. An agent may draft comments in `openwrt/openwrt`, a
