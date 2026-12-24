@@ -40,7 +40,7 @@ All green: `bridge-basics` 18, `bridge-jumbo` 6, `bridge-leave-vlan-crash` 1, `b
 | `tc-flower` | 65/71 | A6; K | as `nft-order`; `protocol ip` also matches tagged frames; a match on port 0 leaves out the fragments, which tc counts as port 0 |
 | `tc-flower-lag` | 3/7 | 2, 3, 4, 6 | the members of a LAG look alike to a rule |
 | `tc-flower-many` | 9/11 | O1, O2 | as `nft-order` |
-| `tc-mirror` | 11/14 | 12 to 14 | the switch applies the port mirror and the flower rules side by side, whatever their order |
+| `tc-mirror` | 11/14 | 12 to 14 | the switch applies the port mirror and the flower rules side by side, whatever their order; 13 was a fault of the test, changed since |
 | `tc-offload-off` | 5/7 | 3, 4 | a rule stays in the switch when it is deleted after `hw-tc-offload off`, all DSA drivers. **Reboot after it** |
 | `tc-redirect` | 16/31 | 1, 3 to 6 | the redirect obeys port isolation and the VLAN tag of the target |
 | `tc-shared-block` | 3/6 | 1, 7, 9 | a rule for a block of two ports is refused for the second one |

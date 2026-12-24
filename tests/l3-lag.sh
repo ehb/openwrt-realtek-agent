@@ -199,6 +199,9 @@ known() { ip neigh show dev "$2" to "$1" | grep -q lladdr; }
 known 198.51.100.2 ll_sw.10 && known 2001:db8:10::2 ll_sw.10 && known 198.51.101.2 ll_sw && known 192.0.20.2 ll_sw.20 &&
 	known 192.0.30.2 "$R3.30" || { echo "ABORT: the router does not find its neighbours"; ip neigh; exit 1; }
 flag() { ip route show "$1" | grep -o "rt_[a-z_]*" | head -1; }
+if [ -z "${NOHW:-}" ] && [ -z "$(flag 203.0.113.0/24)$(flag 203.0.114.0/24)$(flag 203.0.115.0/24)" ]; then
+	echo "SKIP: the driver offloads no routes (NOHW=1 tests the forwarding by the CPU)"; exit 0
+fi
 
 stick
 once && hard && ok=1 || ok=0

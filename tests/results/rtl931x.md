@@ -1,52 +1,37 @@
 # RTL931x
 
-RTL9311, Linksys LGS352C, OpenWrt main at 8cf07bd66, 2026-12-22, initramfs, three loops. Run by plappermaul with the
-tests before 09f0a50 ([issue 8](https://github.com/ehb/openwrt-realtek-agent/issues/8)). The driver offloads no routes on this family, so
-most `l3-*` tests are skipped. No warnings in the kernel log.
+RTL9311, Linksys LGS352C, three loops. Run by plappermaul ([issue 8](https://github.com/ehb/openwrt-realtek-agent/issues/8)).
 
-## `run-all.sh`
+## `run-all.sh` on main 792357f2e, 2026-12-24
 
-Cases passed:
+Of 67 tests 20 pass, 17 have red cases and 30 are skipped. No warnings in the kernel log. The driver offloads neither
+routes nor flower rules on this family, so most `l3-*` and many `tc-*` tests are skipped.
 
-| Test | main |
-|---|---|
-| `bridge-basics` | 18/18 |
-| `bridge-jumbo` | 5/6 |
-| `bridge-leave-vlan-crash` | 1/1 |
-| `bridge-multicast` | 9/11 |
-| `bridge-qinq` | skipped, the driver takes no port into an 802.1ad bridge; 17/17 with openwrt#27744 (RTL9313, bloqaudio, 2026-12-24) |
-| `bridge-unaware-isolation` | 4/4 |
-| `bridge-vrrp` | 4/10 |
-| `eth-tx-reclaim` | 3/3 |
-| `fdb-cross-db-vlan` | 6/6 |
-| `host-delivery` | 22/38 |
-| `l2-bucket` | 8/9 |
-| `l3-ipv6-host-route` | 5/10* |
-| `l3-ipv6-src-route` | 3/3 |
-| other `l3-*`, `nexthop-conflicts` | skipped |
-| `lag-hw` | 14/15 |
-| `lag-multicast` | 10/14* |
-| `port-congestion` | abort, no `sch_prio` in the image |
-| `port-separation` | 10/10 |
-| `qos-ets-qtbf` | 10/12 |
-| `tc-flower` | abort* |
-| `tc-rate` | 3/3 |
-| `tc-vs-l3` | abort* |
-| `two-bridges` | 4/6 |
+All green: `bridge-basics` 18, `bridge-leave-vlan-crash` 1, `bridge-qinq` 17, `bridge-unaware-isolation` 4, `bridge-vlan-leave` 6,
+`bridge-wire-rate` 3, `conduit-frames` 4, `conduit-stats` 2, `eth-tx-reclaim` 3, `fdb-cross-db-vlan` 6, `fdb-dump` 7,
+`l3-ipv4-via-ipv6` 6, `l3-ipv6-src-route` 3, `port-separation` 10, `qos-ets-qtbf` 12, `qos-prio` 3, `tc-actions` 1, `tc-flower` 8,
+`tc-rate` 3, `tc-redirect` 21.
 
-\* The test was at fault, or may have been: `l3-ipv6-host-route` did not skip without route offload, `lag-multicast` did not notice
-that the driver refuses `mcast_flood off`, and `tc-flower` read the link of a port too early, probably `tc-vs-l3` as well. All
-four are changed since.
+| Test | Passed | Red cases | Reason |
+|---|---|---|---|
+| `bridge-ageing` | 1/3 | 2, 3 | as on RTL838x: DSA keeps the shorter ageing time, fixed in Linux 7.5 |
+| `bridge-fdb-flush` | 1/3 | 1, 2 | as on RTL838x: Linux flushes its own entries only, openwrt#27759 |
+| `bridge-foreign-port` | 6/15 | 1, 2 | as on RTL838x: openwrt#27818 |
+| `bridge-jumbo` | 5/6 | 2 | one ping of 2000 bytes came back damaged. It was 8999 in the first run, 3200 and 8999 in the second. Not looked at yet |
+| `bridge-multicast` | 9/11 | M2; M11 | as on RTL838x; the chip drops UDP from source port 0 |
+| `bridge-port-vlan-upper` | 11/24 | 1 to 5 | as on RTL838x: the switch also forwards the frames of `lan1.10` in the bridge that has `lan1` |
+| `bridge-vrrp` | 4/10 | 1, 3, 5 | as on RTL838x: an address that the router shares with a station is known in one place only |
+| `host-delivery` | 22/38 | a, b, e | as on RTL838x: a second address (macvlan) and a promiscuous bridge do not reach the hardware |
+| `l2-bucket` | 8/9 | 3 | all 80 addresses got their frames, but only 75 of the 80 frames they sent were seen. Not looked at yet |
+| `l3-bridge-port-vlan` | 5/7 | 1a, 1b | as `bridge-port-vlan-upper` |
+| `lag-hw` | 14/16 | 11b; 11c | with layer3+4 nothing arrives; with layer2 all 16 stations use one member. Patches exist, not tested on this family |
+| `lag-static-fdb` | 4/14 | 1 to 9, 11 | as on RTL838x: static entries on a bond are not offloaded |
+| `port-congestion` | 2/3 | 3 | while another port is full, 4.7 % of bursts to a free one are lost. Not looked at yet |
+| `tc-mirror` | 5/14 | 2, 5, 7 to 10, 12 | the copy of an untagged frame carries a tag with VLAN 1 |
+| `two-bridges` | 4/11 | 3, 4, 7 to 11 | as on RTL838x: one FDB per VID |
 
-## What is red, and why
+Red through a fault of the test: `l3-gateway-idle` and `l3-lag` should be skipped without route offload, `tc-mirror` 13 and 14 without
+flower offload. `bridge-ageing-range` was skipped because busybox `sleep` took no fractions there. All four are changed since.
 
-- `qos-ets-qtbf` T3a, T4c: frames with PCP 0 leave through queue 1 and frames with PCP 1 through queue 0. The reset values of
-  the chip swap the two, and the driver does not set them.
-- `lag-hw` 11b: a bond with layer3+4, which the driver does not offload here, passes no traffic. On RTL838x a bond in software
-  works. Not looked at yet.
-- `bridge-jumbo` 2: pings of 3200 and 8999 bytes came back damaged, in an earlier run only 8999. Not looked at yet.
-- `l2-bucket` 2: of more than 8 addresses with the same hash only 8 are learnt. Not looked at yet.
-- `host-delivery` a, b, e and `bridge-vrrp` 1, 3, 5: addresses of a macvlan and promiscuous mode on a bridge do not reach the
-  hardware, as on RTL838x.
-- `two-bridges` 3, 4: one FDB per VLAN ID for all bridges, as on RTL838x.
-- `bridge-multicast` M2: two groups with the same MAC address, as on RTL838x. M11: the chip drops UDP from source port 0.
+Since the run of 2026-12-22 on 8cf07bd66 (33 tests, 8 green): `qos-ets-qtbf` passes with openwrt#27760, and `bridge-qinq` with
+openwrt#27744, also on RTL9313 (bloqaudio).

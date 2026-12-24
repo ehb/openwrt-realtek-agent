@@ -16,11 +16,11 @@ its fix is merged.
 | [RTL839x](rtl839x.md#hpe-1920-48g) | RTL8393M, HPE 1920-48G | b46cd5b9d | 2026-12-16 22:30 | 23 | 3 | 16 | 4 |
 | [RTL839x](rtl839x.md#netgear-gs750e) | RTL8393M, NETGEAR GS750E | b46cd5b9d | 2026-12-17 16:18 | 26 | 5 | 17 | 4 |
 | [RTL930x](rtl930x.md) | RTL9301, Linksys LGS328C | 8cf07bd66 | 2026-12-22 14:26 | 33 | 16 | 14 | 3 |
-| [RTL931x](rtl931x.md) | RTL9311, Linksys LGS352C | 8cf07bd66 | 2026-12-22 10:39 | 33 | 8 | 10 | 15 |
+| [RTL931x](rtl931x.md) | RTL9311, Linksys LGS352C | 792357f2e | 2026-12-24 10:34 | 67 | 20 | 17 | 30 |
 
 The time is the end of the run for RTL838x, and when the results were posted for the others.
 
-**The same 33 tests on every family:** RTL838x 24 green, RTL839x (ECS4100-28P) 22, RTL930x 16, RTL931x 8. The driver routes nothing in
+**The same 33 tests on every family:** RTL838x 24 green, RTL839x (ECS4100-28P) 22, RTL930x 16, RTL931x 11. The driver routes nothing in
 hardware on RTL931x, so most `l3-*` tests are skipped there.
 
 The GS750E also ran `l3-ipv6-host-route` alone on c943fbc8b (2026-12-17): 5 of 10 cases on main, 10 with

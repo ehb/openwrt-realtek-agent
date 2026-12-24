@@ -2,6 +2,12 @@
 # shellcheck shell=bash
 # Shared by the tests, not a test itself: . "$(dirname "$0")/lib.sh"
 
+# busybox may be built with a sleep that takes whole seconds only: wait on a pipe nobody writes to
+if ! sleep 0.01 2>/dev/null; then
+	exec {NAP}<> <(:)
+	sleep() { case $1 in *.*) read -rt "$1" -u "$NAP" || : ;; *) command sleep "$@" ;; esac; }
+fi
+
 # linked [<namespace>:]<port> ...: 0 once all of them have had a link for two seconds, 1 if that takes too long.
 # Name both ends of each cable. The kernel looks at a PHY once per second: until then a switch port still shows the link it
 # had before its far end went down or into a namespace, and a test that believes it loses its first frames.

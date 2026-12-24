@@ -159,6 +159,7 @@ flower() {	# <pref> <action>: for all frames of this test
 	# shellcheck disable=SC2086
 	tc filter add dev "$S1" ingress pref "$1" handle 1 protocol all flower $SW dst_mac 02:00:00:00:00:dd action "$2" 2>"$T/err" && return 0
 	echo "NOTE: $CASE: refused: $(grep -v '^We have an error' "$T/err" | head -1 | cut -c1-90)"
+	return 1
 }
 name "12. a drop rule behind the mirror does not act"
 if mirror "$S1" ingress; then
@@ -170,7 +171,7 @@ fi
 for x in "13:pass:1" "14:drop:0"; do
 	a=${x#*:}; a=${a%:*}
 	name "${x%%:*}. a $a rule before the mirror: no copy"
-	flower 1 "$a"
+	flower 1 "$a" || continue	# nothing before the mirror then
 	# shellcheck disable=SC2086
 	tc filter add dev "$S1" ingress pref 2 handle 1 protocol all matchall $SW action mirred egress mirror dev "$S3" 2>"$T/err" ||
 		echo "NOTE: $CASE: refused: $(grep -v '^We have an error' "$T/err" | head -1 | cut -c1-90)"
