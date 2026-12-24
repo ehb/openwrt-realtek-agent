@@ -1,8 +1,12 @@
 ---
 name: Test results
 about: The output of run-all.sh on your switch, red or green
-title: "Test results: <SoC>, <device>"
+title: "Test results: <device> (<SoC>)"
+labels: "test results"
 ---
+
+<!-- One issue per device, and it stays open. If yours has one already, add the new run there as a comment:
+https://github.com/ehb/openwrt-realtek-agent/issues?q=label%3A%22test+results%22 -->
 
 - Device:
 - OpenWrt: plain snapshot / own build of commit ... / with these patches: ...

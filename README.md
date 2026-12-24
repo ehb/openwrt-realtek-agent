@@ -37,6 +37,7 @@ The switch has to run OpenWrt, or be [supported by it](https://openwrt.org/toh/s
    With two cables name four ports. All tests take about an hour and a half on an RTL8380M. In a hurry? Add
    `-t "bridge-basics port-separation l3-vlan-separation lag-hw"`.
 5. **[Post the whole output](https://github.com/ehb/openwrt-realtek-agent/issues/new?template=test-results.md)**, red or green.
+   One issue per device, and it stays open: if yours [has one already](https://github.com/ehb/openwrt-realtek-agent/issues?q=label%3A%22test+results%22), comment there.
    Nobody expects all green: [this is what plain OpenWrt passes today](tests/results/README.md).
 6. **To run them again,** maybe with a patch, reboot first. That puts the ports back into their bridge, so either unplug the loops
    before, or run `uci commit network` once after step 4: it keeps the ports out for good, and the loops can stay.
