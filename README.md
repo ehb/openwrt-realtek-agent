@@ -44,6 +44,7 @@ The switch has to run OpenWrt, or be [supported by it](https://openwrt.org/toh/s
 
 Most wanted: a run of all tests on RTL839x, RTL930x or RTL931x, where half of them are new since the last one, and any second
 device of a family, which tells the chip from the board. If you want to do more, take a red case of your family and look for the cause.
+Many are [fixed for RTL838x](https://github.com/ehb/openwrt/blob/realtek-838x-wip-stack/STACK.md) and wait for somebody who can try the same on another family.
 
 ## Work on the driver with an agent
 

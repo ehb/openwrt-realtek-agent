@@ -387,6 +387,12 @@ fi
 rm -f "${OUT:?}/list" "${OUT:?}/before" "${OUT:?}/after"
 echo "logs: $OUT"
 echo "$good test(s) ok, $bad not ok, $aborted aborted (set-up, not the driver), $(echo $skipped | wc -w) skipped${skipped:+:$skipped}"
+[ "$bad" -eq 0 ] || [ -n "${NOHW:-}" ] || cat <<-EOF
+
+	Red here may be fixed for RTL838x already. Look for the test in
+	https://github.com/ehb/openwrt/blob/realtek-838x-wip-stack/STACK.md
+	The families share much of the driver: read that series before you write a fix, or have your agent do it (SKILL.md, section 1).
+EOF
 [ "$bad" -eq 0 ] && [ "$aborted" -eq 0 ] || exit 1
 [ "$good" -gt 0 ] || { echo "nothing was tested"; exit 3; }
 [ -z "$ALL" ] || [ -z "$skipped" ]

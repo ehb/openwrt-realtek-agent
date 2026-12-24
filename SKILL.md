@@ -26,6 +26,10 @@ Aims: hardening and refactoring before new features, one solution for all SoC fa
    something a maintainer removed, read their open PRs: the place may be on its way out.
 3. **Run the test of the area on plain main first.** If there is none, write one and add it to `tests/`. A probe that found
    a bug or proves a fix is what the next contributor needs.
+4. **Red on your family? Look for the test in [STACK.md](https://github.com/ehb/openwrt/blob/realtek-838x-wip-stack/STACK.md)**,
+   the RTL838x work that is not merged yet. If a series turns it green there, read that first: your family may lack only registers, a
+   table layout or a flag. Take those from its SDK, not from RTL838x, and run the test before and after. Say in the issue of your
+   device that you are on it and what came out, so that nobody does it twice and one PR covers both families.
 
 ## 2. Code
 

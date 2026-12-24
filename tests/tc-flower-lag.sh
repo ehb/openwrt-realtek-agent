@@ -15,7 +15,9 @@
 #   7  a rule on the bond itself: refused, or it acts on both members        8  all deleted
 #   9  a rule on R2 with a MAC and an IPv4 address: refused, or it acts on R2 only. A switch may have the real port in some
 #      rules only: RTL838x has no room for it next to these two keys
-#   10 R2 leaves the bond, gets that rule and joins again
+#   10 R2 leaves the bond, gets that rule and joins again: refused, as R1 is in hardware, or the rule acts on R2 only. That
+#      the driver keeps R1 in hardware and R2 in software does not show here, look for "Offloading not supported"
+#   11 R2 joins the empty bond first, then R1
 #
 # Usage: bash tc-flower-lag.sh <r1> <p1> <r2> <p2> <r3> <p3>
 #   NOHW=1: rules without skip_sw (reference run on veth pairs)
@@ -157,9 +159,20 @@ fi
 tc filter del dev "$R2" ingress 2>/dev/null
 ip link set "$R2" nomaster; ip link set "$R2" down
 drop "$R2" $X $M3 || { echo "ABORT: no rule on $R2 outside the bond: $(head -1 "$T/err" | cut -c1-90)"; exit 1; }
-ip link set "$R2" master $BOND || { echo "ABORT: $R2 does not join the bond again"; exit 1; }
-ip link set "$R2" up; wait_link
-probe "10. $R2 joined again with that rule" "$WANT"
+if ip link set "$R2" master $BOND 2>"$T/err"; then
+	ip link set "$R2" up; wait_link
+	probe "10. $R2 joined again with that rule" "$WANT"
+	ip link set "$R2" nomaster; ip link set "$R2" down
+else
+	PASS=$((PASS + 1)); echo "PASS: 10. $R2 may not join $R1 with that rule: $(head -1 "$T/err" | cut -c1-90)"
+fi
+
+ip link set "$R1" nomaster; ip link set "$R1" down
+for p in "$R2" "$R1"; do
+	ip link set "$p" master $BOND || { echo "ABORT: $p does not join the empty bond, $R2 first"; exit 1; }
+done
+for p in "$R1" "$R2"; do ip link set "$p" up; done; wait_link
+probe "11. $R2 joined first, with that rule, then $R1" "$WANT"
 
 echo "SUMMARY: PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]
