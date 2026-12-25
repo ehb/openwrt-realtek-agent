@@ -37,7 +37,7 @@ All green: `bridge-basics` 18, `bridge-jumbo` 6, `bridge-leave-vlan-crash` 1, `b
 | `lag-static-fdb` | 4/14 | 1 to 9, 11 | static entries on a bond are not offloaded |
 | `nft-order` | 6/7 | 4 | rules are placed in the order they were added, openwrt#27761 |
 | `port-pause` | 3/6 | 2 to 4 | the MAC ignores what `ethtool -A` sets with autoneg off, openwrt#27800 |
-| `tc-flower` | 65/71 | A6; K | as `nft-order`; `protocol ip` also matches tagged frames; a match on port 0 leaves out the fragments, which tc counts as port 0 |
+| `tc-flower` | 65/71 | A6; K | as `nft-order`; `protocol ip` also matches tagged frames; a match on port 0 or on ICMP type 0 leaves out the fragments, which have no header and count as 0 for tc |
 | `tc-flower-lag` | 3/7 | 2, 3, 4, 6 | the members of a LAG look alike to a rule |
 | `tc-flower-many` | 9/11 | O1, O2 | as `nft-order` |
 | `tc-mirror` | 11/14 | 12 to 14 | the switch applies the port mirror and the flower rules side by side, whatever their order; 13 was a fault of the test, changed since |

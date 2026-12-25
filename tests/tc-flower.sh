@@ -264,11 +264,12 @@ key "src_port and dst_port range, source off" ip ip_proto udp src_port 1000-1010
 key "src_port and dst_port range, destination off" ip ip_proto udp src_port 1000-1010 dst_port 2000-2010 -- -- dport=2011
 key "src_port beside a dst_port range" ip ip_proto udp src_port 1000 dst_port 2000-2010 -- -- sport=1001
 
-# Software finds no ports and no TCP flags in any fragment, but the IP header
+# Software finds no ports, no TCP flags and no ICMP type in any fragment, but the IP header
 CASE="K. none, fragments (control)"
 for f in first middle last; do yes frag=$f; yes frag=$f proto=6; yes type=86dd frag=$f; done
 for t in ip:0800 ipv6:86dd; do
 	p=${t%:*} t=${t#*:}
+	icmp=icmp echo=8 n=1; [ $p = ipv6 ] && icmp=icmpv6 echo=128 n=58
 	for f in middle last; do
 		key "$p dst_ip, $f fragment" $p dst_ip "$([ $p = ip ] && echo 198.51.100.2 || echo 2001:db8:2::2)" -- type=$t frag=$f --\
 			type=$t frag=$f dip=198.51.100.3 d6=20010db8000200000000000000000003
@@ -277,6 +278,7 @@ for t in ip:0800 ipv6:86dd; do
 		key "$p dst_port, not the $f fragment" $p ip_proto udp dst_port 2000 -- type=$t -- type=$t frag=$f
 		key "$p tcp_flags, not the $f fragment" $p ip_proto tcp tcp_flags 0x2/0x12 -- type=$t proto=6 -- type=$t frag=$f proto=6
 		key "$p dst_port range, not the $f fragment" $p ip_proto udp dst_port 2000-2010 -- type=$t -- type=$t frag=$f
+		key "$p $icmp type, not the $f fragment" $p ip_proto $icmp type $echo -- type=$t proto=$n -- type=$t proto=$n frag=$f
 	done
 	for m in "dst_port 2000" "dst_port 2000-2010"; do
 		CASE="K. $p $m, first fragment"
@@ -296,9 +298,11 @@ for t in ip:0800 ipv6:86dd; do
 		del 1
 	fi
 	# ... which makes them 0, so a rule that takes 0 matches every fragment
-	for m in "udp dst_port 0/0xfc00:dport=5:dport=2000" "tcp tcp_flags 0/0x2:proto=6 flags=16:proto=6 flags=18"; do
+	for m in "udp dst_port 0/0xfc00:dport=5:dport=2000" "tcp tcp_flags 0/0x2:proto=6 flags=16:proto=6 flags=18" \
+		"$icmp type 0:proto=$n icmp=0000:proto=$n"; do
 		CASE="K. $p ip_proto ${m%%:*}, and all fragments"
-		o=${m#*:} l4=; [ "${m%% *}" = tcp ] && l4=proto=6
+		o=${m#*:} l4=
+		case $m in tcp*) l4=proto=6 ;; icmp*) l4=proto=$n ;; esac
 		# shellcheck disable=SC2086
 		if rule 1 $p ip_proto ${m%%:*} action drop; then
 			no type=$t ${o%:*}; yes type=$t ${o#*:}

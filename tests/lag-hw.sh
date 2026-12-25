@@ -249,6 +249,11 @@ udp() {
 	WHAT=icmp; LINE="echo request"
 }
 UD() { echo "$P1=$C1 $P2=$C2 of 64 cpu=$CPU"; }
+way() {	# frames so far that the bond and its ports sent, and that the far ends received
+	local p
+	for p in lag_sw "$R1" "$R2"; do cat "/sys/class/net/$p/statistics/tx_packets"; done
+	for p in "$P1" "$P2"; do ip netns exec lag_pe cat "/sys/class/net/$p/statistics/rx_packets"; done
+}
 if command -v mausezahn >/dev/null 2>&1; then
 	udp
 	[ $((C1 + C2)) -eq 64 ] && { [ "$C1" -eq 0 ] || [ "$C2" -eq 0 ]; } && { [ -n "${NOHW:-}" ] || [ "$CPU" -le 2 ]; } && ok=1 || ok=0
@@ -259,9 +264,17 @@ if command -v mausezahn >/dev/null 2>&1; then
 	wait_link
 	if [ -z "${NOHW:-}" ] && grep -qi "not supported" "$T/l34"; then
 		# What the switch learnt on the bond it had must not get in the way of the one in software
+		way >"$T/way"
 		udp
 		[ $((C1 + C2)) -eq 64 ] && ok=1 || ok=0
 		check "11b. layer3+4 is not offloaded: they still arrive" $ok "$(UD)"
+		if [ $ok = 0 ]; then	# how far did they get?
+			sleep 3	# RTL931x reads its counters every 3 s
+			way | paste "$T/way" - | awk -v n="lag_sw sent,$R1 sent,$R2 sent,$P1 received,$P2 received" '
+				BEGIN {split(n, a, ",")} {s = s (NR > 1 ? ", " : "") a[NR] " " $2 - $1} END {print "NOTE: 11b. " s}'
+			i=$(bridge fdb show br $BR | grep -i "^$PEMAC" | sed 's/^[^ ]* //' | paste -sd ';')
+			echo "NOTE: 11b. the bridge has the address of the far end at: ${i:-no port}"
+		fi
 	else
 		udp
 		[ $((C1 + C2)) -eq 64 ] && [ "$C1" -gt 0 ] && [ "$C2" -gt 0 ] && { [ -n "${NOHW:-}" ] || [ "$CPU" -le 2 ]; } && ok=1 || ok=0

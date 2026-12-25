@@ -104,8 +104,8 @@ round() {	# <number and name of the speed>
 	verdict "$1e. $2: $S1 to $S2, bursts of 20" h2 60 "1514=$l20"
 	[ $BAD = 1 ] || return 0
 	sleep 3	# RTL931x reads its counters every 3 s
-	errors | diff "$T/before" - | sed -n 's/^> //p' >"$T/changed"
-	if [ -s "$T/changed" ]; then sed "s/^/NOTE: $1. counted at $2: /" "$T/changed"; else echo "NOTE: $1. no error or drop counter went up at $2"; fi
+	errors | awk -F': *' 'FILENAME == ARGV[1] {a[$1] = $2; next} $2 != a[$1] {print $1 " +" $2 - a[$1]}' "$T/before" - >"$T/changed"
+	if [ -s "$T/changed" ]; then sed "s|^|NOTE: $1. counted at $2: |" "$T/changed"; else echo "NOTE: $1. no error or drop counter went up at $2"; fi
 }
 speed() {	# <Mbit/s>: S2 and H2, 1 if they do not take it
 	ethtool -s "$S2" speed "$1" duplex full autoneg off 2>"$T/err" && ip netns exec psp_2 ethtool -s "$H2" speed "$1" duplex full autoneg off 2>"$T/err" ||
