@@ -8,12 +8,12 @@ if ! sleep 0.01 2>/dev/null; then
 	sleep() { case $1 in *.*) read -rt "$1" -u "$NAP" || : ;; *) command sleep "$@" ;; esac; }
 fi
 
-# linked [<namespace>:]<port> ...: 0 once all of them have had a link for two seconds, 1 if that takes too long.
+# linked [<namespace>:]<port> ...: 0 once all of them have had a link steady, 1 if that takes too long.
 # Name both ends of each cable. The kernel looks at a PHY once per second: until then a switch port still shows the link it
 # had before its far end went down or into a namespace, and a test that believes it loses its first frames.
 linked() {
-	local e c held=0
-	for _ in $(seq 1 30); do
+	local e c held=0 down=0
+	for _ in $(seq 1 120); do
 		c=
 		for e in "$@"; do
 			case $e in
@@ -21,14 +21,40 @@ linked() {
 			*) c=$c$(cat "/sys/class/net/$e/carrier" 2>/dev/null || echo 0) ;;
 			esac
 		done
-		case $c in *0*) held=0 ;; *) held=$((held + 1)) ;; esac
-		[ $held = 3 ] && return 0
-		sleep 1
+		case $c in *0*) held=0; down=1 ;; *) held=$((held + 1)) ;; esac
+		if [ "$down" = 1 ]; then
+			[ $held -ge 3 ] && return 0
+		else
+			[ $held -ge 7 ] && return 0
+		fi
+		sleep 0.25
 	done
 	return 1
 }
 # The same, or the test ends here
 need_link() { linked "$@" || { echo "ABORT: no link on one of: $*"; exit 1; }; }
+
+# cap_wait <errfile> [pattern]: 0 once tcpdump prints "listening" (or pattern), 1 after 15 s
+cap_wait() {
+	local pat=${2:-listening}
+	for _ in $(seq 1 300); do
+		grep -q "$pat" "$1" 2>/dev/null && return 0
+		sleep 0.05
+	done
+	return 1
+}
+
+# netns_wait <port> ...: wait until ports return to this namespace after deleting theirs
+netns_wait() {
+	local p ok
+	for _ in $(seq 1 100); do
+		ok=1
+		for p in "$@"; do [ -d "/sys/class/net/$p" ] || { ok=0; break; }; done
+		[ "$ok" = 1 ] && { sleep 0.2; return 0; }
+		sleep 0.1
+	done
+	return 1
+}
 
 # link_save <port> ...: remember autonegotiation and flow control, for link_restore <port> ... in the cleanup.
 # A test that leaves flow control off changes what the next one measures. Until somebody sets it, a port offers flow control
