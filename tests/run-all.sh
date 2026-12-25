@@ -48,6 +48,7 @@ LOOPS=$(($# / 2))
 R1=$1; P1=$2; R2=${3:-}; P2=${4:-}; R3=${5:-}; P3=${6:-}
 FREE=${FREE:-$R3}
 DIR=$(cd "$(dirname "$0")" && pwd)
+. "$DIR/lib.sh" || exit 1
 PORTS="$*"
 for p in $PORTS $FREE; do
 	[ -d "/sys/class/net/$p" ] || { echo "ABORT: interface $p not found"; exit 1; }
@@ -311,11 +312,12 @@ bad=0; good=0; aborted=0; skipped=
 list >"$OUT/list"
 for t in $ONLY; do grep -q "^$t " "$OUT/list" || { echo "ABORT: no test $t"; exit 2; }; done
 # Ctrl-C: the test runs in the background, which makes it deaf to the key; it cleans up when told to end
-pid=
+pid=; wpid=
 # Each test is a process group of its own, and ends as one: its pings and captures outlive its shell otherwise
 command -v setsid >/dev/null 2>&1 && SETSID=setsid || SETSID=
 end() { if [ -n "$SETSID" ]; then kill -TERM -- "-$1"; else kill -TERM "$1"; fi 2>/dev/null; }
-trap '[ -n "$pid" ] && { end "$pid"; wait "$pid"; } 2>/dev/null; echo; echo "interrupted"; exit 130' INT TERM
+trap '[ -n "$wpid" ] && kill "$wpid" 2>/dev/null; [ -n "$pid" ] && { end "$pid"; wait "$pid"; } 2>/dev/null; echo; echo "interrupted"; exit 130' INT TERM
+recheck_links=0
 while read -r t need args <&3; do
 	if [ -n "$ONLY" ]; then case " $ONLY " in *" $t "*) ;; *) continue ;; esac; fi
 	if [ "$need" -gt "$LOOPS" ] || [ ! -f "$DIR/$t.sh" ]; then
@@ -324,27 +326,29 @@ while read -r t need args <&3; do
 		skipped="$skipped $t"
 		continue
 	fi
-	if ! links; then
-		printf "%-28s %5s %5s %5s %5s %7s %5s %5s  %s\n" "$t" - - - - - - - "ABORT (no link on$nolink)"
-		aborted=$((aborted + 1))
-		continue
+	if [ "$recheck_links" = 1 ]; then
+		if ! links; then
+			printf "%-28s %5s %5s %5s %5s %7s %5s %5s  %s\n" "$t" - - - - - - - "ABORT (no link on$nolink)"
+			aborted=$((aborted + 1))
+			continue
+		fi
+		recheck_links=0
 	fi
 	log=$OUT/$t.txt
 	state | sort >"$OUT/before"
 	mark="run-all: $t $$ $(date +%s)"
 	echo "$mark" >/dev/kmsg 2>/dev/null
 	s=$(date +%s)
+	rm -f "$OUT/late"
 	# shellcheck disable=SC2086
 	$SETSID bash "$DIR/$t.sh" $args >"$log" 2>&1 </dev/null & pid=$!
-	late=
-	while kill -0 "$pid" 2>/dev/null; do
-		if [ $(($(date +%s) - s)) -ge "$LIMIT" ]; then late=1; end "$pid"; break; fi
-		sleep 1
-	done
+	( trap 'kill "$spid" 2>/dev/null; exit 0' TERM; command sleep "$LIMIT" & spid=$!; wait "$spid" || exit 0; : >"$OUT/late"; end "$pid" ) </dev/null >/dev/null 2>&1 & wpid=$!
 	wait "$pid"; rc=$?
+	kill "$wpid" 2>/dev/null; wait "$wpid" 2>/dev/null; wpid=
 	end "$pid"; pid=	# what it left running in the background
+	late=; [ -f "$OUT/late" ] && late=1
 	s=$(($(date +%s) - s))
-	sleep 1
+	sleep 0.2
 	dmesg | awk -v m="$mark" 'seen {print} index($0, m) {seen = 1}' >"$OUT/$t.dmesg"
 	k=$(grep -c -E "$KBAD" "$OUT/$t.dmesg"); dmesg | grep -q -F "$mark" || k="?"
 	state | sort >"$OUT/after"
@@ -362,6 +366,7 @@ while read -r t need args <&3; do
 	[ "$k" != 0 ] && [ "$k" != "?" ] && res="KERNEL, $res"
 	case $res in ok) good=$((good + 1)) ;; SKIP*) skipped="$skipped $t" ;; *FAIL*|KERNEL*|TIME*) bad=$((bad + 1)) ;;
 		*ABORT*) aborted=$((aborted + 1)) ;; *) bad=$((bad + 1)) ;; esac
+	case $res in ABORT*|TIME*|*LEFT*) recheck_links=1 ;; esac
 	[ "$ld" = 1 ] && [ "$(lockdep)" = 0 ] && { ld=0; res="$res, lockdep off from here on"; }
 	printf "%-28s %5s %5s %5s %5s %7s %5s %5s  %s\n" "$t" "$pass" "$fail" "$skip" "$note" "$k" "$l" "$s" "$res"
 done 3<"$OUT/list"
