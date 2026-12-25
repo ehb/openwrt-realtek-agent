@@ -74,11 +74,7 @@ cleanup() {
 	trap "" INT TERM
 	for i in $TDS; do kill "$i" 2>/dev/null; done
 	for ns in sep_h1 sep_h2; do ip netns del "$ns" 2>/dev/null || true; done
-	for _ in 1 2 3 4 5 6 7 8 9 10; do	# until the ports are back from the namespaces
-		[ -d "/sys/class/net/$H1" ] && [ -d "/sys/class/net/$H2" ] && break
-		sleep 1
-	done
-	sleep 1	# sysfs shows them a moment before ip finds them
+	netns_wait "$H1" "$H2"
 	ip link set "$H1" address "$OLD1" 2>/dev/null || true
 	ip link set "$H2" address "$OLD2" 2>/dev/null || true
 	apart
@@ -125,10 +121,10 @@ round() {	# everybody sends everything; sets per direction K12, K21 (files with 
 	local a b r1 r2
 	ip netns exec sep_h2 tcpdump -l -n -e -i "$H2" -Q in "ether src $MAC1" >"$T/at2" 2>/dev/null & TDS=$!
 	ip netns exec sep_h1 tcpdump -l -n -e -i "$H1" -Q in "ether src $MAC2" >"$T/at1" 2>/dev/null & TDS="$TDS $!"
-	for a in $(seq 1 10); do	# until both listen
+	for a in $(seq 1 100); do	# until both listen
 		[ "$(cat /sys/class/net/"$S1"/carrier)$(cat /sys/class/net/"$S2"/carrier)" = 11 ] &&
 			[ "$(ip -n sep_h1 -d link show "$H1" | grep -c "promiscuity [1-9]")$(ip -n sep_h2 -d link show "$H2" | grep -c "promiscuity [1-9]")" = 11 ] && a=0 && break
-		sleep 1
+		sleep 0.1
 	done
 	[ "$a" = 0 ] || { echo "ABORT: no link, or a capture does not listen"; exit 1; }
 	for a in $TDS; do kill -0 "$a" 2>/dev/null || { echo "ABORT: a capture did not start"; exit 1; }; done
@@ -136,7 +132,7 @@ round() {	# everybody sends everything; sets per direction K12, K21 (files with 
 	ip netns exec sep_h1 bash "$SELF" --send "$H1" $MAC1 $MAC2 2 & a=$!
 	ip netns exec sep_h2 bash "$SELF" --send "$H2" $MAC2 $MAC1 1 & b=$!
 	wait $a $b
-	sleep 1
+	sleep 0.25
 	for a in $TDS; do kill "$a" 2>/dev/null; wait "$a" 2>/dev/null; done
 	TDS=
 	r1=$(($(tx sep_h1 "$H1") - r1)); r2=$(($(tx sep_h2 "$H2") - r2))
@@ -202,29 +198,29 @@ host sep_h1 "$H1" 1 $MAC1 2 $MAC2
 host sep_h2 "$H2" 2 $MAC2 1 $MAC1
 need_link "$S1" "$S2" "sep_h1:$H1" "sep_h2:$H2"
 
-br br_se1 "$S1" vlan_filtering 0; br br_se1 "$S2"; sleep 1
+br br_se1 "$S1" vlan_filtering 0; br br_se1 "$S2"; sleep 0.2
 everything "1. control: one VLAN-unaware bridge"
-apart; sleep 1
+apart; sleep 0.2
 nothing "2. two standalone ports"
-br br_se1 "$S1" vlan_filtering 0; br br_se2 "$S2" vlan_filtering 0; sleep 1
+br br_se1 "$S1" vlan_filtering 0; br br_se2 "$S2" vlan_filtering 0; sleep 0.2
 nothing "3. two VLAN-unaware bridges"
 apart
 br br_se1 "$S1" vlan_filtering 1 vlan_default_pvid 0; br br_se2 "$S2" vlan_filtering 1 vlan_default_pvid 0
-all_vlans "$S1"; all_vlans "$S2"; sleep 1
+all_vlans "$S1"; all_vlans "$S2"; sleep 0.2
 nothing "4. two VLAN-aware bridges with the same VLANs"
 apart
 br br_se1 "$S1" vlan_filtering 1 vlan_default_pvid 0; br br_se1 "$S2"
-bridge vlan add dev "$S1" vid 10 pvid untagged; bridge vlan add dev "$S2" vid 100 pvid untagged; sleep 1
+bridge vlan add dev "$S1" vid 10 pvid untagged; bridge vlan add dev "$S2" vid 100 pvid untagged; sleep 0.2
 nothing "5. one VLAN-aware bridge, different PVIDs"
 apart
-br br_se1 "$S2" vlan_filtering 1 vlan_default_pvid 0; all_vlans "$S2"; sleep 1
+br br_se1 "$S2" vlan_filtering 1 vlan_default_pvid 0; all_vlans "$S2"; sleep 0.2
 nothing "6. a standalone port and a VLAN-aware bridge"
 apart
-br br_se1 "$S2" vlan_filtering 0; sleep 1
+br br_se1 "$S2" vlan_filtering 0; sleep 0.2
 nothing "7. a standalone port and a VLAN-unaware bridge"
 apart
 br br_se1 "$S1" vlan_filtering 0; br br_se1 "$S2"
-bridge link set dev "$S1" isolated on; bridge link set dev "$S2" isolated on; sleep 1
+bridge link set dev "$S1" isolated on; bridge link set dev "$S2" isolated on; sleep 0.2
 nothing "8. one bridge, both ports isolated"
 apart
 # DSA hands down only learning, flooding and locked when a port joins a bridge port: the bond is isolated, its new
@@ -233,8 +229,8 @@ if ip link add sep_bond type bond mode balance-xor xmit_hash_policy layer2+3 2>/
 	br br_se1 sep_bond vlan_filtering 0; ip link set sep_bond up; br br_se1 "$S2"
 	bridge link set dev sep_bond isolated on; bridge link set dev "$S2" isolated on
 	ip link set "$S1" down; ip link set "$S1" master sep_bond; ip link set "$S1" up
-	for i in $(seq 1 15); do bridge link show dev sep_bond | grep -q "state forwarding" && break; sleep 1; done
-	sleep 2
+	for _ in $(seq 1 75); do bridge link show dev sep_bond | grep -q "state forwarding" && break; sleep 0.2; done
+	sleep 0.3
 	nothing "8b. both isolated, one a bond before its member"
 	apart
 	# A bond takes its member down when it lets it go
@@ -244,7 +240,7 @@ else
 	echo "SKIP: 8b. no bonding (kmod-bonding)"
 fi
 br br_se1 "$S1" vlan_filtering 1 vlan_default_pvid 0; br br_se1 "$S2"
-all_vlans "$S1"; all_vlans "$S2"; sleep 1
+all_vlans "$S1"; all_vlans "$S2"; sleep 0.2
 [ -n "$REFUSED" ] && echo "NOTE: 9. the driver does not take VID$REFUSED on a port; not counted"
 everything "9. control: one VLAN-aware bridge" "$REFUSED"
 

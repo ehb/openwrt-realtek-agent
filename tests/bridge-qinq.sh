@@ -68,11 +68,7 @@ cleanup() {
 	[ -n "$TD" ] && kill "$TD" 2>/dev/null
 	rm -f "$CAP" "$CAP.err"
 	for ns in qq_cu qq_pr; do ip netns del "$ns" 2>/dev/null || true; done
-	for _ in 1 2 3 4 5 6 7 8 9 10; do	# until the ports are back from the namespaces
-		[ -d "/sys/class/net/$P1" ] && [ -d "/sys/class/net/$P2" ] && break
-		sleep 1
-	done
-	sleep 1	# sysfs shows them a moment before ip finds them
+	netns_wait "$P1" "$P2"
 	ip link set "$P1" address "$P1MAC" 2>/dev/null || true
 	ip link set "$P2" address "$P2MAC" 2>/dev/null || true
 	for p in "$R1" "$R2"; do ip link set "$p" nomaster 2>/dev/null || true; done
@@ -92,15 +88,15 @@ dev_tx() { ip netns exec "$1" cat "/sys/class/net/$2/statistics/tx_packets"; }
 cpu_start() {	# "cpu=0" would prove nothing without a capture
 	: >"$CAP.err"	# the last one says "listening" as well
 	tcpdump -p -l -n -i "$R1" -Q in >"$CAP" 2>"$CAP.err" & TD=$!
-	for _ in $(seq 1 15); do grep -q listening "$CAP.err" && return; sleep 1; done
+	cap_wait "$CAP.err" && return
 	echo "ABORT: no capture on $R1: $(head -1 "$CAP.err")"; exit 1
 }
-cpu_stop() { sleep 1; kill "$TD" 2>/dev/null; wait "$TD" 2>/dev/null; TD=; CPU=$(grep -c "echo request" "$CAP"); }
+cpu_stop() { sleep 0.2; kill "$TD" 2>/dev/null; wait "$TD" 2>/dev/null; TD=; CPU=$(grep -c "echo request" "$CAP"); }
 
 both_ways() {	# <name> <address> [ping options]: from the customer to the provider side and back
 	local name=$1 dst=$2 rx ok=0
 	shift 2
-	cu ping -c 2 -W 1 -q "$dst" >/dev/null 2>&1
+	cu ping -c 2 -i 0.2 -W 1 -q "$dst" >/dev/null 2>&1
 	cpu_start
 	rx=$(cu ping -c "$N" -i 0.05 -W 1 -q "$@" "$dst" 2>/dev/null | replies)
 	cpu_stop
@@ -109,7 +105,7 @@ both_ways() {	# <name> <address> [ping options]: from the customer to the provid
 }
 
 # Broadcast that no one answers: ARP requests for an address that does not exist
-shout() { ip netns exec "$1" ping -c 3 -W 1 -q -I "$2" "$3" >/dev/null 2>&1 || true; sleep 1; }
+shout() { ip netns exec "$1" ping -c 3 -i 0.2 -W 1 -q -I "$2" "$3" >/dev/null 2>&1 || true; sleep 0.2; }
 
 echo "# bridge-qinq on $R1-$P1 / $R2-$P2 ($(uname -r), $(date '+%F %T'))"
 ip link add $BR type bridge vlan_filtering 1 vlan_protocol 802.1ad vlan_default_pvid 0 mcast_snooping 0 ||
@@ -154,7 +150,7 @@ ip -n qq_pr addr add 192.0.10.2/24 dev qq_s100c10; ip -n qq_pr addr add 192.0.20
 ip -n qq_pr addr add 192.0.202.2/24 dev qq_s200
 
 need_link "$R1" "$R2" "qq_cu:$P1" "qq_pr:$P2"
-sleep 3
+sleep 0.4
 
 both_ways "1. untagged frames get the S-tag and lose it again" 192.0.2.2
 both_ways "2. C-tag 10 stays inside the S-tag" 192.0.10.2
@@ -174,8 +170,9 @@ b=$(($(dev_rx qq_pr qq_s200) - b0)); c=$(($(dev_tx qq_cu qq_bad200) - c0))
 [ "$c" -ge 1 ] && [ "$b" -eq 0 ] && ok=1 || ok=0
 check "6. S-tag 200 sent into the customer port is dropped" $ok "sent=$c S200=$b (want >0, 0)"
 
-ip netns exec qq_cu tcpdump -l -n -i "$P1" -Q in >"$CAP" 2>/dev/null & TD=$!
-sleep 2
+: >"$CAP.err"
+ip netns exec qq_cu tcpdump -l -n -i "$P1" -Q in >"$CAP" 2>"$CAP.err" & TD=$!
+cap_wait "$CAP.err" || { echo "ABORT: no capture on $P1: $(head -1 "$CAP.err")"; exit 1; }
 shout qq_pr qq_s100 192.0.2.9
 shout qq_pr qq_s200 192.0.202.9
 kill "$TD" 2>/dev/null; wait "$TD" 2>/dev/null; TD=
@@ -189,7 +186,7 @@ bridge vlan add dev "$R2" vid 100 pvid untagged
 ip -n qq_pr link del qq_s100; ip -n qq_pr link del qq_s200
 ip -n qq_pr link add link "$P2" name qq_p10 type vlan id 10; ip -n qq_pr link set qq_p10 up
 ip -n qq_pr addr add 192.0.10.2/24 dev qq_p10
-sleep 2
+sleep 0.4
 both_ways "8. customer port to customer port, C-tag 10 goes through" 192.0.10.2
 
 # R2 in an 802.1Q bridge with the VID that is an S-VLAN on R1. A switch with one VLAN table cannot hold both and has
@@ -199,7 +196,7 @@ ip link add $BRQ type bridge vlan_filtering 1 vlan_default_pvid 0 mcast_snooping
 ip link set "$R2" master $BRQ
 ip -n qq_pr addr add 192.0.2.2/24 dev "$P2"
 if bridge vlan add dev "$R2" vid 100 pvid untagged 2>/dev/null; then
-	sleep 2
+	sleep 0.4
 	b=$(cu ping -c 5 -i 0.05 -W 1 -q 192.0.2.2 2>/dev/null | replies)
 	[ "$b" -eq 0 ] && ok=1 || ok=0
 	check "9. VID 100 in an 802.1Q bridge at the same time" $ok "accepted, replies=$b/5 (want 0)"
@@ -214,7 +211,7 @@ ip link set "$R1" master $BRQ
 bridge vlan add dev "$R1" vid 10; bridge vlan add dev "$R2" vid 10
 bridge vlan add dev "$R1" vid 20
 ip -n qq_pr link add link "$P2" name qq_p200 type vlan id 200; ip -n qq_pr link set qq_p200 up
-sleep 3
+sleep 0.4
 b0=$(dev_rx qq_pr qq_p200)
 shout qq_cu qq_c200 192.0.200.9
 b=$(($(dev_rx qq_pr qq_p200) - b0))
@@ -238,17 +235,17 @@ ip -n qq_pr link add link qq_u100 name qq_u100c10 type vlan id 10; ip -n qq_pr l
 pair() { ip -n qq_cu addr add "192.0.$1.1/24" dev "$2"; ip -n qq_pr addr add "192.0.$1.2/24" dev "$3"; }
 pair 30 "$P1" "$P2"; pair 31 qq_c10 qq_u10; pair 32 qq_bad200 qq_u200; pair 33 qq_c100c10 qq_u100c10
 pair 34 "$P1" qq_u100; pair 35 qq_c10 qq_u100c10
-sleep 2
+sleep 0.4
 
 ip link set $BR type bridge vlan_filtering 0
-sleep 2
+sleep 0.4
 both_ways "11a. filtering off: untagged frames stay untagged" 192.0.30.2
 both_ways "11b. filtering off: C-tag 10 stays" 192.0.31.2
 both_ways "11c. filtering off: S-tag 200 stays" 192.0.32.2
 both_ways "11d. filtering off: S-tag 100 and C-tag 10 stay" 192.0.33.2
 
 ip link set $BR type bridge vlan_filtering 1
-sleep 2
+sleep 0.4
 both_ways "12. filtering on again: untagged frames get the S-tag" 192.0.34.2
 both_ways "13. filtering on again: C-tag 10 stays inside the S-tag" 192.0.35.2
 b0=$(dev_rx qq_pr qq_u200); c0=$(dev_tx qq_cu qq_bad200)

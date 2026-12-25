@@ -80,11 +80,7 @@ cleanup() {
 	ip route del 203.0.113.0/24 2>/dev/null || true
 	ip -n lag_pe link del bond_pe 2>/dev/null || true
 	for ns in lag_pe lag_cl; do ip netns del "$ns" 2>/dev/null || true; done
-	for _ in 1 2 3 4 5 6 7 8 9 10; do	# until the ports are back from the namespaces
-		[ -d "/sys/class/net/$P1" ] && [ -d "/sys/class/net/$P2" ] && [ -d "/sys/class/net/$P3" ] && break
-		sleep 1
-	done
-	sleep 1	# sysfs shows them a moment before ip finds them
+	netns_wait "$P1" "$P2" "$P3"
 	ip link del "$R3.10" 2>/dev/null || true
 	ip link del lag_sw.20 2>/dev/null || true
 	ip link del lag_sw 2>/dev/null || true
@@ -102,8 +98,19 @@ trap "exit 130" INT TERM
 
 cl() { ip netns exec lag_cl "$@"; }
 pe() { ip netns exec lag_pe "$@"; }
-# every port has a link again, then time for the bond to use it (miimon 100)
-wait_link() { linked "$R1" "$R2" "$R3" "lag_pe:$P1" "lag_pe:$P2" "lag_cl:$P3" && sleep 3; }
+# every port has a link again, then wait for both bonds to show no down member (miimon 100)
+bond_ready() {
+	for _ in $(seq 1 30); do
+		! grep -qE "MII Status: (down|going)" /proc/net/bonding/lag_sw 2>/dev/null &&
+			grep -q "MII Status: up" /proc/net/bonding/lag_sw 2>/dev/null &&
+			! pe grep -qE "MII Status: (down|going)" /proc/net/bonding/bond_pe 2>/dev/null &&
+			pe grep -q "MII Status: up" /proc/net/bonding/bond_pe 2>/dev/null &&
+			{ sleep 0.2; return 0; }
+		sleep 0.1
+	done
+	return 1
+}
+wait_link() { linked "$R1" "$R2" "$R3" "lag_pe:$P1" "lag_pe:$P2" "lag_cl:$P3" && bond_ready; }
 
 # Count echo requests per far port, and those the CPU gets on R3 (no promiscuous mode there). No pe() or cl() here:
 # $! would be the shell around the function, and tcpdump would outlive the kill.
@@ -116,12 +123,12 @@ cap_start() {
 	ip netns exec lag_cl tcpdump -l -n -i "$P3" -Q in "$WHAT" >"$T/p3" 2>"$T/e3" & TDS="$TDS $!"
 	tcpdump -p -l -n -i "$R3" -Q in "$WHAT" >"$T/cpu" 2>"$T/e4" & TDS="$TDS $!"
 	# without a link there is nothing to listen to
-	for e in e1 e2 e3 e4; do for _ in $(seq 1 15); do grep -q "listening\|not up" "$T/$e" && break; sleep 1; done; done
+	for e in e1 e2 e3 e4; do cap_wait "$T/$e" "listening\|not up" || true; done
 	# "cpu=0" would prove nothing without this one
 	grep -q listening "$T/e4" || { echo "ABORT: no capture on $R3: $(head -1 "$T/e4")"; exit 1; }
 }
 cap_stop() {
-	sleep 1
+	sleep 0.25
 	for i in $TDS; do kill "$i" 2>/dev/null; wait "$i" 2>/dev/null; done
 	TDS=
 	C1=$(grep -c "$LINE" "$T/p1"); C2=$(grep -c "$LINE" "$T/p2")
@@ -132,7 +139,7 @@ flows() {	# 16 sources behind R3, PER requests each, all at the same time; sets 
 	local i pids=
 	cap_start
 	for i in $(seq 1 $FLOWS); do
-		cl ping -c $PER -i 0.2 -W 1 -q -I "192.0.2.$((100 + i))" 192.0.2.2 >/dev/null 2>&1 & pids="$pids $!"
+		cl ping -c $PER -i 0.05 -W 1 -q -I "192.0.2.$((100 + i))" 192.0.2.2 >/dev/null 2>&1 & pids="$pids $!"
 	done
 	for i in $pids; do wait "$i"; done
 	cap_stop
@@ -189,13 +196,17 @@ cap_stop
 [ "$C3" -eq 5 ] && [ $((C1 + C2)) -eq 0 ] && ok=1 || ok=0
 check "4. a broadcast from the bond does not come back to it" $ok "$P3=$C3 of 5, back on $P1=$C1 $P2=$C2 (want 5, 0, 0)"
 
-ip link set "$R1" down; sleep 3; flows
+ip link set "$R1" down
+for _ in $(seq 1 30); do [ "$(grep -c "MII Status: up" /proc/net/bonding/lag_sw)" -le 2 ] && break; sleep 0.1; done; sleep 0.2
+flows
 [ "$C1" -eq 0 ] && [ "$C2" -eq $TOTAL ] && ok=1 || ok=0
 check "5. $R1 down: everything through $R2" $ok "$(D)"
 ip link set "$R1" up; wait_link; flows
 [ $((C1 + C2)) -eq $TOTAL ] && [ "$C1" -gt 0 ] && [ "$C2" -gt 0 ] && ok=1 || ok=0
 check "6. $R1 up again: both members" $ok "$(D)"
-ip -n lag_pe link set "$P2" down; sleep 3; flows
+ip -n lag_pe link set "$P2" down
+for _ in $(seq 1 30); do [ "$(grep -c "MII Status: up" /proc/net/bonding/lag_sw)" -le 2 ] && [ "$(pe grep -c "MII Status: up" /proc/net/bonding/bond_pe)" -le 2 ] && break; sleep 0.1; done; sleep 0.2
+flows
 [ "$C1" -eq $TOTAL ] && ok=1 || ok=0
 check "7. $R2 loses its link: everything through $R1" $ok "$(D)"
 ip -n lag_pe link set "$P2" up; wait_link; flows
@@ -210,7 +221,7 @@ if [ -z "${NOHW:-}" ]; then
 	if [ "$before" = 0 ]; then
 		echo "NOTE: 8a. the switch does not show the address behind the bond"
 	elif bridge link set dev lag_sw state 4 2>"$T/state"; then	# blocking, as STP would
-		sleep 2; after=$(hw_knows)
+		sleep 0.5; after=$(hw_knows)
 		bridge link set dev lag_sw state 3
 		[ "$after" = 0 ] && ok=1 || ok=0
 		check "8a. the bond stops forwarding: address forgotten" $ok "entries $before, then $after"
@@ -319,7 +330,7 @@ for v in 20 99; do
 	for i in $(seq 1 $FLOWS); do ip -n lag_pe addr add 192.0.$v.$((100 + i))/24 dev lag_c$v; done
 	ip -n lag_pe neigh replace 192.0.$v.1 lladdr "$BMAC" dev lag_c$v nud permanent
 done
-sleep 3
+sleep 0.5
 if ping -c 3 -W 1 198.51.100.2 >/dev/null && pe ping -c 3 -W 1 -I 192.0.20.101 192.0.20.1 >/dev/null; then
 	echos() { cl awk '/^Icmp:/{if (!h) {split($0, k); h = 1} else {for (i in k) if (k[i] == "InEchos") print $i}}' /proc/net/snmp; }
 	from_vlan() {	# <vid>: requests of 16 sources through both members to the gateway's address; sets SENT, GOT and CPU
@@ -328,14 +339,16 @@ if ping -c 3 -W 1 198.51.100.2 >/dev/null && pe ping -c 3 -W 1 -I 192.0.20.101 1
 		e0=$(echos); c0=$(cat "/sys/class/net/$R3.10/statistics/tx_packets")
 		s0=$(pe cat "/sys/class/net/lag_c$1/statistics/tx_packets")
 		for i in $(seq 1 $FLOWS); do
-			pe ping -c $PER -i 0.2 -W 1 -q -I "192.0.$1.$((100 + i))" 203.0.113.1 >/dev/null 2>&1 & pids="$pids $!"
+			pe ping -c $PER -i 0.05 -W 1 -q -I "192.0.$1.$((100 + i))" 203.0.113.1 >/dev/null 2>&1 & pids="$pids $!"
 		done
 		for i in $pids; do wait "$i"; done
-		sleep 1
+		sleep 0.3
 		GOT=$(($(echos) - e0)); CPU=$(($(cat "/sys/class/net/$R3.10/statistics/tx_packets") - c0))
 		SENT=$(($(pe cat "/sys/class/net/lag_c$1/statistics/tx_packets") - s0))
 	}
-	ip route replace 203.0.113.0/24 via 198.51.100.2 dev "$R3.10"; sleep 3
+	ip route replace 203.0.113.0/24 via 198.51.100.2 dev "$R3.10"
+	for _ in $(seq 1 15); do ip route show 203.0.113.0/24 | grep -q rt_offload && break; sleep 0.2; done
+	sleep 0.2
 	from_vlan 20
 	[ "$GOT" -eq $TOTAL ] && ok=1 || ok=0
 	check "12. routed from VLAN 20 on the bond" $ok "gw=$GOT/$TOTAL cpu_tx=$CPU $(ip route show 203.0.113.0/24 | grep -o "rt_offload_failed\|rt_offload\|rt_trap" | head -1)"

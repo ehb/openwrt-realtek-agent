@@ -81,11 +81,7 @@ cleanup() {
 	trap "" INT TERM
 	[ -n "$TD" ] && kill "$TD" 2>/dev/null
 	for n in l2b_a l2b_b; do ip netns del $n 2>/dev/null || true; done
-	for _ in 1 2 3 4 5 6 7 8 9 10; do	# until the ports are back from the namespaces
-		[ -d "/sys/class/net/$P1" ] && [ -d "/sys/class/net/$P2" ] && break
-		sleep 1
-	done
-	sleep 1	# sysfs shows them a moment before ip finds them
+	netns_wait "$P1" "$P2"
 	ip link set "$P1" address "$OLD1" 2>/dev/null || true
 	ip link set "$P2" address "$OLD2" 2>/dev/null || true
 	for p in "$R1" "$R2"; do ip link set "$p" nomaster 2>/dev/null || true; done
@@ -114,17 +110,31 @@ EXTRA=$(mac "$COUNT")
 
 frame() { ip netns exec "$1" mausezahn "$2" -q -c 1 "$4 $3 88:b5 4c:32:42" >/dev/null 2>&1 || echo x >>"$T/failed"; }	# <ns> <port> <source> <destination>
 tx() { ip netns exec "$1" cat "/sys/class/net/$2/statistics/tx_packets"; }
-speak() { while read -r m; do frame "$1" "$2" "$m" ff:ff:ff:ff:ff:ff; done <"$T/macs"; sleep 1; }	# <ns> <port>: every address sends once
+speak() {	# <ns> <port>: every address sends once
+	ip netns exec "$1" sh -c '
+		dev=$1; macs=$2; failed=$3
+		while read -r m; do
+			mausezahn "$dev" -q -c 1 "ff:ff:ff:ff:ff:ff $m 88:b5 4c:32:42" >/dev/null 2>&1 || echo x >>"$failed"
+		done <"$macs"
+	' _ "$2" "$T/macs" "$T/failed"
+	sleep 0.15
+}
 
 deliver() {	# <sender ns> <port> <receiver ns> <port>: a frame to each address; sets GOT (addresses served), DUP and SENT
 	local s
-	ip netns exec "$3" tcpdump -l -n -e -i "$4" -Q in "ether proto 0x88b5 and not ether broadcast" >"$T/cap" 2>/dev/null & TD=$!
-	sleep 2
+	: >"$T/err"
+	ip netns exec "$3" tcpdump -l -n -e -i "$4" -Q in "ether proto 0x88b5 and not ether broadcast" >"$T/cap" 2>"$T/err" & TD=$!
+	cap_wait "$T/err" || { echo "ABORT: no capture: $(head -1 "$T/err")"; exit 1; }
 	s=$(tx "$1" "$2")
-	while read -r m; do frame "$1" "$2" $A "$m"; done <"$T/macs"
-	sleep 2
+	ip netns exec "$1" sh -c '
+		dev=$1; src=$2; macs=$3; failed=$4
+		while read -r m; do
+			mausezahn "$dev" -q -c 1 "$m $src 88:b5 4c:32:42" >/dev/null 2>&1 || echo x >>"$failed"
+		done <"$macs"
+	' _ "$2" "$A" "$T/macs" "$T/failed"
+	sleep 0.25
 	# RTL931x reads its counters every 3 s
-	for _ in 1 2 3 4 5; do SENT=$(($(tx "$1" "$2") - s)); [ "$SENT" -ge "$(wc -l <"$T/macs")" ] && break; sleep 1; done
+	for _ in $(seq 1 25); do SENT=$(($(tx "$1" "$2") - s)); [ "$SENT" -ge "$(wc -l <"$T/macs")" ] && break; sleep 0.2; done
 	kill "$TD" 2>/dev/null; wait "$TD" 2>/dev/null; TD=
 	awk '{for (i = 1; i < NF; i++) if ($i == ">") {d = $(i + 1); sub(/,$/, "", d); print d}}' "$T/cap" >"$T/dst"
 	GOT=$(sort -u "$T/dst" | grep -c -x -F -f "$T/macs"); DUP=$(($(wc -l <"$T/dst") - $(sort -u "$T/dst" | wc -l)))
@@ -147,7 +157,7 @@ for x in "l2b_a $P1 $A" "l2b_b $P2 02:00:00:00:99:0b"; do
 	ip -n "$1" link set "$2" down; ip -n "$1" link set "$2" address "$3"; ip -n "$1" link set "$2" up
 done
 need_link "$R1" "$R2" "l2b_a:$P1" "l2b_b:$P2"
-sleep 2
+sleep 0.3
 
 speak l2b_b "$P2"
 deliver l2b_a "$P1" l2b_b "$P2"
@@ -177,7 +187,7 @@ check "3. all move to $R1, their frames follow" $ok "got=$GOT/$COUNT twice=$DUP 
 
 # Taking a static entry is up to the driver where bucket and CAM are full. If it says yes, it has to hold.
 if bridge fdb add "$EXTRA" dev "$R2" master static 2>"$T/err"; then
-	sleep 1
+	sleep 0.4
 	echo "$EXTRA" >"$T/one"; mv "$T/macs" "$T/all"; mv "$T/one" "$T/macs"
 	deliver l2b_a "$P1" l2b_b "$P2"; h=$(held "$R2")
 	mv "$T/all" "$T/macs"
@@ -195,8 +205,10 @@ own() { mac $((COUNT + 1 + $1)); }	# <number>: an address nothing has used so fa
 rx() { ip netns exec l2b_b cat "/sys/class/net/$1/statistics/rx_packets"; }	# <macvlan>
 heard() {	# <address>: frames to it that reach the CPU through P2. The counters of a port are those of the switch, and a
 	# promiscuous capture would make the driver trap everything
-	ip netns exec l2b_b tcpdump -p -l -n -e -i "$P2" -Q in "ether proto 0x88b5 and ether dst $1" >"$T/heard" 2>/dev/null & TD=$!
-	sleep 2; frame l2b_a "$P1" $A "$1"; sleep 1
+	: >"$T/err"
+	ip netns exec l2b_b tcpdump -p -l -n -e -i "$P2" -Q in "ether proto 0x88b5 and ether dst $1" >"$T/heard" 2>"$T/err" & TD=$!
+	cap_wait "$T/err" || true
+	frame l2b_a "$P1" $A "$1"; sleep 0.25
 	kill "$TD" 2>/dev/null; wait "$TD" 2>/dev/null; TD=
 	grep -c "$1" "$T/heard"
 }
@@ -209,10 +221,10 @@ else
 	for i in $(seq 0 $((WAYS + 1))); do
 		ip -n l2b_b link add mv$i link "$P2" address "$(own "$i")" type macvlan mode private && ip -n l2b_b link set mv$i up
 	done
-	sleep 2
+	sleep 0.3
 	for i in $(seq 0 $((WAYS + 1))); do rx mv$i; done >"$T/rx0"
 	for i in $(seq 0 $((WAYS + 1))); do frame l2b_a "$P1" $A "$(own "$i")"; done
-	sleep 1
+	sleep 0.25
 	for i in $(seq 0 $((WAYS + 1))); do rx mv$i; done >"$T/rx1"
 	n=$(awk 'NR == FNR {a[FNR] = $1; next} $1 > a[FNR] {n++} END {print n + 0}' "$T/rx0" "$T/rx1")
 	[ "$n" -eq $((WAYS + 2)) ] && ok=1 || ok=0
@@ -221,7 +233,7 @@ else
 	ip -n l2b_b link set "$P2" down; ip -n l2b_b link set "$P2" address "$(own $((WAYS + 2)))"
 	ip -n l2b_b link set "$P2" up 2>"$T/err" && up=yes || up="no ($(head -1 "$T/err"))"
 	[ "$up" = yes ] && linked "$R2" "l2b_b:$P2"
-	sleep 2
+	sleep 0.3
 	n=$(heard "$(own $((WAYS + 2)))")
 	[ "$up" = yes ] && [ "$n" -ge 1 ] && ok=1 || ok=0
 	check "6. a standalone port without room for its own address" $ok "up=$up got=$n/1"
@@ -229,7 +241,7 @@ else
 	for i in $(seq 0 $((WAYS + 1))); do ip -n l2b_b link del mv$i 2>/dev/null; done
 	ip -n l2b_b link set "$P2" down; ip -n l2b_b link set "$P2" address 02:00:00:00:99:0b; ip -n l2b_b link set "$P2" up
 	linked "$R2" "l2b_b:$P2"
-	sleep 2
+	sleep 0.3
 	after=$(stray)
 	[ "$before" = "$after" ] && ok=1 || ok=0
 	check "7. unknown addresses are treated as before" $ok "to the CPU: before=$before after=$after"
@@ -238,12 +250,12 @@ else
 	for i in $(seq 0 $((WAYS + 1))); do
 		ip -n l2b_b link add mv$i link "$P2" address "$(own "$i")" type macvlan mode private && ip -n l2b_b link set mv$i up
 	done
-	sleep 1; short=$(stray)
+	sleep 0.3; short=$(stray)
 	for i in 0 1; do ip -n l2b_b link del mv$i; done
 	for i in $WAYS $((WAYS + 1)); do
 		ip -n l2b_a link add mv$i link "$P1" address "$(own "$i")" type macvlan mode private && ip -n l2b_a link set mv$i up
 	done
-	sleep 1; after=$(stray); n=0
+	sleep 0.3; after=$(stray); n=0
 	for i in $WAYS $((WAYS + 1)); do [ "$(heard "$(own "$i")")" -ge 1 ] && n=$((n + 1)); done
 	[ "$before" = "$after" ] && [ $n -eq 2 ] && ok=1 || ok=0
 	check "8. the same once another port has entered the missing ones" $ok "to the CPU: before=$before missing=$short after=$after, got=$n/2"
