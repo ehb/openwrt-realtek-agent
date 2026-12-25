@@ -73,11 +73,7 @@ cleanup() {
 	trap "" INT TERM
 	for i in $TDS; do kill "$i" 2>/dev/null; done
 	for n in tb_1 tb_2 tb_3; do ip netns del $n 2>/dev/null || true; done
-	for _ in 1 2 3 4 5 6 7 8 9 10; do	# until the ports are back from the namespaces
-		[ -d "/sys/class/net/$P1" ] && [ -d "/sys/class/net/$P2" ] && [ -d "/sys/class/net/$P3" ] && break
-		sleep 1
-	done
-	sleep 1	# sysfs shows them a moment before ip finds them
+	netns_wait "$P1" "$P2" "$P3"
 	ip link set "$P1" address "$OLD1" 2>/dev/null || true
 	ip link set "$P2" address "$OLD2" 2>/dev/null || true
 	ip link set "$P3" address "$OLD3" 2>/dev/null || true
@@ -95,7 +91,7 @@ host() {	# <number> <port> <MAC>
 send() {	# <host> <port> <source> <destination> <count> [tag bytes]
 	ip netns exec "tb_$1" mausezahn "$2" -q -c "$5" "$4 $3 ${6:-} 88:b5 54:57:4f" >/dev/null 2>&1 || echo "$CASE" >>"$T/failed"
 }
-speak() { send "$1" "$2" $M $BC 2 "$TAG"; sleep 1; }	# <host> <port>: M, or its twin, gets learnt
+speak() { send "$1" "$2" $M $BC 2 "$TAG"; sleep 0.15; }	# <host> <port>: M, or its twin, gets learnt
 count() { grep -c "$FROM > $2," "$T/$1"; }	# <host> <destination>
 
 listen() {
@@ -104,13 +100,12 @@ listen() {
 	ip netns exec tb_2 tcpdump -l -n -e -i "$P2" -Q in "ether src $FROM" >"$T/2" 2>"$T/e2" & TDS=$!
 	ip netns exec tb_3 tcpdump -l -n -e -i "$P3" -Q in "ether src $FROM" >"$T/3" 2>"$T/e3" & TDS="$TDS $!"
 	for n in 2 3; do	# "nothing in the other bridge" would prove nothing without a capture
-		for _ in $(seq 1 15); do grep -q listening "$T/e$n" && break; sleep 1; done
-		grep -q listening "$T/e$n" || { echo "ABORT: no capture: $(head -1 "$T/e$n")"; exit 1; }
+		cap_wait "$T/e$n" || { echo "ABORT: no capture: $(head -1 "$T/e$n")"; exit 1; }
 	done
 }
 hush() {
 	local x
-	sleep 1
+	sleep 0.25
 	for x in $TDS; do kill "$x" 2>/dev/null; wait "$x" 2>/dev/null; done
 	TDS=
 }
@@ -156,7 +151,7 @@ result() {	# <name> <failed checks> <of>
 }
 twins() {	# <name>: the bridges are set up, TAG is set
 	CASE=$1; BAD=
-	sleep 1
+	sleep 0.25
 	speak 2 "$P2"; round "alone"
 	speak 3 "$P3"; round "after its twin has spoken"
 	speak 2 "$P2"; round "after it has spoken again"
@@ -197,11 +192,11 @@ for vf in 0 1; do
 	for b in $A $B; do ip link set $b address "$MAC"; done
 	ip addr add 198.18.1.1/24 dev $A; ip addr add 198.18.2.1/24 dev $B
 	ip -n tb_1 addr add 198.18.1.2/24 dev "$P1"; ip -n tb_3 addr add 198.18.2.2/24 dev "$P3"
-	sleep 2
+	sleep 0.5
 	for i in 1 2 3; do
 		if [ $i -eq 3 ]; then	# with VLAN filtering, the VLANs of the bridges change places
 			[ $vf -eq 1 ] || break
-			bridge vlan add dev "$R3" vid 1; sleep 1; bridge vlan add dev "$R3" vid 1 pvid untagged; sleep 1
+			bridge vlan add dev "$R3" vid 1; sleep 0.25; bridge vlan add dev "$R3" vid 1 pvid untagged; sleep 0.25
 		fi
 		g=$(ip netns exec tb_1 ping -c 5 -i 0.2 -W 1 198.18.1.1 2>/dev/null | awk -F', ' '/received/{split($2, f, " "); print f[1]}')
 		[ "${g:-0}" -eq 5 ] || BAD="$BAD      - vlan_filtering=$vf, bridge A: ${g:-0} of 5 answers\n"
@@ -215,7 +210,7 @@ result "$CASE" "$BAD" 10
 
 V1="81:00 00:01"
 CASE="7. as 3, the VLAN of the other bridge changes"; BAD=
-bridges 1 1; sleep 1
+bridges 1 1; sleep 0.25
 both "alone and untagged"
 bridge vlan add dev "$R3" vid 1; both "tagged in the other bridge" "$V1"
 bridge vlan add dev "$R3" vid 1 pvid untagged; both "untagged again"; shown "untagged again"
@@ -226,17 +221,17 @@ result "$CASE" "$BAD" 19
 apart
 
 CASE="8. as 3, the other bridge was first; static entries"; BAD=
-bridges 1 1 "$R3"; sleep 1
+bridges 1 1 "$R3"; sleep 0.25
 both "untagged"; shown "untagged"
 ip link set $A type bridge mcast_snooping 1
 bridge fdb replace $M dev "$R1" master static vlan 1 && bridge mdb add dev $A port "$R1" grp $G permanent vid 1 ||
 	{ echo "ABORT: no static entry or group"; exit 1; }
-sleep 1; pinned "static" 0
-bridge vlan add dev "$R1" vid 1; sleep 1; TAG=$V1; pinned "static, a port tagged" 0; TAG=
-bridge vlan add dev "$R1" vid 1 pvid untagged; bridge vlan add dev "$R3" vid 1; sleep 1
+sleep 0.4; pinned "static" 0
+bridge vlan add dev "$R1" vid 1; sleep 0.25; TAG=$V1; pinned "static, a port tagged" 0; TAG=
+bridge vlan add dev "$R1" vid 1 pvid untagged; bridge vlan add dev "$R3" vid 1; sleep 0.25
 pinned "static, the other bridge tagged" 0; shown "static"
 bridge fdb del $M dev "$R1" master static vlan 1; bridge mdb del dev $A port "$R1" grp $G permanent vid 1
-sleep 1; pinned "static entries deleted" $N
+sleep 0.4; pinned "static entries deleted" $N
 both "static entries deleted" "$V1"
 result "$CASE" "$BAD" 20
 apart
@@ -246,37 +241,37 @@ bridges 1 1
 bridge vlan add dev "$R3" vid 101-114 untagged; bridge vlan add dev "$R1" vid 101-114 untagged
 bridge vlan del dev "$R3" vid 101-114
 for p in "$R1" "$R2" "$R3"; do bridge vlan add dev "$p" vid 10 pvid untagged; done
-sleep 1; both "VLAN 10"
+sleep 0.25; both "VLAN 10"
 for p in "$R1" "$R3"; do bridge vlan add dev "$p" vid 1; done
 for i in "$A $R1" "$B $R3"; do
 	ip link set "${i% *}" type bridge mcast_snooping 1
 	bridge fdb replace $M dev "${i#* }" master static vlan 1 && bridge mdb add dev "${i% *}" port "${i#* }" grp $G permanent vid 1 ||
 		{ echo "ABORT: no static entry or group"; exit 1; }
 done
-sleep 1	# DSA enters them in a work
+sleep 0.4	# DSA enters them in a work
 for p in "$R1" "$R3"; do bridge vlan add dev "$p" vid 1 pvid untagged; done
-sleep 1; pinned "static in both" 0
+sleep 0.25; pinned "static in both" 0
 result "$CASE" "$BAD" 6
 apart
 
 CASE="10. as 3, VLAN filtering is switched while running"; BAD=
-bridges 0 0; sleep 1
+bridges 0 0; sleep 0.25
 for b in $A $B; do ip link set $b type bridge vlan_filtering 1; done
-sleep 1; both "switched on"; shown "switched on"
-ip link set $B type bridge vlan_filtering 0; sleep 1; both "off in the other bridge"
+sleep 0.25; both "switched on"; shown "switched on"
+ip link set $B type bridge vlan_filtering 0; sleep 0.25; both "off in the other bridge"
 ip link set $A type bridge vlan_filtering 0; ip link set $B type bridge vlan_filtering 1; ip link set $A type bridge vlan_filtering 1
-sleep 1; both "on again, the other bridge first"	# M still has entries without a VLAN here
+sleep 0.25; both "on again, the other bridge first"	# M still has entries without a VLAN here
 result "$CASE" "$BAD" 10
 apart
 
 CASE="11. as 5, a static entry in the other bridge"; BAD=
-bridges 1 0; sleep 1; speak 2 "$P2"; round "before"
+bridges 1 0; sleep 0.25; speak 2 "$P2"; round "before"
 bridge fdb add $M dev "$R3" master static || { echo "ABORT: no static entry"; exit 1; }
-sleep 1; round "right after it"
+sleep 0.4; round "right after it"
 speak 2 "$P2"; round "after it has spoken again"
-ip link set $B type bridge vlan_filtering 1; sleep 1; speak 2 "$P2"; round "the other bridge filters"
-ip link set $B type bridge vlan_filtering 0; sleep 1; speak 2 "$P2"; round "no longer"
-ip link set $B type bridge vlan_filtering 1; bridge vlan del dev "$R3" vid 1; sleep 1
+ip link set $B type bridge vlan_filtering 1; sleep 0.25; speak 2 "$P2"; round "the other bridge filters"
+ip link set $B type bridge vlan_filtering 0; sleep 0.25; speak 2 "$P2"; round "no longer"
+ip link set $B type bridge vlan_filtering 1; bridge vlan del dev "$R3" vid 1; sleep 0.25
 speak 2 "$P2"; round "it has left the VLAN"
 result "$CASE" "$BAD" 18
 apart

@@ -71,11 +71,7 @@ cleanup() {
 	[ -n "${BH:-}" ] && ip route del blackhole 192.0.2.2/32 2>/dev/null
 	ip -n hd_h link set "$H" netns 1 2>/dev/null	# a namespace may outlive its deletion by a while, and the port with it
 	ip netns del hd_h 2>/dev/null || true
-	for _ in 1 2 3 4 5 6 7 8 9 10; do	# until the ports are back from the namespaces
-		[ -d "/sys/class/net/$H" ] && break
-		sleep 1
-	done
-	sleep 1	# sysfs shows them a moment before ip finds them
+	netns_wait "$H"
 	ip link set "$H" address "$OLD" 2>/dev/null || true
 	ip link set "$S" down; ip link set "$S" address "$OLDS" 2>/dev/null || true; ip link set "$S" up
 	ip link set "$S" promisc off 2>/dev/null || true; ip link set "$S" allmulticast off 2>/dev/null || true
@@ -115,11 +111,12 @@ run() {	# <number> <receiving device> <sending device> <name>
 	OUT=$3
 	own=$(cat "/sys/class/net/$rcv/address")
 	ip link add link "$rcv" name hd_mv address $SECOND type macvlan mode private && quiet hd_mv
-	sleep 2
+	sleep 0.3
 	# -p: tcpdump must not make the device promiscuous, that is what is being tested
+	: >"$T/err"; : >"$T/err2"
 	tcpdump -p -l -n -e -i "$rcv" -Q in "ether src $HMAC" >"$T/rcv" 2>"$T/err" & TDS=$!
-	tcpdump -p -l -n -e -i "$S" -Q in "ether src $HMAC" >"$T/port" 2>/dev/null & TDS="$TDS $!"
-	sleep 2
+	tcpdump -p -l -n -e -i "$S" -Q in "ether src $HMAC" >"$T/port" 2>"$T/err2" & TDS="$TDS $!"
+	cap_wait "$T/err" && cap_wait "$T/err2" || { echo "ABORT: no capture: $(head -1 "$T/err") $(head -1 "$T/err2")"; exit 1; }
 	# First without a word from the device: once it has sent something the switch has learnt its address, and a driver
 	# that never entered it looks fine
 	uc "$own"; uc $SECOND; uc ff:ff:ff:ff:ff:ff; uc $UNKNOWN
@@ -127,24 +124,24 @@ run() {	# <number> <receiving device> <sending device> <name>
 	[ "$rcv" = "$S" ] || echo 0 >"/proc/sys/net/ipv6/conf/$rcv/disable_ipv6"
 	ip addr add 225.1.2.3/32 dev "$rcv" autojoin; ip -6 addr add ff2e::102:303/128 dev "$rcv" autojoin
 	ip maddr add 01:1b:19:00:00:00 dev "$S"
-	sleep 1
+	sleep 0.3
 	other "$own"; mc 3; mc 4
 	mz "$H" -c 2 "01:80:c2:00:00:00 $HMAC 00:26 42:42:03 00:00:00:00:00 80:00:02:00:00:00:a1:01 00:00:00:00 80:00:02:00:00:00:a1:01 80:01 00:00 14:00 02:00 0f:00"
 	mz "$H" -c 2 "01:80:c2:00:00:0e $HMAC 88:cc 02:07:04:02:00:00:00:a1:01 04:02:07:31 06:02:00:78 00:00"
 	mz "$H" -c 2 "01:80:c2:00:00:03 $HMAC 88:8e 01:01:00:00"
 	mz "$H" -c 2 "01:1b:19:00:00:00 $HMAC 88:f7 00:02:00:2c:00:00:02:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:ff:fe:00:00:01:00:01:00:00:00:00:00:00:00:00:00:00:00:00:00:00"
-	ip link set "$rcv" promisc on; sleep 1
+	ip link set "$rcv" promisc on; sleep 0.25
 	uc $PROMISC; mc 5
-	ip link set "$rcv" promisc off; ip link set "$rcv" allmulticast on; sleep 1
+	ip link set "$rcv" promisc off; ip link set "$rcv" allmulticast on; sleep 0.25
 	mc 6
-	sleep 1
-	ip link set "$rcv" allmulticast off; sleep 1
+	sleep 0.25
+	ip link set "$rcv" allmulticast off; sleep 0.25
 	# The second address changes, and then goes with its device: only the first two of these four frames may arrive
-	ip link set hd_mv address $THIRD; sleep 1
+	ip link set hd_mv address $THIRD; sleep 0.25
 	uc $THIRD; uc $SECOND
-	ip link del hd_mv; sleep 1
+	ip link del hd_mv; sleep 0.3
 	uc $THIRD
-	sleep 1
+	sleep 0.25
 	for i in $TDS; do kill "$i" 2>/dev/null; wait "$i" 2>/dev/null; done
 	TDS=
 	check "${n}a. $name: addresses" rcv own="$own/0x0800" own-once-it-has-sent="$own/0x88b5" second=$SECOND broadcast=ff:ff:ff:ff:ff:ff
@@ -189,7 +186,7 @@ need_link "$S" "hd_h:$H"
 ip link add link "$S" name hd_mv address $SECOND type macvlan mode private 2>/dev/null ||
 	{ echo "ABORT: cannot create a macvlan device (kmod-macvlan)"; exit 1; }
 ip link del hd_mv
-sleep 1
+sleep 0.2
 
 run 1 "$S" "$H" "port"
 port100; run 2 hd_s100 hd_h100 "VLAN on the port"
