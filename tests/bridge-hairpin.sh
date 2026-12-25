@@ -107,8 +107,9 @@ suite() {	# <number and name> <vlan_filtering> <tag or ->
 	send 1 $A $B "$3" 0 0; send 1 $NOBODY $B "$3" 0 1; send 1 $GROUP $B "$3" 0 1; send 1 $C $B "$3" 0 1
 
 	if ! flag "$S1" hairpin on; then
-		echo "SKIP: the driver refuses \"hairpin on\": $(head -1 "$T/err")"
-		exit 0
+		echo "SKIP: $1: the driver refuses \"hairpin on\": $(head -1 "$T/err")"
+		case $1 in 1.*) exit 0 ;; esac
+		return	# the verdicts of the suites before come at the end
 	fi
 	CASE="$1, on: to a station behind the same port"
 	send 1 $A $B "$3" 1 0; send 1 $B $A "$3" 1 0

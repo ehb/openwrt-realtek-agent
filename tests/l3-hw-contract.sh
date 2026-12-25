@@ -12,9 +12,9 @@
 #   5. GW_MAC_ERR: frame to a routed prefix whose DMAC is NOT the switch MAC
 #      must be L2-bridged to its real L2 peer, not routed or dropped. Needs a
 #      driver whose standalone ports take tagged frames (skipped otherwise).
-#   6. Longest-prefix-match (LPM) order across add / replace / delete (/24 vs /28).
-#   7. Router MAC change (NETDEV_CHANGEADDR): non-switch MAC falls back to CPU
-#      (rt_trap) and delivers with the new source MAC; restoring re-offloads.
+#   6. A /28 that comes after the /24 wins, and once it is deleted the /24 is back in the hardware.
+#   7. Router MAC change (NETDEV_CHANGEADDR): frames leave with the new source MAC,
+#      by the switch or by the CPU; with the old one back the switch routes again.
 #
 # Runs ON the switch with two cable loops: R1 <-> P1 (gateway) and R2 <-> P2 (client).
 #
@@ -235,7 +235,10 @@ ip route add blackhole 203.0.113.0/28
 sleep 2
 s0=$(ip netns exec l3c_cl cat "/sys/class/net/$P2/statistics/tx_packets")
 rx_bh=$(ip netns exec l3c_cl ping -c 5 -i 0.05 -W 1 203.0.113.1 2>/dev/null | awk -F', ' '/received/{gsub(/[^0-9]/,"",$2); print $2}')
-rx_bh=${rx_bh:-0}; s0=$(($(ip netns exec l3c_cl cat "/sys/class/net/$P2/statistics/tx_packets") - s0))
+rx_bh=${rx_bh:-0}; a=$s0
+for _ in 1 2 3 4 5; do	# RTL931x reads its counters every 3 s
+	s0=$(($(ip netns exec l3c_cl cat "/sys/class/net/$P2/statistics/tx_packets") - a)); [ "$s0" -ge 5 ] && break; sleep 1
+done
 ip route del blackhole 203.0.113.0/28
 sleep 2
 t0=$(tx_pkts $BR.10)
@@ -248,16 +251,17 @@ check "6. LPM: /28 blackhole beats /24, delete restores HW /24" "$ok" "bh=$rx_bh
 # 7. MAC change on egress VLAN upper: traffic still works and follows MAC change cleanly
 ip link set $BR.10 address 02:00:00:00:99:10
 sleep 2
+cap_start "ether src 02:00:00:00:99:10 and icmp[icmptype] = icmp-echo and dst 203.0.113.1"
 rx_chg=$(ip netns exec l3c_cl ping -c 10 -i 0.05 -W 1 203.0.113.1 2>/dev/null | awk -F', ' '/received/{gsub(/[^0-9]/,"",$2); print $2}')
-rx_chg=${rx_chg:-0}
+rx_chg=${rx_chg:-0}; cap_ttl "ttl" >/dev/null; new=$(grep -c "ttl 63" "$CAP")
 ip link set $BR.10 address "$RMAC"
 sleep 3
 t0=$(tx_pkts $BR.10)
 rx_back=$(ip netns exec l3c_cl ping -c "$N" -i 0.05 -W 1 203.0.113.1 2>/dev/null | awk -F', ' '/received/{gsub(/[^0-9]/,"",$2); print $2}')
 t1=$(tx_pkts $BR.10)
 rx_back=${rx_back:-0}; dt=$((t1 - t0))
-[ "$rx_chg" -ge 10 ] && [ "$rx_back" -ge "$N" ] && [ "$dt" -le "$MAXCPU" ] && ok=1 || ok=0
-check "7. Egress MAC change fallback + restore to HW offload" "$ok" "chg=$rx_chg/10 back=$rx_back/$N cpu_tx=$dt"
+[ "$rx_chg" -ge 10 ] && [ "$new" -ge 10 ] && [ "$rx_back" -ge "$N" ] && [ "$dt" -le "$MAXCPU" ] && ok=1 || ok=0
+check "7. Egress MAC change fallback + restore to HW offload" "$ok" "chg=$rx_chg/10 with_new_mac=$new/10 back=$rx_back/$N cpu_tx=$dt"
 
 echo "SUMMARY: PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]

@@ -9,8 +9,9 @@ routes nor flower rules on this family, so most `l3-*` and many `tc-*` tests are
 
 All green: `bridge-basics` 18, `bridge-leave-vlan-crash` 1, `bridge-qinq` 17, `bridge-unaware-isolation` 4, `bridge-vlan-leave` 6,
 `bridge-wire-rate` 3, `conduit-frames` 4, `conduit-stats` 2, `eth-tx-reclaim` 3, `fdb-cross-db-vlan` 6, `fdb-dump` 7,
-`l3-ipv4-via-ipv6` 6, `l3-ipv6-src-route` 3, `port-separation` 10, `qos-ets-qtbf` 12, `qos-prio` 3, `tc-actions` 1, `tc-flower` 8,
-`tc-rate` 3, `tc-redirect` 21.
+`l3-ipv4-via-ipv6` 6, `l3-ipv6-src-route` 3, `port-separation` 10, `qos-ets-qtbf` 12, `qos-prio` 3, `tc-actions` 1,
+`tc-rate` 3. `tc-flower` 8 and `tc-redirect` 21 passed too, but they say nothing: the driver took none of their rules, and the tests counted that
+as a pass. They are skipped since.
 
 | Test | Passed | Red cases | Reason |
 |---|---|---|---|
@@ -22,7 +23,7 @@ All green: `bridge-basics` 18, `bridge-leave-vlan-crash` 1, `bridge-qinq` 17, `b
 | `bridge-port-vlan-upper` | 11/24 | 1 to 5 | as on RTL838x: the switch also forwards the frames of `lan1.10` in the bridge that has `lan1` |
 | `bridge-vrrp` | 4/10 | 1, 3, 5 | as on RTL838x: an address that the router shares with a station is known in one place only |
 | `host-delivery` | 22/38 | a, b, e | as on RTL838x: a second address (macvlan) and a promiscuous bridge do not reach the hardware |
-| `l2-bucket` | 8/9 | 3 | all 80 addresses got their frames, but only 75 of the 80 frames they sent were seen. Not looked at yet |
+| `l2-bucket` | 8/9 | 3 | all 80 addresses got their frames, but only 75 of the 80 frames they sent were seen. Probably the test: this family reads its counters every 3 s, and it looked after 2. Changed since |
 | `l3-bridge-port-vlan` | 5/7 | 1a, 1b | as `bridge-port-vlan-upper` |
 | `lag-hw` | 14/16 | 11b; 11c | with layer3+4 nothing arrives; with layer2 all 16 stations use one member. Patches exist, not tested on this family |
 | `lag-static-fdb` | 4/14 | 1 to 9, 11 | as on RTL838x: static entries on a bond are not offloaded |

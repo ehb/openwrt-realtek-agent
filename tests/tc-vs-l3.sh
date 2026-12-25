@@ -110,7 +110,8 @@ send() {	# <address> [count]: sets SENT, GOT (arrived at the gateway) and CPU (f
 	# -S: with its own small buffer ping stops when the driver does not free what it has sent (eth-tx-reclaim.sh)
 	ip netns exec tcl_cl ping $fam -S 200000 -c "$n" -i 0.05 -W 1 -q "$1" >/dev/null 2>&1 || true
 	sleep 1
-	GOT=$(($(echos) - e0)); CPU=$(($(tx) - c0)); SENT=$(($(left) - s0))
+	GOT=$(($(echos) - e0)); CPU=$(($(tx) - c0))
+	for _ in 1 2 3 4 5; do SENT=$(($(left) - s0)); [ "$SENT" -ge "$n" ] && break; sleep 1; done	# RTL931x reads its counters every 3 s
 	# a drop that is only a client that did not send would pass as one
 	[ "$SENT" -ge "$n" ] || { echo "ABORT: the client sent $SENT of $n frames"; exit 1; }
 }

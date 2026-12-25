@@ -9,7 +9,7 @@
 #
 # Runs ON the switch with two cable loops: S1 <-> H1 and S2 <-> H2. S1 and S2 are in a bridge, the hosts in namespaces.
 #   1  MTU 1500: the control              4  a storm of large frames to the CPU, then 1500 still works
-#   2  jumbo frames from host to host     5  back to 1500: normal frames pass, jumbo frames do not
+#   2  jumbo frames from host to host     5  back to 1500: normal frames pass
 #   3  jumbo frames to and from the CPU
 # Works with veth pairs as well: all cases pass there.
 #
@@ -114,11 +114,11 @@ fi
 pings - 192.0.2.1 $SIZES; verdict "3a. MTU $MTU: the CPU asks, the host answers" "1501 to $MTU"
 pings jb_2 192.0.2.254 $SIZES; verdict "3b. MTU $MTU: the host asks, the CPU answers" "1501 to $MTU"; }
 
-# More than the CPU can take at once, from both hosts. Losses are fine, damage and a stuck ring are not.
-for n in 1 2; do ip netns exec jb_$n ping -q -f -w 5 -s $((MTU - 28)) 192.0.2.254 >"/tmp/jb_$$_$n" 2>&1 & done; wait
-grep -q "wrong data byte" /tmp/jb_$$_? && a=" flood:damaged" || a=
-rm -f /tmp/jb_$$_1 /tmp/jb_$$_2; sleep 1
-pings - 192.0.2.2 64 1500 "$MTU"; bad="$a$bad"
+# More than the CPU can take at once, from both hosts. Losses are fine, a stuck ring is not. "ping -f" does not compare the data,
+# the pings behind it do.
+for n in 1 2; do ip netns exec jb_$n ping -q -f -w 5 -s $((MTU - 28)) 192.0.2.254 >/dev/null 2>&1 & done; wait
+sleep 1
+pings - 192.0.2.2 64 1500 "$MTU"
 verdict "4. after 5 s of large frames from both hosts" "64, 1500 and $MTU"
 
 mtu 1500 || echo "NOTE: 5. the MTU does not go back to 1500"

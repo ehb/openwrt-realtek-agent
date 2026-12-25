@@ -107,6 +107,7 @@ ip netns exec age_1 tcpdump -l -nn -e -i "$H1" -Q in "ether proto 0x88b5" >"$T/h
 tcpdump -l -nn -e -p -i "$S1" -Q out "ether proto 0x88b5" >"$T/cpu" 2>"$T/cpuerr" & TDS="$TDS $!"
 for f in h1err cpuerr; do
 	for _ in 1 2 3 4 5 6 7 8 9 10; do grep -q listening "$T/$f" && break; sleep 1; done
+	grep -q listening "$T/$f" || { echo "ABORT: no capture: $(head -1 "$T/$f")"; exit 1; }
 done
 
 new; ask

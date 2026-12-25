@@ -115,8 +115,11 @@ ip link add $BO type bond mode balance-xor xmit_hash_policy layer2+3 miimon 100 
 	{ echo "ABORT: no bond (kmod-bonding)"; exit 1; }
 for p in "$R1" "$R2"; do
 	ip link set "$p" down
-	ip link set "$p" master $BO || { echo "ABORT: $p does not join the bond"; exit 1; }
+	ip link set "$p" master $BO 2>>"$T/join" || { echo "ABORT: $p does not join the bond: $(tail -1 "$T/join")"; exit 1; }
 done
+if [ -z "${NOHW:-}" ] && grep -qi "not supported" "$T/join"; then
+	echo "SKIP: the driver leaves this bond to the CPU: $(grep -i "not supported" "$T/join" | head -1 | cut -c1-90)"; exit 0
+fi
 ip link set $BO up
 # Linux follows its own entries only once it knows a querier: be one. It waits one response interval before it counts,
 # and takes the interval that is set by then: two commands.

@@ -6,7 +6,7 @@
 # share a bridge, a VLAN or nothing at all. A switch may apply port isolation and VLAN membership to a redirected frame too
 # and drop it. A driver that takes such a rule loses the traffic. The rules here carry skip_sw: to refuse one is a fair
 # answer and passes, to take it and not to deliver is not. The same for a copy ("mirror") where the bridge itself brings
-# nothing to the target.
+# nothing to the target. If the driver takes none of them there is nothing to judge, and they are listed as SKIP.
 # "Unchanged" includes the VLAN tag, also where the target sends that VLAN in another way, or changes how after the rule was
 # made. 3c to 3e, 4h, 4i and 7 change the bridge while the rule stands, 3e with frames on their way.
 # 8 is about congestion: bursts to a port with 10 Mbit/s, which a switch buffers when it forwards. RTL838x makes no copies
@@ -59,6 +59,7 @@ cleanup() {
 	for p in "$S1" "$S2"; do ip link set "$p" nomaster 2>/dev/null; done
 	ip link del $BR 2>/dev/null
 	link_restore "$H1" "$S1" "$S2" "$H2"
+	ip link set "$S1" promisc off 2>/dev/null
 	rm -rf "${T:?}"
 }
 link_save "$H1" "$S1" "$S2" "$H2"
@@ -110,7 +111,9 @@ slow() {
 		echo "NOTE: 8. bursts: left out, $S2 cannot be set to 10 Mbit/s"
 		return 1
 	fi
-	sleep 1; need_link "$S1" "$S2" "tcr_1:$H1" "tcr_2:$H2"
+	sleep 1
+	# No ABORT here: the verdicts of the cases before come from the capture, at the end
+	linked "$S1" "$S2" "tcr_1:$H1" "tcr_2:$H2" || { echo "NOTE: 8. bursts: left out, no link at 10 Mbit/s"; return 1; }
 	if [ "$(cat "/sys/class/net/$S2/speed")" != 10 ]; then echo "NOTE: 8. bursts: left out, $S2 is not at 10 Mbit/s"; return 1; fi
 	if [ $RATE -lt 940 ]; then echo "NOTE: 8. bursts: left out, the CPU sends only $RATE frames/s, too few to fill a queue"; return 1; fi
 	echo "# bursts at $RATE frames/s"
@@ -230,7 +233,7 @@ tcpdump -nn -xx -r "$T/cap" 2>/dev/null | awk '
 	/^[ \t]+0x/ { sub(/^[ \t]+0x[0-9a-f]+:/, ""); gsub(/[ \t]/, ""); h = h $0; next }
 	{ if (h != "") print h; h = "" }
 	END { if (h != "") print h }' >"$T/seen"
-awk -F';' -v seen="$T/seen" '
+awk -F';' -v seen="$T/seen" -v nohw="${NOHW:-}" '
 	BEGIN {
 		while ((getline line < seen) > 0) {
 			if (!match(line, /88b5f10e5b5b..../)) continue
@@ -246,9 +249,11 @@ awk -F';' -v seen="$T/seen" '
 		else if (g && bytes[$1] != $4) bad[$2] = bad[$2] " changed: " substr(bytes[$1], 25, 12)
 	}
 	END {
+		for (i = 1; i <= cases; i++) if (order[i] ~ /, by the switch$/) taken = 1
 		for (i = 1; i <= cases; i++) {
 			c = order[i]
 			if (c in bad) { f++; printf "FAIL: %-66s%s\n", c, bad[c] }
+			else if (c ~ /: refused, / && !taken && nohw == "") printf "SKIP: %s\n", c
 			else if (c ~ /: refused, /) { p++; printf "PASS: %s\n", c }
 			else { p++; printf "PASS: %-66s %d frames\n", c, n[c] }
 		}

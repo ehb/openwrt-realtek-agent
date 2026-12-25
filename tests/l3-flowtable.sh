@@ -187,6 +187,7 @@ in_hw() { awk 'NR > 1' $FLOWS 2>/dev/null | grep -c "[]0-9]:$1 "; }	# <port>: ru
 
 echo "# l3-flowtable on $R1-$P1 / $R2-$P2${R3:+ / $R3-$P3} ($(uname -r), $(date '+%F %T'))"
 if [ -z "${NOHW:-}" ]; then
+	command -v devlink >/dev/null 2>&1 || { echo "SKIP: no devlink, which switches the offload on"; exit 0; }
 	for d in $(devlink dev show 2>/dev/null | sed 's/:$//; s/: .*//'); do
 		OLD_FLOW=$(param_get "$d" l3_flow_offload); [ -n "$OLD_FLOW" ] && { DL=$d; break; }
 	done
@@ -199,6 +200,16 @@ fi
 FWD4=$(sysctl -n net.ipv4.ip_forward); sysctl -qw net.ipv4.ip_forward=1
 FWD6=$(sysctl -n net.ipv6.conf.all.forwarding); sysctl -qw net.ipv6.conf.all.forwarding=1
 
+# The hosts first, with addresses of their own: a far end that is still up in here has the link-local address $BR.10 wants, which
+# then fails DAD, and without it the kernel cannot ask for IPv6 neighbours
+host() {	# <namespace> <port> <MAC> <net>
+	ip link set "$2" down; ip link set "$2" address "$3"; ip link set "$2" netns "$1"
+	ip -n "$1" link set "$2" up
+	ip -n "$1" addr add "192.0.$4.2/24" dev "$2"; ip -n "$1" route add default via "192.0.$4.1"
+	ip -n "$1" -6 addr add "2001:db8:$4::2/64" dev "$2" nodad; ip -n "$1" -6 route add default via "2001:db8:$4::1"
+}
+for n in a b; do ip netns add ft_$n; ip -n ft_$n link set lo up; done
+host ft_a "$P1" $AMAC 10; host ft_b "$P2" $BMAC 20
 ip link add $BR address "$RMAC" type bridge vlan_filtering 1 vlan_default_pvid 0 mcast_snooping 0
 for x in "$R1 10" "$R2 20" ${R3:+"$R3 20"}; do
 	ip link set "${x% *}" master $BR; ip link set "${x% *}" up
@@ -210,16 +221,12 @@ for v in 10 20; do
 	ip link add link $BR name $BR.$v type vlan id $v; ip link set $BR.$v up
 	ip addr add 192.0.$v.1/24 dev $BR.$v; ip -6 addr add 2001:db8:$v::1/64 dev $BR.$v nodad
 done
-host() {	# <namespace> <port> <MAC> <net>
-	ip link set "$2" down; ip link set "$2" address "$3"; ip link set "$2" netns "$1"
-	ip -n "$1" link set "$2" up
-	ip -n "$1" addr add "192.0.$4.2/24" dev "$2"; ip -n "$1" route add default via "192.0.$4.1"
-	ip -n "$1" -6 addr add "2001:db8:$4::2/64" dev "$2" nodad; ip -n "$1" -6 route add default via "2001:db8:$4::1"
-}
-for n in a b; do ip netns add ft_$n; ip -n ft_$n link set lo up; done
-host ft_a "$P1" $AMAC 10; host ft_b "$P2" $BMAC 20
 need_link "$R1" "$R2" "ft_a:$P1" "ft_b:$P2"
 sleep 2
+for v in 10 20; do
+	for _ in 1 2 3 4 5; do ip -6 addr show dev $BR.$v scope link | grep inet6 | grep -qv "tentative\|dadfailed" && continue 2; sleep 1; done
+	echo "ABORT: $BR.$v has no link-local address to ask for neighbours with"; exit 1
+done
 # The router knows the hosts, and its bridge where they are
 meet() {
 	for x in "ft_a 192.0.10.1" "ft_a 2001:db8:10::1" "ft_b 192.0.20.1" "ft_b 2001:db8:20::1"; do
@@ -290,6 +297,8 @@ if [ -n "$R3" ]; then
 	pass 4 a 4200 5000 $N
 	[ "$GOT" = $N ] && [ "$OK" = $N ] && { [ -n "${NOHW:-}" ] || [ "$CPU" -le $MAXCPU ]; } && ok=1 || ok=0
 	check "7. host B behind another port" $ok "$GOT of $N arrive$(by)"
+else
+	echo "SKIP: 7. host B behind another port: needs a third loop"
 fi
 
 if command -v iperf3 >/dev/null 2>&1; then
@@ -299,7 +308,8 @@ if command -v iperf3 >/dev/null 2>&1; then
 	r=$(ip netns exec ft_a iperf3 -c $B4 -t 5 -f m 2>&1 | awk '/receiver/ {print $7}')
 	stop; kill $S 2>/dev/null; wait $S 2>/dev/null
 	CPU=$(frames cpu | wc -l)
-	[ -n "$r" ] && ok=1 || ok=0
+	# A connection that opens over the CPU and then stands still has a result as well
+	awk -v r="${r:-0}" 'BEGIN {exit !(r >= 1)}' && ok=1 || ok=0
 	check "8a. TCP" $ok "${r:-no} Mbit/s, the hosts are the CPU of the switch as well$(by)"
 	if [ -r $FLOWS ]; then
 		sleep 5; l=$(in_hw 5201)

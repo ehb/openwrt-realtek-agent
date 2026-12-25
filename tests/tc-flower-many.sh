@@ -175,7 +175,8 @@ taken | awk -v d="$S1" '$1 != 4999 {print "filter del dev " d " ingress pref " $
 ip netns exec tcm_2 tcpdump -l -nn -i "$H2" -Q in "udp dst port 9 and dst 198.18.0.1" >"$T/cap" 2>"$T/caperr" & TD=$!
 for _ in 1 2 3 4 5 6 7 8 9 10; do grep -q listening "$T/caperr" && break; sleep 1; done
 ip netns exec tcm_1 mausezahn "$H1" -q -c 0 -p 1000 -a $M1 -b $M2 -A 192.0.2.1 -B 198.18.0.1 -t udp "sp=2000,dp=9" >/dev/null 2>&1 & MZ=$!
-sleep 2; s=$(sent); batch; s=$(($(sent) - s))
+sleep 2; s0=$(sent); batch
+for _ in 1 2 3 4 5; do s=$(($(sent) - s0)); [ "$s" -gt 0 ] && break; sleep 1; done	# RTL931x reads its counters every 3 s
 kill "$MZ" 2>/dev/null; wait "$MZ" 2>/dev/null; MZ=
 sleep 1; kill "$TD" 2>/dev/null; wait "$TD" 2>/dev/null; TD=
 got=$(grep -c "> 198.18.0.1.9" "$T/cap"); left=$(taken | wc -l)

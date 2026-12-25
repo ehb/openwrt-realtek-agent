@@ -7,6 +7,7 @@
 #
 # Runs ON the switch with one cable loop, R1 <-> P1. The CPU sends hand-made packets out of P1, they come back to it at R1: 20 with the
 # right checksum and 20 with a wrong one, each frame intact. The counters of the kernel (/proc/net/snmp, snmp6) tell what became of them.
+# R1 is in a namespace of its own: the counters there know nothing of what else reaches the switch.
 #   1  UDP   2  TCP   3  ICMP   4  UDP over IPv6   5  ICMPv6: the right ones are taken, the wrong ones are counted as such and dropped
 # Is it red, "ethtool -K eth0 rx off" lets the kernel check for itself.
 #
@@ -34,14 +35,16 @@ V6=$(for p in "$@"; do echo "$p:$(cat "/proc/sys/net/ipv6/conf/$p/disable_ipv6" 
 
 cleanup() {
 	trap "" INT TERM
-	ip addr del $IP4 dev "$R1" 2>/dev/null; ip -6 addr del $IP6 dev "$R1" 2>/dev/null
+	ip netns del rxc_1 2>/dev/null
+	for _ in 1 2 3 4 5 6 7 8 9 10; do [ -d "/sys/class/net/$R1" ] && break; sleep 1; done	# until the port is back
+	sleep 1	# sysfs shows it a moment before ip finds it
 	for v in $V6; do echo "${v#*:}" 2>/dev/null >"/proc/sys/net/ipv6/conf/${v%:*}/disable_ipv6"; done
 }
 trap cleanup EXIT
 trap "exit 130" INT TERM
 
-snmp() { awk -v p="$1:" -v f="$2" '$1 == p {if (h++) print $c; else for (i = 2; i <= NF; i++) if ($i == f) c = i}' /proc/net/snmp; }
-snmp6() { awk -v f="$1" '$1 == f {print $2}' /proc/net/snmp6; }
+snmp() { ip netns exec rxc_1 awk -v p="$1:" -v f="$2" '$1 == p {if (h++) print $c; else for (i = 2; i <= NF; i++) if ($i == f) c = i}' /proc/net/snmp; }
+snmp6() { ip netns exec rxc_1 awk -v f="$1" '$1 == f {print $2}' /proc/net/snmp6; }
 sum() {	# <hex>: the internet checksum
 	local s=0 i
 	for ((i = 0; i < ${#1}; i += 4)); do s=$((s + 0x${1:i:4})); done
@@ -89,11 +92,13 @@ udp6_t() { snmp6 Udp6NoPorts; }; udp6_w() { snmp6 Udp6InCsumErrors; }
 icmp6_t() { snmp6 Icmp6InEchos; }; icmp6_w() { snmp6 Icmp6InCsumErrors; }
 
 echo "# rx-checksum on $R1-$P1 ($(uname -r), $(date '+%F %T'))"
-echo 1 2>/dev/null >"/proc/sys/net/ipv6/conf/$P1/disable_ipv6"; echo 0 2>/dev/null >"/proc/sys/net/ipv6/conf/$R1/disable_ipv6"
-for p in "$@"; do ip link set "$p" up; done
-ip addr add $IP4 dev "$R1" && ip -6 addr add $IP6 dev "$R1" nodad || { echo "ABORT: no address on $R1"; exit 1; }
-need_link "$@"; sleep 1
 DA=$(tr -d : <"/sys/class/net/$R1/address")
+echo 1 2>/dev/null >"/proc/sys/net/ipv6/conf/$P1/disable_ipv6"
+ip netns add rxc_1 && ip link set "$R1" netns rxc_1 || { echo "ABORT: $R1 does not move into a namespace"; exit 1; }
+ip netns exec rxc_1 sysctl -qw net.ipv6.conf.all.disable_ipv6=0 net.ipv6.conf.default.disable_ipv6=0 2>/dev/null
+ip -n rxc_1 link set lo up; ip -n rxc_1 link set "$R1" up; ip link set "$P1" up
+ip -n rxc_1 addr add $IP4 dev "$R1" && ip -n rxc_1 -6 addr add $IP6 dev "$R1" nodad || { echo "ABORT: no address on $R1"; exit 1; }
+need_link "rxc_1:$R1" "$P1"; sleep 1
 run "1. UDP" udp udp_t udp_w
 run "2. TCP" tcp tcp_t tcp_w
 run "3. ICMP" icmp icmp_t icmp_w

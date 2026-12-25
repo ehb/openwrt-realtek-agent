@@ -77,8 +77,10 @@ trap "exit 130" INT TERM
 # need the way back as well, which the CPU may route or not) and cpu (what the CPU sent towards the gateway)
 pings() {
 	local a td
-	ip netns exec l3f_gw tcpdump -p -l -n -i "$P1" "dst host $1 and (icmp or icmp6)" >"$T/req" 2>/dev/null & td=$!
-	sleep 1
+	: >"$T/req.err"	# the last one says "listening" as well
+	ip netns exec l3f_gw tcpdump -p -l -n -i "$P1" "dst host $1 and (icmp or icmp6)" >"$T/req" 2>"$T/req.err" & td=$!
+	for _ in $(seq 1 15); do grep -q listening "$T/req.err" && break; sleep 1; done
+	grep -q listening "$T/req.err" || { echo "ABORT: no capture at the gateway: $(head -1 "$T/req.err")"; exit 1; }
 	a=$(cat "/sys/class/net/$BR.10/statistics/tx_packets")
 	rx=$(ip netns exec l3f_cl ping -c $N -i 0.1 -W 1 "$1" 2>&1 |
 		awk -F', ' '/received/{gsub(/[^0-9]/,"",$2); print $2 + 0; f = 1} END{if (!f) print 0}')
@@ -92,7 +94,7 @@ routes() { ip route replace $NET4 via $GW4 dev $BR.10; ip -6 route replace $NET6
 noroutes() { ip route del $NET4 2>/dev/null; ip -6 route del $NET6 2>/dev/null; sleep 1; }
 forwarded() {	# <name> <destination>: forwarded, and by the switch
 	pings "$2"
-	[ "$rx" = $N ] && { [ -n "${NOHW:-}" ] || [ "$cpu" -le $MAXCPU ]; } && ok=1 || ok=0
+	[ "$rx" = $N ] && [ "$req" -ge $N ] && { [ -n "${NOHW:-}" ] || [ "$cpu" -le $MAXCPU ]; } && ok=1 || ok=0
 	check "$1" "$ok" "answers $rx/$N, requests at the gateway $req/$N, $(by)"
 }
 blocked() {	# <name> <destination> <family flag>: nothing comes back

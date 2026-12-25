@@ -123,7 +123,8 @@ deliver() {	# <sender ns> <port> <receiver ns> <port>: a frame to each address; 
 	s=$(tx "$1" "$2")
 	while read -r m; do frame "$1" "$2" $A "$m"; done <"$T/macs"
 	sleep 2
-	SENT=$(($(tx "$1" "$2") - s))
+	# RTL931x reads its counters every 3 s
+	for _ in 1 2 3 4 5; do SENT=$(($(tx "$1" "$2") - s)); [ "$SENT" -ge "$(wc -l <"$T/macs")" ] && break; sleep 1; done
 	kill "$TD" 2>/dev/null; wait "$TD" 2>/dev/null; TD=
 	awk '{for (i = 1; i < NF; i++) if ($i == ">") {d = $(i + 1); sub(/,$/, "", d); print d}}' "$T/cap" >"$T/dst"
 	GOT=$(sort -u "$T/dst" | grep -c -x -F -f "$T/macs"); DUP=$(($(wc -l <"$T/dst") - $(sort -u "$T/dst" | wc -l)))
@@ -164,7 +165,7 @@ if [ -r $F ] && [ -z "${NOHW:-}" ]; then
 	# an entry takes several lines, its place in the table stands in the first
 	awk '/^(Hash table|CAM)/ {if (r) print r; r = ""} {r = r " " $0} END {if (r) print r}' $F | grep -i -F -f "$T/macs" >"$T/fdb"
 	b=$(sed -n 's/.*Hash table bucket \([0-9]*\).*/\1/p' "$T/fdb" | sort -u | wc -l)
-	echo "NOTE: 2. $(grep -c 'Hash table' "$T/fdb") in the hash table in $b bucket(s) of 4, $(grep -c CAM "$T/fdb") in the CAM"
+	echo "NOTE: 2. $(grep -c 'Hash table' "$T/fdb") in the hash table in $b bucket(s) of $WAYS, $(grep -c CAM "$T/fdb") in the CAM"
 	[ "$(grep -c 'Hash table' "$T/fdb")" -le $((WAYS * 2)) ] || { echo "ABORT: the addresses do not share a bucket"; exit 1; }
 fi
 
@@ -200,49 +201,54 @@ heard() {	# <address>: frames to it that reach the CPU through P2. The counters 
 	grep -c "$1" "$T/heard"
 }
 stray() { [ "$(heard "$(own 16)")" -gt 0 ] && echo yes || echo no; }	# and those to an address the port does not have
-before=$(stray)
-for i in $(seq 0 $((WAYS + 1))); do
-	ip -n l2b_b link add mv$i link "$P2" address "$(own "$i")" type macvlan mode private && ip -n l2b_b link set mv$i up
-done
-sleep 2
-for i in $(seq 0 $((WAYS + 1))); do rx mv$i; done >"$T/rx0"
-for i in $(seq 0 $((WAYS + 1))); do frame l2b_a "$P1" $A "$(own "$i")"; done
-sleep 1
-for i in $(seq 0 $((WAYS + 1))); do rx mv$i; done >"$T/rx1"
-n=$(awk 'NR == FNR {a[FNR] = $1; next} $1 > a[FNR] {n++} END {print n + 0}' "$T/rx0" "$T/rx1")
-[ "$n" -eq $((WAYS + 2)) ] && ok=1 || ok=0
-check "5. more addresses of a standalone port than fit" $ok "got=$n/$((WAYS + 2))"
+if ! ip -n l2b_b link add mv0 link "$P2" type macvlan mode private 2>"$T/err"; then
+	echo "SKIP: 5. to 8. more addresses of a standalone port: no macvlan (kmod-macvlan): $(head -1 "$T/err")"
+else
+	ip -n l2b_b link del mv0
+	before=$(stray)
+	for i in $(seq 0 $((WAYS + 1))); do
+		ip -n l2b_b link add mv$i link "$P2" address "$(own "$i")" type macvlan mode private && ip -n l2b_b link set mv$i up
+	done
+	sleep 2
+	for i in $(seq 0 $((WAYS + 1))); do rx mv$i; done >"$T/rx0"
+	for i in $(seq 0 $((WAYS + 1))); do frame l2b_a "$P1" $A "$(own "$i")"; done
+	sleep 1
+	for i in $(seq 0 $((WAYS + 1))); do rx mv$i; done >"$T/rx1"
+	n=$(awk 'NR == FNR {a[FNR] = $1; next} $1 > a[FNR] {n++} END {print n + 0}' "$T/rx0" "$T/rx1")
+	[ "$n" -eq $((WAYS + 2)) ] && ok=1 || ok=0
+	check "5. more addresses of a standalone port than fit" $ok "got=$n/$((WAYS + 2))"
 
-ip -n l2b_b link set "$P2" down; ip -n l2b_b link set "$P2" address "$(own $((WAYS + 2)))"
-ip -n l2b_b link set "$P2" up 2>"$T/err" && up=yes || up="no ($(head -1 "$T/err"))"
-[ "$up" = yes ] && linked "$R2" "l2b_b:$P2"
-sleep 2
-n=$(heard "$(own $((WAYS + 2)))")
-[ "$up" = yes ] && [ "$n" -ge 1 ] && ok=1 || ok=0
-check "6. a standalone port without room for its own address" $ok "up=$up got=$n/1"
+	ip -n l2b_b link set "$P2" down; ip -n l2b_b link set "$P2" address "$(own $((WAYS + 2)))"
+	ip -n l2b_b link set "$P2" up 2>"$T/err" && up=yes || up="no ($(head -1 "$T/err"))"
+	[ "$up" = yes ] && linked "$R2" "l2b_b:$P2"
+	sleep 2
+	n=$(heard "$(own $((WAYS + 2)))")
+	[ "$up" = yes ] && [ "$n" -ge 1 ] && ok=1 || ok=0
+	check "6. a standalone port without room for its own address" $ok "up=$up got=$n/1"
 
-for i in $(seq 0 $((WAYS + 1))); do ip -n l2b_b link del mv$i 2>/dev/null; done
-ip -n l2b_b link set "$P2" down; ip -n l2b_b link set "$P2" address 02:00:00:00:99:0b; ip -n l2b_b link set "$P2" up
-linked "$R2" "l2b_b:$P2"
-sleep 2
-after=$(stray)
-[ "$before" = "$after" ] && ok=1 || ok=0
-check "7. unknown addresses are treated as before" $ok "to the CPU: before=$before after=$after"
+	for i in $(seq 0 $((WAYS + 1))); do ip -n l2b_b link del mv$i 2>/dev/null; done
+	ip -n l2b_b link set "$P2" down; ip -n l2b_b link set "$P2" address 02:00:00:00:99:0b; ip -n l2b_b link set "$P2" up
+	linked "$R2" "l2b_b:$P2"
+	sleep 2
+	after=$(stray)
+	[ "$before" = "$after" ] && ok=1 || ok=0
+	check "7. unknown addresses are treated as before" $ok "to the CPU: before=$before after=$after"
 
-# Again two addresses of P2 without room. Two others go, and P1 enters the two: in the table they serve both ports
-for i in $(seq 0 $((WAYS + 1))); do
-	ip -n l2b_b link add mv$i link "$P2" address "$(own "$i")" type macvlan mode private && ip -n l2b_b link set mv$i up
-done
-sleep 1; short=$(stray)
-for i in 0 1; do ip -n l2b_b link del mv$i; done
-for i in $WAYS $((WAYS + 1)); do
-	ip -n l2b_a link add mv$i link "$P1" address "$(own "$i")" type macvlan mode private && ip -n l2b_a link set mv$i up
-done
-sleep 1; after=$(stray); n=0
-for i in $WAYS $((WAYS + 1)); do [ "$(heard "$(own "$i")")" -ge 1 ] && n=$((n + 1)); done
-[ "$before" = "$after" ] && [ $n -eq 2 ] && ok=1 || ok=0
-check "8. the same once another port has entered the missing ones" $ok "to the CPU: before=$before missing=$short after=$after, got=$n/2"
-for i in $(seq 0 $((WAYS + 1))); do ip -n l2b_a link del mv$i 2>/dev/null; ip -n l2b_b link del mv$i 2>/dev/null; done
+	# Again two addresses of P2 without room. Two others go, and P1 enters the two: in the table they serve both ports
+	for i in $(seq 0 $((WAYS + 1))); do
+		ip -n l2b_b link add mv$i link "$P2" address "$(own "$i")" type macvlan mode private && ip -n l2b_b link set mv$i up
+	done
+	sleep 1; short=$(stray)
+	for i in 0 1; do ip -n l2b_b link del mv$i; done
+	for i in $WAYS $((WAYS + 1)); do
+		ip -n l2b_a link add mv$i link "$P1" address "$(own "$i")" type macvlan mode private && ip -n l2b_a link set mv$i up
+	done
+	sleep 1; after=$(stray); n=0
+	for i in $WAYS $((WAYS + 1)); do [ "$(heard "$(own "$i")")" -ge 1 ] && n=$((n + 1)); done
+	[ "$before" = "$after" ] && [ $n -eq 2 ] && ok=1 || ok=0
+	check "8. the same once another port has entered the missing ones" $ok "to the CPU: before=$before missing=$short after=$after, got=$n/2"
+	for i in $(seq 0 $((WAYS + 1))); do ip -n l2b_a link del mv$i 2>/dev/null; ip -n l2b_b link del mv$i 2>/dev/null; done
+fi
 
 # DSA flushes a port when it stops learning
 bridge link set dev "$R1" learning off; bridge link set dev "$R2" learning off; sleep 2

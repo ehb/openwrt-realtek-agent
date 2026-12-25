@@ -162,10 +162,11 @@ EOF
 	ip link set "$H2.$vid" master v_ets2 up; ip addr add "192.0.2.$ip2/28" dev "$H2.$vid"
 done
 
-sleep 1
+# A port that joins a VRF goes down and up again, and some PHYs need seconds for a link
+need_link "$H1" "$SWP1" "$SWP2" "$H2"
 for ip2 in 2 18 34 50; do
 	ip vrf exec v_ets1 ping -c 2 -W 2 "192.0.2.$ip2" >/dev/null 2>&1 || {
-		echo "ABORT: baseline ping 192.0.2.$ip2 failed (stop firewall?)"; exit 1
+		echo "ABORT: baseline ping 192.0.2.$ip2 failed, with a link on all ports"; exit 1
 	}
 done
 

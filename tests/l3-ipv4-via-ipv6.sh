@@ -119,7 +119,7 @@ need_link "$R1" "$R2" "l46_a:$P1" "l46_b:$P2"
 # Known to Linux and to the switch, so that a route through it can be offloaded
 bridge fdb replace $NOMAC dev "$R1" master static vlan 10
 ip neigh replace $NOWHERE lladdr $NOMAC dev $BR.10 nud permanent
-ip link add l46_other type dummy && ip link set l46_other up
+OTHER=; ip link add l46_other type dummy 2>/dev/null && ip link set l46_other up && OTHER=1
 sleep 3
 for d in $A4 192.0.2.2 $A6; do ping -c 3 -W 1 $d >/dev/null || { echo "ABORT: the router cannot reach $d"; exit 1; }; done
 
@@ -134,8 +134,12 @@ else
 	check "2. an IPv6 gateway" 0 "refused: $(why)"
 fi
 
-ip route add 192.88.99.0/24 via inet6 fe80::1 dev l46_other 2>"$T/err" && ok=1 || ok=0
-check "3. out of a device that is no switch port" $ok "$([ $ok = 1 ] && echo taken || echo "refused: $(why)")"
+if [ -n "$OTHER" ]; then
+	ip route add 192.88.99.0/24 via inet6 fe80::1 dev l46_other 2>"$T/err" && ok=1 || ok=0
+	check "3. out of a device that is no switch port" $ok "$([ $ok = 1 ] && echo taken || echo "refused: $(why)")"
+else
+	echo "SKIP: 3. out of a device that is no switch port: no dummy device (kmod-dummy)"
+fi
 
 if [ -n "$(ip route show $NET)" ]; then
 	ip route add $WIDE via $NOWHERE dev $BR.10; sleep 1

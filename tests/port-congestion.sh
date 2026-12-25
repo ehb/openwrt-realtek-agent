@@ -122,9 +122,11 @@ check "1. the bursts alone" $ok "$(lost)"
 mausezahn "$P1" -q -c 0 -p 1400 -a $A -b $B -A 198.18.77.1 -B 198.18.77.2 -t udp "sp=7,dp=9" >/dev/null 2>&1 & LOAD=$!
 sleep 3
 t=$(tx "$P1"); r=$(rx "$P2"); sleep 6; t=$(($(tx "$P1") - t)); r=$(($(rx "$P2") - r))
-[ "$t" -gt $((r * 3 / 2)) ] && ok=1 || ok=0
+# 10 Mbit/s are about 850 of these frames per second
+[ "$r" -ge 3000 ] && [ "$t" -gt $((r * 3 / 2)) ] && ok=1 || ok=0
 check "2. the slow port gets more than it can send" $ok "sent $t, arrived $r in 6 s"
-[ $ok = 1 ] || echo "NOTE: 2. the CPU does not send enough to fill the buffer"
+if [ "$r" -lt 3000 ]; then echo "NOTE: 2. the port sends far less than 10 Mbit/s, see port-speeds.sh"
+elif [ $ok = 0 ]; then echo "NOTE: 2. the CPU does not send enough to fill the buffer"; fi
 
 bursts; arrived
 check "3. the same while another port is full" $ok "$(lost)"

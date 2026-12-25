@@ -97,7 +97,7 @@ load() {	# <destination>: for SEC seconds; sets FPS, frames per second that arri
 	sleep $SEC
 	a=$(($(rx tcr_a) - a)); b=$(($(rx tcr_b) - b)); t=$(($(up) - t))
 	kill $MZ 2>/dev/null; wait $MZ 2>/dev/null; sleep 1
-	FPS=$((a * 100 / t)); OTH=$((b * 100 / t))
+	FPS=$((a * 100 / t)); OTH=$((b * 100 / t)); FRAMES=$a
 }
 kbit() { echo $(($1 * 1046 * 8 / 1000)); }	# <frames per second>: 1042 bytes and the FCS
 near() { [ "$1" -ge $(($2 * 70 / 100)) ] && [ "$1" -le $(($2 * 130 / 100)) ]; }	# <measured> <limit>
@@ -152,8 +152,10 @@ if rule 1 matchall action police rate ${KBIT}kbit burst 16k; then
 	unrule 1
 	for r in 8 16777376; do	# below 16 kbit/s, and 160 kbit/s more than 16 or 20 bits hold in that unit
 		if rule 1 matchall action police rate ${r}kbit burst 16k; then
-			load $M2; k=$(kbit "$FPS")
-			if [ $r = 8 ]; then [ "$FPS" -le 3 ] && ok=1 || ok=0; else [ "$k" -ge $((KBIT * 2)) ] && ok=1 || ok=0; fi
+			# 8 kbit/s are 10 frames in 10 s, and 16 kbit/s 19: fewer than one per second needs the longer look
+			if [ $r = 8 ]; then SEC=10 load $M2; else load $M2; fi
+			k=$(kbit "$FPS")
+			if [ $r = 8 ]; then [ "$FRAMES" -le 13 ] && ok=1 || ok=0; k="$FRAMES frames in 10 s,  $k"; else [ "$k" -ge $((KBIT * 2)) ] && ok=1 || ok=0; fi
 			check "2c. matchall police with $r kbit/s" $ok "$k kbit/s"
 			unrule 1
 		else refused "2c. matchall police with $r kbit/s"; fi

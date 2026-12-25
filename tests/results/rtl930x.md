@@ -20,16 +20,19 @@ should be, by 1052fed55.
 |---|---|---|---|
 | `l3-vlan-separation` | 7/13 | 2, 3, 4, 6, 7, 9 | the router MAC address counts in every VLAN, so the switch also routes from VLANs that are only bridged. mensi has a fix |
 | `l3-standalone-vlan-routing`, `l3-isolation` | 1/3, 3/4 | 2; 3 | a trap for moved static addresses also takes the frames of the CPU's own (ee34bf3d0). mensi has a fix |
-| `port-congestion`, `qos-ets-qtbf`, `qos-prio`, `qos-red`, `tc-redirect` | 1/3, abort | 1, 3; 8 | next to nothing gets through a port at 10 Mbit/s, although the link is up. Not looked at yet |
+| `port-congestion`, `qos-prio`, `qos-red`, `tc-redirect` | 1/3, abort | 1, 3; 8 | long frames to a port at 10 Mbit/s hardly arrive (`port-congestion`: 10463 sent, 0 arrived), while a ping passes. Not understood yet, `port-speeds.sh` is there to find out. The PHY is an RTL8224; openwrt#27787 is about one at 10 Mbit/s as well |
 | `l3-gateway-idle` | 4/6 | 3, 6 | a third to a half of the stream is lost, where RTL838x hands it to the CPU. Perhaps openwrt#27753 |
-| `l3-ipv4-host-route` | 2/8 | 2 to 6 | the routes trap. Not looked at yet |
+| `l3-ipv4-host-route` | 2/8 | 2 to 6 | the routes trap, the driver leaves direct host routes to RTL83xx. mensi has a fix |
 | `l3-ipv6-host-route` | 8/10 | 8 | without a free router MAC address the shorter route takes the packets, to the wrong router |
-| `lag-hw` | 14/16 | 11b; 11c | with layer3+4 nothing arrives; with layer2 all stations use one member. Patches exist, not tested on this family |
-| `tc-mirror` | 5/13 | 2, 5, 7 to 10 | the copy of an untagged frame carries a tag with VLAN 1, as on RTL931x. A patch exists, not tested on this family |
+| `lag-hw` | 14/16 | 11b; 11c | with layer3+4 nothing arrives; with layer2 all stations use one member. 11c passes with a patch (mensi tested it). 11b should need openwrt#27818 as well: the bond in software is a port of another driver, see `bridge-foreign-port` |
+| `tc-mirror` | 5/13 | 2, 5, 7 to 10 | the copy of an untagged frame carries a tag with VLAN 1, as on RTL931x. A patch fixes it, 11/13 (mensi tested it) |
 | `tc-flower` | 54/70 | A2 | a trapped frame does not reach the other ports, openwrt#27863 |
 | `tc-flower` | | K `ip_proto` | a rule for a protocol leaves out the later fragments. Not looked at yet |
 | `tc-flower-many` | 7/10 | X1 | the fourth rule of a port is refused. Not looked at yet |
 | `host-delivery` | 16/38 | 3d to 8d | PTP does not reach a bridge port. Not looked at yet |
+
+**Faults of the tests, changed since:** `qos-ets-qtbf` aborted because it sent its first ping while the links were still down, and `tc-sample` was
+skipped because `tc-offload-off` had left a rule on the port. `port-congestion` 2 passed although nothing arrived at all.
 
 **Red as on [RTL838x](rtl838x.md), for the reasons given there:** `bridge-ageing` 2, 3, `bridge-ageing-range` 2, `bridge-fdb-flush` 1, 2,
 `bridge-foreign-port` 1, 2, `bridge-multicast` M2, `bridge-port-vlan-upper` 1 to 5, `bridge-vrrp` 1, 3, 5, `host-delivery` a, b, e,

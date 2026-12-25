@@ -127,7 +127,7 @@ ip route add 203.0.113.0/24 via 198.51.100.2 dev $BR.10
 ip -6 route add 2001:db8:99::/64 via 2001:db8:10::2 dev $BR.10
 
 stream() {	# <4 or 6> <first case number> <prefix> <destination> <gateway>
-	local f=$1 n=$2 i s h0 g0 c0 sent got cpu
+	local f=$1 n=$2 i s h0 g0 c0 sent got cpu ran=0
 	for i in $(seq 1 20); do [ -n "${NOHW:-}" ] || [ "$(state "$f" "$3")" = rt_offload ] && break; sleep 1; done
 	s=$(state "$f" "$3")
 	if [ -z "${NOHW:-}" ] && [ -z "$s" ]; then
@@ -138,12 +138,14 @@ stream() {	# <4 or 6> <first case number> <prefix> <destination> <gateway>
 	h0=$(txcl); g0=$(rxgw); c0=$(txcpu)
 	ip netns exec idle_cl ping "-$f" -i 0.02 -w "$DUR" -q "$4" >/dev/null 2>&1 & PP=$!
 	wait $PP; PP=
-	sleep 1
+	sleep 4	# RTL931x reads its counters every 3 s
 	sent=$(($(txcl) - h0)); got=$(($(rxgw) - g0)); cpu=$(($(txcpu) - c0))
+	# ping ends at the first ICMP error, and a short stream proves nothing about ageing. RTL8380 sends 33 per second
+	[ "$sent" -ge $((DUR * 20)) ] && ran=1
 	check "$((n + 1)). the CPU routed no more than 2 % of the stream (IPv$f)" \
-		"$([ -n "${NOHW:-}" ] || [ $((cpu * 50)) -le "$sent" ] && echo 1 || echo 0)" "sent=$sent cpu=$cpu"
+		"$([ $ran = 1 ] && { [ -n "${NOHW:-}" ] || [ $((cpu * 50)) -le "$sent" ]; } && echo 1 || echo 0)" "sent=$sent cpu=$cpu"
 	# Both counts hold a few ARP or neighbour messages beside the stream
-	check "$((n + 2)). the gateway lost no more than 1 % (IPv$f)" "$([ $((got * 100)) -ge $((sent * 99)) ] && echo 1 || echo 0)" \
+	check "$((n + 2)). the gateway lost no more than 1 % (IPv$f)" "$([ $ran = 1 ] && [ $((got * 100)) -ge $((sent * 99)) ] && echo 1 || echo 0)" \
 		"sent=$sent got=$got"
 	for i in $(seq 1 15); do [ "$(nud "$f" "$5")" = STALE ] && break; sleep 1; done
 	echo "NOTE: IPv$f gateway $(nud "$f" "$5") ${i} s after the stream (STALE: in use only while the switch routes to it)"

@@ -180,8 +180,8 @@ lack() { miss="$miss
 #   $1, for $2"; }
 command -v tcpdump >/dev/null 2>&1 || lack tcpdump "most tests"
 command -v mausezahn >/dev/null 2>&1 || lack mausezahn "most tests"
-command -v tc >/dev/null 2>&1 || lack "tc-full or tc-tiny" "tc-flower, tc-flower-many, tc-flower-lag, tc-lastused, tc-mirror, tc-redirect, tc-offload-off, tc-rate, tc-vs-l3, qos-ets-qtbf, qos-prio, port-congestion, qos-red, bridge-basics"
-command -v ethtool >/dev/null 2>&1 || lack ethtool-full "eth-tx-reclaim, cpu-forward-rate, port-pause, tc-flower, tc-offload-off, qos-ets-qtbf, qos-prio, port-congestion, qos-red"
+command -v tc >/dev/null 2>&1 || lack "tc-full or tc-tiny" "tc-flower, tc-flower-many, tc-flower-lag, tc-lastused, tc-mirror, tc-redirect, tc-offload-off, tc-rate, tc-vs-l3, qos-ets-qtbf, qos-prio, port-congestion, qos-red, bridge-basics, l3-mtu"
+command -v ethtool >/dev/null 2>&1 || lack ethtool-full "eth-tx-reclaim, cpu-forward-rate, port-pause, port-speeds, tc-flower, tc-offload-off, qos-ets-qtbf, qos-prio, port-congestion, qos-red"
 have_mod bonding || lack kmod-bonding "lag-hw, lag-multicast, bridge-basics, port-separation, lag-static-fdb, tc-flower-lag, fdb-dump, bridge-hairpin (5), l3-lag"
 command -v ptp4l >/dev/null 2>&1 || lack linuxptp "ptp-hwtstamp"
 have_mod macvlan || lack kmod-macvlan "host-delivery, fdb-cross-db-vlan, bridge-vrrp, bridge-port-vlan-upper, l2-bucket, tc-rate, qos-prio, tc-actions (8a, 8b)"
@@ -189,9 +189,15 @@ have_mod dummy || lack kmod-dummy "bridge-foreign-port, l3-bridge-vid, l3-ipv6-h
 have_mod cls_flower || lack kmod-sched-flower "bridge-vrrp (6), bridge-port-vlan-upper (3c, 3d), tc-flower, tc-flower-many, tc-flower-lag, tc-lastused, tc-redirect, tc-offload-off, tc-rate, tc-vs-l3, bridge-basics"
 command -v socat >/dev/null 2>&1 || lack socat "tc-sample l3-vlan-many"
 have_mod act_sample || lack kmod-sched-act-sample "tc-sample"
+command -v devlink >/dev/null 2>&1 || lack devlink "l3-flowtable"
+command -v iperf3 >/dev/null 2>&1 || lack iperf3 "l3-flowtable (8)"
+command -v nft >/dev/null 2>&1 || lack nftables "l3-flowtable, nft-order"
+have_mod em_cmp || lack kmod-sched "l3-mtu"
 have_mod nft_flow_offload || lack kmod-nft-offload "l3-flowtable"
 have_mod nft_fwd_netdev || lack kmod-nft-netdev "nft-order"
 have_mod sch_tbf || lack kmod-sched-core "tc-rate, port-congestion, qos-ets-qtbf"
+have_mod sch_prio || lack kmod-sched-prio "port-congestion, qos-red"
+have_mod act_police || lack kmod-sched-act-police "tc-rate, tc-actions (15), bridge-vrrp (6)"
 have_mod sch_ets || lack kmod-sched-ets "qos-ets-qtbf, qos-prio, qos-red (6)"
 command -v dcb >/dev/null 2>&1 || lack "dcb (and CONFIG_DCB)" "qos-prio"
 have_mod sch_red || lack kmod-sched-red "qos-red"
@@ -213,6 +219,7 @@ list() {
 	echo "bridge-wire-rate 2 $R1 $P1 $R2 $P2 $R3 $P3"
 	echo "bridge-vlan-leave 2 $R1 $P1 $R2 $P2 $R3 $P3"
 	echo "port-pause 2 $R1 $P1 $R2 $P2"
+	echo "port-speeds 2 $P1 $R1 $R2 $P2"
 	echo "ptp-hwtstamp 2 $R1 $P1 $R2 $P2 $R3 $P3"
 	echo "bridge-hairpin 2 $R1 $P1 $R2 $P2"
 	echo "bridge-fdb-flush 2 $R1 $P1 $R2 $P2"
@@ -231,7 +238,6 @@ list() {
 	echo "l3-hw-contract 2 $R1 $P1 $R2 $P2"
 	echo "l3-ipv6-host-route 2 $R1 $P1 $R2 $P2"
 	echo "l3-ipv4-host-route 2 $R1 $P1 $R2 $P2"
-	echo "l3-ipv4-via-ipv6 2 $R1 $P1 $R2 $P2"
 	echo "l3-mtu 2 $R1 $P1 $R2 $P2"
 	echo "l3-lag 3 $R1 $P1 $R2 $P2 $R3 $P3"
 	echo "l3-forwarding-off 2 $R1 $P1 $R2 $P2"
@@ -248,7 +254,6 @@ list() {
 	echo "nft-order 2 $P1 $R1 $R2 $P2"
 	echo "tc-mirror 3 $P1 $R1 $R2 $P2 $R3 $P3"
 	echo "tc-redirect 2 $P1 $R1 $R2 $P2"
-	echo "tc-offload-off 2 $P1 $R1 $R2 $P2"
 	echo "tc-lastused 1 $P1 $R1"
 	echo "tc-sample 2 $P1 $R1 $R2 $P2"
 	echo "tc-actions 2 $P1 $R1 $R2 $P2"
@@ -260,7 +265,7 @@ list() {
 	echo "port-congestion 3 $R1 $P1 $R2 $P2 $R3 $P3"
 	echo "qos-red 3 $R1 $P1 $R2 $P2 $R3 $P3"
 	echo "two-bridges 3 $R1 $P1 $R2 $P2 $R3 $P3"
-	echo "l3-flowtable 2 $R1 $P1 $R2 $P2"
+	echo "l3-flowtable 2 $R1 $P1 $R2 $P2 $R3 $P3"
 	echo "l3-gateway-gone 2 $R1 $P1 $R2 $P2"
 	echo "l3-gateway-idle 2 $R1 $P1 $R2 $P2"
 	echo "l3-gateway-late 1 $R1 $P1"
@@ -270,6 +275,9 @@ list() {
 	echo "lag-static-fdb 3 $R1 $P1 $R2 $P2 $R3 $P3"
 	echo "tc-flower-lag 3 $R1 $P1 $R2 $P2 $R3 $P3"
 	echo "lag-multicast 3 $R1 $P1 $R2 $P2 $R3 $P3"
+	# A driver with the bugs these two look for keeps a rule or a route, which spoils every test after them
+	echo "l3-ipv4-via-ipv6 2 $R1 $P1 $R2 $P2"
+	echo "tc-offload-off 2 $P1 $R1 $R2 $P2"
 }
 
 # What a test has to leave as it was. Not the link state: tests bring ports up and may leave them so.
@@ -352,7 +360,7 @@ while read -r t need args <&3; do
 	grep -q '^ABORT' "$log" && res="ABORT ($(grep -m1 '^ABORT' "$log" | cut -c8-70))"
 	[ -n "$late" ] && res="TIME, $res"
 	[ "$k" != 0 ] && [ "$k" != "?" ] && res="KERNEL, $res"
-	case $res in ok) good=$((good + 1)) ;; SKIP*) skipped="$skipped $t" ;; *FAIL*) bad=$((bad + 1)) ;;
+	case $res in ok) good=$((good + 1)) ;; SKIP*) skipped="$skipped $t" ;; *FAIL*|KERNEL*|TIME*) bad=$((bad + 1)) ;;
 		*ABORT*) aborted=$((aborted + 1)) ;; *) bad=$((bad + 1)) ;; esac
 	[ "$ld" = 1 ] && [ "$(lockdep)" = 0 ] && { ld=0; res="$res, lockdep off from here on"; }
 	printf "%-28s %5s %5s %5s %5s %7s %5s %5s  %s\n" "$t" "$pass" "$fail" "$skip" "$note" "$k" "$l" "$s" "$res"

@@ -66,7 +66,7 @@ check() {	# <name> <ok> <detail>
 cleanup() {
 	trap "" INT TERM
 	[ -n "$TD" ] && kill "$TD" 2>/dev/null
-	rm -f "$CAP"
+	rm -f "$CAP" "$CAP.err"
 	for ns in qq_cu qq_pr; do ip netns del "$ns" 2>/dev/null || true; done
 	for _ in 1 2 3 4 5 6 7 8 9 10; do	# until the ports are back from the namespaces
 		[ -d "/sys/class/net/$P1" ] && [ -d "/sys/class/net/$P2" ] && break
@@ -89,7 +89,12 @@ dev_tx() { ip netns exec "$1" cat "/sys/class/net/$2/statistics/tx_packets"; }
 
 # Frames the CPU gets on the bridge ports: none, once the switch has learnt both ends. No promiscuous
 # mode (-p), which could change what the switch sends to the CPU.
-cpu_start() { tcpdump -p -l -n -i "$R1" -Q in >"$CAP" 2>/dev/null & TD=$!; sleep 2; }
+cpu_start() {	# "cpu=0" would prove nothing without a capture
+	: >"$CAP.err"	# the last one says "listening" as well
+	tcpdump -p -l -n -i "$R1" -Q in >"$CAP" 2>"$CAP.err" & TD=$!
+	for _ in $(seq 1 15); do grep -q listening "$CAP.err" && return; sleep 1; done
+	echo "ABORT: no capture on $R1: $(head -1 "$CAP.err")"; exit 1
+}
 cpu_stop() { sleep 1; kill "$TD" 2>/dev/null; wait "$TD" 2>/dev/null; TD=; CPU=$(grep -c "echo request" "$CAP"); }
 
 both_ways() {	# <name> <address> [ping options]: from the customer to the provider side and back

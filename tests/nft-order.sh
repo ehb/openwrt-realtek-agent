@@ -44,7 +44,6 @@ OFFLOAD="flags offload;"; THROUGH="fwd to \"$S2\""	# an offloaded accept is not 
 N=64	# addresses, 198.18.0.0 and up
 PASS=0
 FAIL=0
-REFUSED=0
 T=$(mktemp -d); TD=
 M1=02:00:00:00:0e:01; M2=02:00:00:00:0e:02
 H1MAC=$(cat "/sys/class/net/$H1/address")
@@ -80,7 +79,7 @@ EOF
 rule() { echo "add rule netdev nfo c ip daddr 198.18.0.$1/$2 $3"; }	# <first address> <prefix length> <verdict>
 commit() {	# the rules on stdin in one transaction, which nft takes as a whole or not at all
 	"$NFT" -f - 2>"$T/err" && return 0
-	REFUSED=$((REFUSED + 1)); return 1
+	cp "$T/err" "$T/refused"; echo x >>"$T/count"; return 1
 }
 probe() {	# one frame to each address from H1. The numbers that arrive at H2 go to $T/got, one line per copy
 	: >"$T/caperr"	# the last one says "listening" as well
@@ -102,6 +101,9 @@ model() {	# <first|last>: the rule that decides. "<number> <1 if it arrives>" fo
 }
 compare() {	# <name>
 	local r what
+	# An empty chain lets everything through, and the frames would only confirm that
+	case $1 in [1-5].*) "$NFT" list chain netdev nfo c 2>/dev/null | grep -q 'ip daddr' ||
+		{ echo "SKIP: $1: the driver took none of the rules: $(head -1 "$T/refused" 2>/dev/null | cut -c1-90)"; return; } ;; esac
 	probe; model first >"$T/want"; model last >"$T/last"
 	what="$("$NFT" list chain netdev nfo c 2>/dev/null | grep -c 'ip daddr') rules, order matters for $(diff "$T/want" "$T/last" | grep -c '^<')"
 	r=$(awk 'FILENAME == ARGV[1] {n[$1]++; next}
@@ -188,7 +190,7 @@ ip -n nfo_1 link del "$H1.10"
 
 "$NFT" delete table netdev nfo
 compare "6. the chain deleted"
-[ $REFUSED = 0 ] || echo "NOTE: $REFUSED transactions refused, the last with: $(head -1 "$T/err" | cut -c1-90)"
+[ ! -s "$T/count" ] || echo "NOTE: $(wc -l <"$T/count") transactions refused, the last with: $(head -1 "$T/refused" | cut -c1-90)"
 
 echo "SUMMARY: PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]

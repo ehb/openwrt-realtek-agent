@@ -57,7 +57,7 @@ cleanup() {
 	age 300 2>/dev/null	# the next bridge starts with what this one leaves
 	for b in $OTHER; do ip link set "${b%=*}" type bridge ageing_time "${b#*=}"; done
 	for p in "$S1" "$S2"; do ip link set "$p" nomaster 2>/dev/null; done
-	ip link del $BR 2>/dev/null
+	ip link del $BR 2>/dev/null; ip link del br_agr_o 2>/dev/null
 	rm -rf "${T:?}"
 }
 trap cleanup EXIT
@@ -91,7 +91,9 @@ others() {	# take the other ports of this switch out of the way of a long time
 		p=${p##*/}
 		[ "$(cat "/sys/class/net/$p/phys_switch_id" 2>/dev/null)" = "$id" ] || continue
 		if [ ! -e "/sys/class/net/$p/master" ]; then
-			if [ -n "$(ip -4 -o addr show dev "$p")" ] || ! ip link set "$p" master br_agr_o 2>/dev/null; then
+			# not a port somebody uses: with an address, or with a VLAN device on it
+			if [ -n "$(ip -o addr show dev "$p" scope global)" ] || ls -d "/sys/class/net/$p"/upper_* >/dev/null 2>&1 ||
+				! ip link set "$p" master br_agr_o 2>/dev/null; then
 				echo "NOTE: $p may keep a shorter time, then cases 3 and 4 prove nothing"
 				continue
 			fi

@@ -53,6 +53,13 @@ Source `lib.sh` and call `need_link <port> <namespace>:<port> ...` with **all** 
 namespaces. A switch port shows its old link for up to a second after the far end moved, so its own `carrier` is not enough.
 A test that changes the speed or the flow control of a port calls `link_save` before and `link_restore` in its cleanup.
 
+A verdict has to rest on something that was seen:
+
+- "Nothing arrived" and "the CPU saw nothing" need a capture that runs: wait for `listening`, ABORT without it, and let a
+  control case see something in the same capture. Check that the frames were sent, too.
+- A set-up the driver refuses is a SKIP. If it takes none of the rules of a test, the whole test is one, not green.
+- Wait up to 5 s for a port counter in sysfs. RTL931x reads them every 3 s.
+
 A case that is meant to catch the switch has to pass where Linux does all the work, then fail on plain main and pass
 with the fix. `veth.sh` runs a test or `run-all` on veth pairs on any Linux machine, as root, in namespaces of its own,
 with `NOHW=1`:
@@ -71,6 +78,7 @@ without arguments a script prints its usage.
 | `bridge-wire-rate.sh` | 2, better 3 | Frames of 64, 512 and 1518 bytes at the rate of the cable, none lost, and two senders for one port keep it full. RTL838x sends them with its packet generator, elsewhere the CPU sends a few |
 | `bridge-vlan-leave.sh` | 2, better 3 | A port that leaves a VLAN: the switch forgets what it learnt on it there, and nothing else, so a host that has moved gets its frames |
 | `port-pause.sh` | 2 | A congested port sends pause frames, or none, and a sender obeys them, or not, as `ethtool -A` says and not as the PHYs have negotiated. Needs `ethtool-full` |
+| `port-speeds.sh` | `<h1> <s1> <s2> <h2>` | Frames of every length and short bursts pass a port at 100 and at 10 Mbit/s. Run it first when a test that makes a port slow is red |
 | `bridge-fdb-flush.sh` | 2 | Flushing the FDB of a bridge port, of one of its VLANs or of the whole bridge also makes the switch forget what it learnt, and nothing else (RSTP daemons rely on it) |
 | `bridge-hairpin.sh` | 2 | `hairpin on` of a bridge port: known, unknown, broadcast and multicast frames come back out of the port they came in on, once, with and without VLANs; not when it is off, isolated or out of the bridge; a LAG does it or refuses |
 | `bridge-port-vlan-upper.sh` | `<s1> <h1> <s2> <h2>` | A VLAN device on a port of a VLAN-unaware bridge gets its frames and the bridge does not, whichever came first; also with a MAC of its own, in a second bridge, down and gone |
@@ -90,7 +98,7 @@ without arguments a script prints its usage.
 | `fdb-cross-db-vlan.sh` | `<port> <port>` | Tagged host entries of a port and of its bridge: none left over, none removed for the other |
 | `l2-bucket.sh` | 2 | More addresses in one bucket of the L2 table than it and the CAM take: all get their frames, move and are flushed; the same for the addresses of standalone ports |
 | `fdb-dump.sh` | 3 | `bridge fdb show` lists every address of a port once: 1000 static ones, 900 learned ones on each of two ports, and those behind a bond; prints how long the list takes |
-| `l3-hw-contract.sh` | 2 | IPv4 and IPv6 routed by the switch: TTL, Time Exceeded, frames for another MAC address are bridged, longest prefix in any order |
+| `l3-hw-contract.sh` | 2 | IPv4 and IPv6 routed by the switch: TTL, Time Exceeded, frames for another MAC address are bridged, the longest prefix wins, a changed router MAC |
 | `l3-ipv6-host-route.sh` | 2 | IPv6 host routes to a device, without a gateway: forwarded by the switch in both directions, and nothing left once deleted |
 | `l3-ipv4-host-route.sh` | 2 | The same for IPv4 (openwrt#27702), and a host route that moves from one device to another |
 | `l3-ipv4-via-ipv6.sh` | 2 | IPv4 routes with an IPv6 gateway are taken and work, also after a better route is deleted. Reboot when it fails: the driver may hold the bridge of the test for good |
@@ -145,14 +153,13 @@ routing test is skipped when the driver leaves no flag (`rt_offload`, `rt_trap`)
 
 ## Packages
 
-- All: `bash`, `ip-full`, `ip-bridge`, `gawk`, `diffutils`. All that send: `iputils-ping`, `tcpdump`, `mausezahn`.
-- `host-delivery`, `fdb-cross-db-vlan`: `kmod-macvlan`. `bridge-foreign-port`, `l3-bridge-vid`: `kmod-dummy`. `lag-hw`, `lag-multicast`, `bridge-basics` (L5), `port-separation` (8b), `bridge-hairpin` (5), `fdb-dump` (B1, B2), `l3-lag`: `kmod-bonding`. `tc-vs-l3`,
-  `bridge-basics` (L4): `tc-tiny` or `tc-full`, `kmod-sched-core`, `kmod-sched-flower`.
-- `bridge-wire-rate`, `tc-rate` (7), `cpu-forward-rate`: `devmem` (busybox) on RTL838x, `bridge-wire-rate` also `ethtool-full`.
-- `tc-mirror`: `tc-tiny` or `tc-full`, `kmod-sched-core`. `qos-prio`: `tc-tiny` or `tc-full`, `ethtool-full`, `kmod-macvlan`,
-  `kmod-sched-ets`, and for the DSCP cases `dcb` with `CONFIG_KERNEL_DCB=y`.
-- `qos-ets-qtbf`: `tc-tiny` or `tc-full`, `ethtool-full`, `kmod-vrf`, `kmod-sched-core`, `kmod-sched-ets`, and
-  `CONFIG_NET_L3_MASTER_DEV=y`.
+`run-all.sh` starts with a list of what it does not find, and which tests need it. An image for all of them:
+
+- `bash`, `ip-full`, `ip-bridge`, `gawk`, `diffutils`, `iputils-ping`, `tcpdump`, `mausezahn`, `ethtool-full`, `tc-full` or `tc-tiny`, `dcb`, `devlink`,
+  `iperf3`, `linuxptp`, `nftables`, `socat`, and `devmem` (busybox) on RTL838x
+- `kmod-bonding`, `kmod-dummy`, `kmod-macvlan`, `kmod-vrf`, `kmod-nft-netdev`, `kmod-nft-offload`
+- `kmod-sched`, `kmod-sched-core`, `kmod-sched-flower`, `kmod-sched-ets`, `kmod-sched-prio`, `kmod-sched-red`, `kmod-sched-act-police`, `kmod-sched-act-sample`
+- `CONFIG_KERNEL_DCB=y`, `CONFIG_NET_L3_MASTER_DEV=y`
 
 ## Other families and drivers
 

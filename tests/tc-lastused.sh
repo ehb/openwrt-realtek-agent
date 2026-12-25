@@ -15,6 +15,7 @@
 #   NOHW=1: rule with skip_hw (reference run on a veth pair)
 set -u
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+. "$(dirname "$0")/lib.sh" || exit 1
 
 H=${1:-}; S=${2:-}
 if [ -z "$S" ]; then
@@ -77,7 +78,7 @@ sleep 1
 BORN=$(up)
 tc qdisc add dev "$S" clsact 2>"$T/err" &&
 	tc filter add dev "$S" ingress pref 1 protocol ip flower $SKIP dst_ip $HIT action drop 2>>"$T/err" ||
-	{ echo "ABORT: no rule on $S: $(grep -v '^We have an error' "$T/err" | grep . | head -n1 | cut -c1-90)"; exit 1; }
+	{ echo "SKIP: the driver takes no flower rule: $(grep -v '^We have an error' "$T/err" | grep . | head -n1 | cut -c1-90)"; exit 0; }
 
 sleep 4; look
 [ "$OLD" -ge 3 ] && [ $((OLD - USED)) -le 1 ] && [ "$N" = 0 ] && ok=1 || ok=0

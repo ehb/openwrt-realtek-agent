@@ -159,8 +159,13 @@ if ! tc filter add dev "$S1" ingress pref 1 protocol ip flower dst_ip 192.0.2.99
 	echo "ABORT: no flower rule possible: $(head -1 "$T/err")"; exit 1
 fi
 del 1
-ip netns exec tcf_2 tcpdump -i "$H2" -Q in -s 200 -w "$T/cap" 2>/dev/null & TD=$!
-sleep 3
+# The simplest rule there is. Without it only the controls would be left, and they pass on every driver
+CASE="a drop rule for one address"
+rule 1 ip dst_ip 192.0.2.99 action drop || { echo "SKIP: the driver takes no flower rule: $(grep -v '^We have an error' "$T/err" | head -1 | cut -c1-90)"; exit 0; }
+del 1
+ip netns exec tcf_2 tcpdump -i "$H2" -Q in -s 200 -w "$T/cap" 2>"$T/caperr" & TD=$!
+for _ in $(seq 1 15); do grep -q listening "$T/caperr" && break; sleep 1; done
+grep -q listening "$T/caperr" || { echo "ABORT: no capture: $(head -1 "$T/caperr")"; exit 1; }
 for n in 100 101; do bridge fdb add $M2 dev "$S2" master static vlan $n; done; bridge fdb add $M2 dev "$S2" master static vlan 1
 
 CASE="K. none (control)"; yes; yes type=86dd; yes type=0806; yes type=88b5; yes proto=6; yes proto=1
@@ -322,6 +327,8 @@ if [ -z "${NOHW:-}" ] && rule 1 ip dst_ip 198.51.100.2 action trap; then
 	a=$(swtx); yes; sleep 1; b=$(swtx)
 	if [ "$a" != none ]; then
 		[ $((b - a)) -ge 1 ] && echo "$ID;$CASE;seen by the CPU;ok" >>"$T/expect" || echo "$ID;$CASE;seen by the CPU;bad" >>"$T/expect"
+	else
+		echo "A2. trap: \"ethtool -S $S2\" has no tx_packets, so it is not known who forwarded" >>"$T/notes"
 	fi
 	yes dip=198.51.100.3
 	del 1
@@ -329,8 +336,9 @@ fi
 
 CASE="A3. a copy to $S2"	# of a frame that stays on S1 otherwise: its destination is there
 bridge fdb add 02:00:00:00:0c:33 dev "$S1" master static vlan 1
-send "$(frame dst=02:00:00:00:0c:33)"; ID=$((ID + 1)); expect "without the rule" 0
 if rule 1 ip dst_ip 198.51.100.2 action mirred egress mirror dev "$S2"; then
+	del 1; send "$(frame dst=02:00:00:00:0c:33)"; ID=$((ID + 1)); expect "without the rule" 0
+	rule 1 ip dst_ip 198.51.100.2 action mirred egress mirror dev "$S2"
 	send "$(frame dst=02:00:00:00:0c:33)"; ID=$((ID + 1)); expect "the copy" 1
 	send "$(frame dst=02:00:00:00:0c:33 dip=198.51.100.3)"; ID=$((ID + 1)); expect "no copy of others" 0
 	del 1

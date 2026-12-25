@@ -69,7 +69,7 @@ state() { ip route show 203.0.113.0/24 | grep -o "rt_offload_failed\|rt_offload\
 tx_pkt() { cat "/sys/class/net/$1/statistics/tx_packets"; }
 iso_drops() {
 	[ -r "$DROPS" ] || { echo 0; return; }
-	awk '$1 ~ /^PORT_ISOLATION(_DROP)?$/ {print $2; exit}' "$DROPS"	# the RTL838x name has the _DROP
+	awk -F': *' '$1 ~ /^PORT_ISOLATION(_DROP)?$/ {print $2; exit}' "$DROPS"	# the RTL838x name has the _DROP
 }
 
 cleanup() {

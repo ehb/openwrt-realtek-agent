@@ -99,6 +99,9 @@ drop() {	# <device> <address> [<MAC>]
 }
 
 echo "# tc-flower-lag on $R1-$P1 / $R2-$P2 / $R3-$P3 ($(uname -r), $(date '+%F %T')), copies of X Y Z into $R1 / $R2"
+tc qdisc add dev "$R1" clsact || { echo "ABORT: no clsact (kmod-sched)"; exit 1; }
+drop "$R1" $X || { echo "SKIP: the driver takes no flower rule: $(grep -v '^We have an error' "$T/err" | head -1 | cut -c1-90)"; exit 0; }
+tc qdisc del dev "$R1" clsact
 for p in "$R1" "$R2"; do ip link set "$p" down; done	# a bond takes only ports that are down
 ip link add $BOND type bond mode balance-xor miimon 100 xmit_hash_policy layer2+3 ||
 	{ echo "ABORT: cannot create a bond (kmod-bonding)"; exit 1; }

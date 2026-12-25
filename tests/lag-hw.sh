@@ -109,11 +109,16 @@ wait_link() { linked "$R1" "$R2" "$R3" "lag_pe:$P1" "lag_pe:$P2" "lag_cl:$P3" &&
 # $! would be the shell around the function, and tcpdump would outlive the kill.
 WHAT=icmp; LINE="echo request"	# what cap_start captures and cap_stop counts
 cap_start() {
-	ip netns exec lag_pe tcpdump -l -n -i "$P1" -Q in "$WHAT" >"$T/p1" 2>/dev/null & TDS=$!
-	ip netns exec lag_pe tcpdump -l -n -i "$P2" -Q in "$WHAT" >"$T/p2" 2>/dev/null & TDS="$TDS $!"
-	ip netns exec lag_cl tcpdump -l -n -i "$P3" -Q in "$WHAT" >"$T/p3" 2>/dev/null & TDS="$TDS $!"
-	tcpdump -p -l -n -i "$R3" -Q in "$WHAT" >"$T/cpu" 2>/dev/null & TDS="$TDS $!"
-	sleep 3
+	local e
+	for e in e1 e2 e3 e4; do : >"$T/$e"; done	# the last ones say "listening" as well
+	ip netns exec lag_pe tcpdump -l -n -i "$P1" -Q in "$WHAT" >"$T/p1" 2>"$T/e1" & TDS=$!
+	ip netns exec lag_pe tcpdump -l -n -i "$P2" -Q in "$WHAT" >"$T/p2" 2>"$T/e2" & TDS="$TDS $!"
+	ip netns exec lag_cl tcpdump -l -n -i "$P3" -Q in "$WHAT" >"$T/p3" 2>"$T/e3" & TDS="$TDS $!"
+	tcpdump -p -l -n -i "$R3" -Q in "$WHAT" >"$T/cpu" 2>"$T/e4" & TDS="$TDS $!"
+	# without a link there is nothing to listen to
+	for e in e1 e2 e3 e4; do for _ in $(seq 1 15); do grep -q "listening\|not up" "$T/$e" && break; sleep 1; done; done
+	# "cpu=0" would prove nothing without this one
+	grep -q listening "$T/e4" || { echo "ABORT: no capture on $R3: $(head -1 "$T/e4")"; exit 1; }
 }
 cap_stop() {
 	sleep 1

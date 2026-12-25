@@ -154,7 +154,6 @@ ip route add 203.0.113.0/24 via 198.51.100.2 dev $BR.30
 ip netns exec mv_host ping -c 3 -W 1 192.0.2.1 >/dev/null || { echo "ABORT: the host on $P1 does not reach the router"; exit 1; }
 ip netns exec mv_gw ping -c 3 -W 1 198.51.100.1 >/dev/null || { echo "ABORT: the gateway on $P2 does not reach the router"; exit 1; }
 sleep 2
-NUD=$(ip neigh show 198.51.100.2 dev $BR.30)
 
 need_offload
 send
@@ -162,6 +161,7 @@ send
 check "1. gateway on $R2" "$ok" "gw=$GOT/$N cpu_tx=$CPU route=$(state)"
 
 # The move: same MAC and address on P3. Only the gateway sends; the router asks nothing.
+NUD=$(ip neigh show 198.51.100.2 dev $BR.30)
 ip -n mv_gw addr del 198.51.100.2/24 dev "$P2"
 ip -n mv_gw addr add 198.51.100.2/24 dev "$P3"
 ip -n mv_gw route replace default via 198.51.100.1

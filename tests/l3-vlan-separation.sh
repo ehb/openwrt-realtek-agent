@@ -87,7 +87,8 @@ send() {	# <client device>: N echo requests through it, sets SENT, GOT and CPU (
 	ip netns exec sep_cl ping -S 200000 -c "$N" -i 0.05 -W 1 -q -I "$1" $DST >/dev/null 2>&1 || true
 	sleep 1
 	e1=$(echos)
-	GOT=$((e1 - e0)); CPU=$(($(tx) - c0)); SENT=$(($(left "$1") - s0))
+	GOT=$((e1 - e0)); CPU=$(($(tx) - c0))
+	for _ in 1 2 3 4 5; do SENT=$(($(left "$1") - s0)); [ "$SENT" -ge "$N" ] && break; sleep 1; done	# RTL931x reads its counters every 3 s
 }
 
 # The switch has to do the routing, or the test says nothing about it. A driver that offloads no routes leaves no

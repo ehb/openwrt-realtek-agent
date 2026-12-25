@@ -98,7 +98,12 @@ echo "# lag-static-fdb on $R1-$P1 / $R2-$P2 / $R3-$P3 ($(uname -r), $(date '+%F 
 for p in "$R1" "$R2"; do ip link set "$p" down; done	# a bond takes only ports that are down
 ip link add lsf_bond type bond mode balance-xor miimon 100 xmit_hash_policy layer2+3 ||
 	{ echo "ABORT: cannot create a bond (kmod-bonding)"; exit 1; }
-for p in "$R1" "$R2"; do ip link set "$p" master lsf_bond || { echo "ABORT: $p does not join the bond"; exit 1; }; done
+for p in "$R1" "$R2"; do
+	ip link set "$p" master lsf_bond 2>>"$T/join" || { echo "ABORT: $p does not join the bond: $(tail -1 "$T/join")"; exit 1; }
+done
+if [ -z "${NOHW:-}" ] && grep -qi "not supported" "$T/join"; then
+	echo "SKIP: the driver leaves this bond to the CPU: $(grep -i "not supported" "$T/join" | head -1 | cut -c1-90)"; exit 0
+fi
 ip link add $BR type bridge vlan_filtering 0 mcast_snooping 0
 ip link set lsf_bond master $BR; ip link set "$R3" master $BR
 for p in "$R1" "$R2" "$R3" lsf_bond $BR; do ip link set "$p" up; done

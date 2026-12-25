@@ -99,9 +99,14 @@ speak() { send "$1" "$2" $M $BC 2 "$TAG"; sleep 1; }	# <host> <port>: M, or its 
 count() { grep -c "$FROM > $2," "$T/$1"; }	# <host> <destination>
 
 listen() {
-	ip netns exec tb_2 tcpdump -l -n -e -i "$P2" -Q in "ether src $FROM" >"$T/2" 2>/dev/null & TDS=$!
-	ip netns exec tb_3 tcpdump -l -n -e -i "$P3" -Q in "ether src $FROM" >"$T/3" 2>/dev/null & TDS="$TDS $!"
-	sleep 2
+	local n
+	: >"$T/e2"; : >"$T/e3"	# the last ones say "listening" as well
+	ip netns exec tb_2 tcpdump -l -n -e -i "$P2" -Q in "ether src $FROM" >"$T/2" 2>"$T/e2" & TDS=$!
+	ip netns exec tb_3 tcpdump -l -n -e -i "$P3" -Q in "ether src $FROM" >"$T/3" 2>"$T/e3" & TDS="$TDS $!"
+	for n in 2 3; do	# "nothing in the other bridge" would prove nothing without a capture
+		for _ in $(seq 1 15); do grep -q listening "$T/e$n" && break; sleep 1; done
+		grep -q listening "$T/e$n" || { echo "ABORT: no capture: $(head -1 "$T/e$n")"; exit 1; }
+	done
 }
 hush() {
 	local x

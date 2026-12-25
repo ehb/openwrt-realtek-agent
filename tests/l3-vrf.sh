@@ -87,8 +87,10 @@ trap "exit 130" INT TERM
 # (what the CPU sent towards the gateway)
 pings() {
 	local a td
-	ip netns exec l3v_gw tcpdump -p -l -n -i "$P1" "dst host $1 and (icmp or icmp6)" >"$T/req" 2>/dev/null & td=$!
-	sleep 1
+	: >"$T/req.err"	# the last one says "listening" as well
+	ip netns exec l3v_gw tcpdump -p -l -n -i "$P1" "dst host $1 and (icmp or icmp6)" >"$T/req" 2>"$T/req.err" & td=$!
+	for _ in $(seq 1 15); do grep -q listening "$T/req.err" && break; sleep 1; done
+	grep -q listening "$T/req.err" || { echo "ABORT: no capture at the gateway: $(head -1 "$T/req.err")"; exit 1; }
 	a=$(cat "/sys/class/net/$BR.10/statistics/tx_packets")
 	rx=$(ip netns exec l3v_cl ping -c $N -i 0.1 -W 1 "$1" 2>&1 |
 		awk -F', ' '/received/{gsub(/[^0-9]/,"",$2); print $2 + 0; f = 1} END{if (!f) print 0}')
@@ -102,8 +104,8 @@ forwarded() {	# <number> <name>: both families forwarded, and by the switch
 	for d in $DST4 $DST6; do
 		case $d in *:*) f=$(flag -6 $NET6) ;; *) f=$(flag -4 $NET4) ;; esac
 		pings "$d"
-		[ "$rx" = $N ] && { [ -n "${NOHW:-}" ] || [ "$cpu" -le $MAXCPU ]; } && ok=1 || ok=0
-		check "$1$x. $2" $ok "answers $rx/$N, $([ "$cpu" -le $MAXCPU ] && echo "by the switch" || echo "by the CPU"), ${f:-no flag}"
+		[ "$rx" = $N ] && [ "$req" -ge $N ] && { [ -n "${NOHW:-}" ] || [ "$cpu" -le $MAXCPU ]; } && ok=1 || ok=0
+		check "$1$x. $2" $ok "answers $rx/$N, requests at the gateway $req/$N, $([ "$cpu" -le $MAXCPU ] && echo "by the switch" || echo "by the CPU"), ${f:-no flag}"
 		x=b
 	done
 }
@@ -125,6 +127,8 @@ client_side() {	# the client answers the router, and its route back is in use: w
 for f in -4 -6; do
 	ip $f rule | grep -q l3mdev && { L3MDEV="$L3MDEV $f"; no_rule $f; }
 done
+ip link add $VRF type vrf table $TABLE 2>/dev/null || { echo "SKIP: no VRF (kmod-vrf)"; exit 0; }
+ip link del $VRF; for f in -4 -6; do no_rule $f; done	# the first VRF since boot brings the rule
 sysctl -qw net.ipv4.ip_forward=1 net.ipv6.conf.all.forwarding=1
 
 ip link add $BR address "$(cat "/sys/class/net/$R1/address")" type bridge vlan_filtering 1 vlan_default_pvid 0
@@ -162,7 +166,7 @@ ip route replace $NET4 via $GW4 dev $BR.10; ip -6 route replace $NET6 via $GW6 d
 	{ echo "SKIP: the driver offloads no routes (NOHW=1 tests the forwarding by the CPU)"; exit 0; }
 forwarded 1 "control: no VRF"
 
-ip link add $VRF type vrf table $TABLE 2>/dev/null || { echo "SKIP: no VRF (kmod-vrf)"; exit 0; }
+ip link add $VRF type vrf table $TABLE
 # Without a default route a lookup that finds nothing in the VRF goes on to the main table
 ip route add table $TABLE unreachable default metric 4278198272
 ip -6 route add table $TABLE unreachable default metric 4278198272

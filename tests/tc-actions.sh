@@ -137,8 +137,11 @@ share() {	# <arguments of stream a> <of stream b>: A: its share in percent, RATE
 	[ $((a + b)) -gt 0 ] && A=$((100 * a / (a + b)))
 }
 judge() {	# <name> <least share of A> <most>
-	if [ "$A" -ge "$2" ] && [ "$A" -le "$3" ]; then pass "$1" "$A % of $RATE kbit/s"; else fail "$1" "$A % of $RATE kbit/s, want $2 to $3 %"; fi
+	if [ "$RATE" -lt 8000 ]; then fail "$1" "only $RATE kbit/s arrive, the port is not full"
+	elif [ "$A" -ge "$2" ] && [ "$A" -le "$3" ]; then pass "$1" "$A % of $RATE kbit/s"; else fail "$1" "$A % of $RATE kbit/s, want $2 to $3 %"; fi
 }
+
+finish() { echo "SUMMARY: PASS=$PASS FAIL=$FAIL"; [ "$FAIL" -eq 0 ]; exit; }
 
 echo "# tc-actions on $H1-$S1 / $S2-$H2 ($(uname -r), $(date '+%F %T'))"
 ip link add $BR type bridge vlan_filtering 1 mcast_snooping 0
@@ -283,6 +286,8 @@ else
 			$ns ethtool -s "$x" speed 10 duplex full autoneg off 2>/dev/null
 		done
 		need_link "$S1" "$S2" "tca_1:$H1" "tca_2:$H2"
+		[ "$(cat "/sys/class/net/$S2/speed" 2>/dev/null)" = 10 ] ||
+			{ echo "SKIP: 10. to 16. $S2 does not run at 10 Mbit/s, so nothing is contended"; finish; }
 	fi
 	sleep 2
 	share "" ""
@@ -292,11 +297,19 @@ else
 	judge "11. priority 7 for one: it goes first" 85 100
 	n=$(tc -s filter show dev "$S1" ingress | awk '$1 == "Sent" && $3 == "bytes" {n = $4} END {print n + 0}')
 	if [ "$n" -ge 1000 ]; then pass "11b. and the rule counts it" "$n packets"; else fail "11b. and the rule counts it" "$n packets"; fi
-	rule ip dst_ip 192.0.2.3 action skbedit priority 3 pipe action ok; share "" ""
-	judge "12. priority 3 for the other, with \"ok\" at the end" 0 15
+	if rule ip dst_ip 192.0.2.3 action skbedit priority 3 pipe action ok; then
+		share "" ""
+		judge "12. priority 3 for the other, with \"ok\" at the end" 0 15
+	else
+		echo "SKIP: 12. priority 3 for the other, with \"ok\" at the end: $(why)"
+	fi
 	if [ -z "${NOHW:-}" ]; then	# Linux takes no priority from a tag, so there is nothing to compare with
-		rule 802.1q vlan_ethtype ip dst_ip 192.0.2.2 action skbedit priority 0; share "pcp=7" "pcp=6"
-		judge "13. priority 0 counts more than PCP 7 of the tag" 0 15
+		if rule 802.1q vlan_ethtype ip dst_ip 192.0.2.2 action skbedit priority 0; then
+			share "pcp=7" "pcp=6"
+			judge "13. priority 0 counts more than PCP 7 of the tag" 0 15
+		else
+			echo "SKIP: 13. priority 0 counts more than PCP 7 of the tag: $(why)"
+		fi
 	fi
 	if rule ip dst_ip 192.0.2.2 action skbedit priority 7 pipe action pedit ex munge ip tos set 0xb8 retain 0xfc pipe action csum ip4h; then
 		share "" ""
@@ -319,5 +332,4 @@ else
 	judge "16. the rules deleted: they share it again" 25 75
 fi
 
-echo "SUMMARY: PASS=$PASS FAIL=$FAIL"
-[ "$FAIL" -eq 0 ]
+finish
