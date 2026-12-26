@@ -81,11 +81,7 @@ cleanup() {
 	ip route del 203.0.113.0/24 2>/dev/null || true
 	ip -6 route del 2001:db8:113::/64 2>/dev/null || true
 	for ns in tcl_gw tcl_cl; do ip netns del "$ns" 2>/dev/null || true; done
-	for _ in 1 2 3 4 5 6 7 8 9 10; do	# until the ports are back from the namespaces
-		[ -d "/sys/class/net/$P1" ] && [ -d "/sys/class/net/$P2" ] && break
-		sleep 1
-	done
-	sleep 1	# sysfs shows them a moment before ip finds them
+	netns_wait "$P1" "$P2"
 	ip link set "$P1" address "$P1MAC" 2>/dev/null || true
 	ip link set "$P2" address "$P2MAC" 2>/dev/null || true
 	for p in "$R1" "$R2"; do ip link set "$p" nomaster 2>/dev/null || true; done
@@ -109,9 +105,9 @@ send() {	# <address> [count]: sets SENT, GOT (arrived at the gateway) and CPU (f
 	e0=$(echos); c0=$(tx); s0=$(left)
 	# -S: with its own small buffer ping stops when the driver does not free what it has sent (eth-tx-reclaim.sh)
 	ip netns exec tcl_cl ping $fam -S 200000 -c "$n" -i 0.05 -W 1 -q "$1" >/dev/null 2>&1 || true
-	sleep 1
+	sleep 0.2
 	GOT=$(($(echos) - e0)); CPU=$(($(tx) - c0))
-	for _ in 1 2 3 4 5; do SENT=$(($(left) - s0)); [ "$SENT" -ge "$n" ] && break; sleep 1; done	# RTL931x reads its counters every 3 s
+	for _ in $(seq 1 25); do SENT=$(($(left) - s0)); [ "$SENT" -ge "$n" ] && break; sleep 0.2; done	# RTL931x reads its counters every 3 s
 	# a drop that is only a client that did not send would pass as one
 	[ "$SENT" -ge "$n" ] || { echo "ABORT: the client sent $SENT of $n frames"; exit 1; }
 }
@@ -167,7 +163,7 @@ ip -n tcl_cl addr add 192.0.20.2/24 dev "$P2"; ip -n tcl_cl -6 addr add 2001:db8
 ip -n tcl_cl route add default via 192.0.20.1; ip -n tcl_cl -6 route add default via 2001:db8:20::1
 
 need_link "$R1" "$R2" "tcl_gw:$P1" "tcl_cl:$P2"
-sleep 3
+sleep 0.5
 for d in $BR.10 $BR.20; do
 	ip -6 addr show dev $d dadfailed 2>/dev/null | grep -q inet6 && { echo "ABORT: $d lost its IPv6 link-local address to a duplicate"; exit 1; }
 done
@@ -182,7 +178,8 @@ ip -n tcl_cl neigh replace 192.0.20.1 lladdr "$RMAC" dev "$P2" nud permanent
 ip -n tcl_cl -6 neigh replace 2001:db8:20::1 lladdr "$RMAC" dev "$P2" nud permanent
 
 route; ip -6 route replace 2001:db8:113::/64 via 2001:db8:10::2 dev $BR.10
-sleep 3
+route_wait -4 203.0.113.0/24 "rt_offload|rt_trap" 3 || true
+route_wait -6 2001:db8:113::/64 "rt_offload|rt_trap" 3 || true
 send $A
 if [ "$GOT" -ge "$N" ] && ! in_hw; then
 	# no flag at all: a driver that offloads no routes
@@ -228,7 +225,7 @@ else
 	echo "SKIP: 6. trap: the driver does not take the rule"
 fi
 
-ip route del 203.0.113.0/24; rule 10 $A drop; route; sleep 3
+ip route del 203.0.113.0/24; rule 10 $A drop; route; route_wait -4 203.0.113.0/24 "rt_offload|rt_trap" 3 || true
 send $A; ga=$GOT; send $B
 [ "$ga" -eq 0 ] && [ "$GOT" -ge "$N" ] && in_hw && ok=1 || ok=0
 check "7. route added after the rule: same result" $ok "dropped gw=$ga/$N, other gw=$GOT/$N cpu_tx=$CPU (want 0, $N)"
@@ -266,19 +263,19 @@ order "9. pref 10 trap, added after pref 20 drop" drop trap all
 order "10. pref 10 drop, added after pref 20 trap" trap drop none
 
 # Does the switch keep a VLAN apart that Linux does not route? VLAN 30 is only bridged.
-bridge vlan add dev "$R2" vid 30 pvid untagged; sleep 2; send $A; sep=$GOT
-bridge vlan add dev "$R2" vid 20 pvid untagged; bridge vlan del dev "$R2" vid 30; sleep 2
+bridge vlan add dev "$R2" vid 30 pvid untagged; sleep 0.5; send $A; sep=$GOT
+bridge vlan add dev "$R2" vid 20 pvid untagged; bridge vlan del dev "$R2" vid 30; sleep 0.5
 
 for i in $(seq 1 "${FILL:-1500}"); do
 	echo "filter add dev $R2 ingress protocol ip pref 50 handle $i flower $SKIP_SW dst_ip 198.18.$((i / 250)).$((i % 250 + 1)) action drop"
 done >"$BATCH"
 tc -batch "$BATCH" >/dev/null 2>&1	# stops at the first rule the driver refuses
 full=$(tc filter show dev "$R2" ingress pref 50 | grep -c "dst_ip")
-sleep 2; send $A
+sleep 0.5; send $A
 [ "$GOT" -ge "$N" ] && in_hw && ok=1 || ok=0
 check "11. the route with $full tc rules in place" $ok "gw=$GOT/$N cpu_tx=$CPU"
 if [ "$sep" -eq 0 ]; then
-	bridge vlan add dev "$R2" vid 30 pvid untagged; sleep 2; send $A
+	bridge vlan add dev "$R2" vid 30 pvid untagged; sleep 0.5; send $A
 	[ "$GOT" -eq 0 ] && ok=1 || ok=0
 	check "12. VLAN separation with $full tc rules in place" $ok "gw=$GOT/$N (want 0)"
 else

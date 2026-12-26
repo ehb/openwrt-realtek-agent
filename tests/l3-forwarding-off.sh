@@ -79,19 +79,21 @@ pings() {
 	local a td
 	: >"$T/req.err"	# the last one says "listening" as well
 	ip netns exec l3f_gw tcpdump -p -l -n -i "$P1" "dst host $1 and (icmp or icmp6)" >"$T/req" 2>"$T/req.err" & td=$!
-	for _ in $(seq 1 15); do grep -q listening "$T/req.err" && break; sleep 1; done
-	grep -q listening "$T/req.err" || { echo "ABORT: no capture at the gateway: $(head -1 "$T/req.err")"; exit 1; }
+	cap_wait "$T/req.err" || { echo "ABORT: no capture at the gateway: $(head -1 "$T/req.err")"; exit 1; }
 	a=$(cat "/sys/class/net/$BR.10/statistics/tx_packets")
-	rx=$(ip netns exec l3f_cl ping -c $N -i 0.1 -W 1 "$1" 2>&1 |
+	rx=$(ip netns exec l3f_cl ping -c $N -i 0.05 -W 1 "$1" 2>&1 |
 		awk -F', ' '/received/{gsub(/[^0-9]/,"",$2); print $2 + 0; f = 1} END{if (!f) print 0}')
 	cpu=$(($(cat "/sys/class/net/$BR.10/statistics/tx_packets") - a))
-	sleep 1; kill $td 2>/dev/null; wait $td 2>/dev/null
+	sleep 0.25; kill $td 2>/dev/null; wait $td 2>/dev/null
 	req=$(grep -c "echo request" "$T/req")
 }
 by() { [ "$cpu" -le $MAXCPU ] && echo "by the switch" || echo "by the CPU"; }
 flag() { ip "$1" route show "$2" | grep -o "rt_[a-z_]*" | tr "\n" " " | sed "s/ $//"; }
-routes() { ip route replace $NET4 via $GW4 dev $BR.10; ip -6 route replace $NET6 via $GW6 dev $BR.10; sleep 2; }
-noroutes() { ip route del $NET4 2>/dev/null; ip -6 route del $NET6 2>/dev/null; sleep 1; }
+routes() {
+	ip route replace $NET4 via $GW4 dev $BR.10; ip -6 route replace $NET6 via $GW6 dev $BR.10
+	route_wait -4 $NET4 "rt_offload|rt_trap" 2 || true; route_wait -6 $NET6 "rt_offload|rt_trap" 2 || true
+}
+noroutes() { ip route del $NET4 2>/dev/null; ip -6 route del $NET6 2>/dev/null; sleep 0.4; }
 forwarded() {	# <name> <destination>: forwarded, and by the switch
 	pings "$2"
 	[ "$rx" = $N ] && [ "$req" -ge $N ] && { [ -n "${NOHW:-}" ] || [ "$cpu" -le $MAXCPU ]; } && ok=1 || ok=0
@@ -134,7 +136,7 @@ host l3f_gw "$P1" $GW4 198.51.100.1 $GW6 2001:db8:10::1
 host l3f_cl "$P2" 192.0.20.2 192.0.20.1 2001:db8:20::2 2001:db8:20::1
 ip -n l3f_gw addr add $DST4/32 dev lo; ip -n l3f_gw -6 addr add $DST6/128 dev lo nodad
 need_link "$R1" "$R2" "l3f_gw:$P1" "l3f_cl:$P2"
-sleep 3
+sleep 0.5
 for d in $GW4 $GW6 192.0.20.2 2001:db8:20::2; do
 	ping -c 2 -W 1 $d >/dev/null || { echo "ABORT: the router cannot reach $d"; exit 1; }
 done
@@ -151,32 +153,32 @@ blocked "2. ip_forward=0 before the route came" $DST4 "$(flag -4 $NET4)"
 
 sysctl -qw net.ipv4.ip_forward=1; noroutes; routes
 pings $DST4
-sysctl -qw net.ipv4.ip_forward=0; sleep 2
+sysctl -qw net.ipv4.ip_forward=0; sleep 0.5
 blocked "3. ip_forward 1 -> 0 while the route exists" $DST4 "$(flag -4 $NET4)"
-sysctl -qw net.ipv4.ip_forward=1; sleep 2
+sysctl -qw net.ipv4.ip_forward=1; sleep 0.5
 
 sysctl -qw "net.ipv4.conf.$BR/20.forwarding=0" 2>/dev/null || sysctl -qw "net.ipv4.conf.${BR}.20.forwarding=0"
-sleep 2
+sleep 0.5
 blocked "4. forwarding off on the device the client comes in on" $DST4 "$(flag -4 $NET4)"
 sysctl -qw "net.ipv4.conf.$BR/20.forwarding=1" 2>/dev/null || sysctl -qw "net.ipv4.conf.${BR}.20.forwarding=1"
-sleep 2
+sleep 0.5
 
-sysctl -qw net.ipv6.conf.all.forwarding=0; sleep 2
+sysctl -qw net.ipv6.conf.all.forwarding=0; sleep 0.5
 blocked "5. IPv6 all.forwarding=0" $DST6 "$(flag -6 $NET6)"
-sysctl -qw net.ipv6.conf.all.forwarding=1; sleep 2
+sysctl -qw net.ipv6.conf.all.forwarding=1; sleep 0.5
 
 forwarded "6a. forwarding on again: IPv4" $DST4
 forwarded "6b. forwarding on again: IPv6" $DST6
 
 # The router no longer answers neighbour solicitations on the device: the client keeps a fixed entry for it
 ip -n l3f_cl -6 neigh replace 2001:db8:20::1 lladdr "$(cat "/sys/class/net/$BR.20/address")" dev "$P2" nud permanent
-ip link set $BR.20 mtu 1200; sleep 2
+ip link set $BR.20 mtu 1200; sleep 0.5
 if [ -e "/proc/sys/net/ipv6/conf/$BR.20" ] || [ -e "/proc/sys/net/ipv6/conf/$BR/20" ]; then
 	echo "ABORT: $BR.20 kept IPv6 with MTU 1200"; exit 1
 fi
 blocked "7a. IPv6 in on a device without IPv6" $DST6 "$(flag -6 $NET6)"
 forwarded "7b. IPv4 in on that device" $DST4
-ip link set $BR.20 mtu 1500; ip -6 addr add 2001:db8:20::1/64 dev $BR.20 nodad; sleep 2
+ip link set $BR.20 mtu 1500; ip -6 addr add 2001:db8:20::1/64 dev $BR.20 nodad; sleep 0.5
 ip -n l3f_cl -6 neigh del 2001:db8:20::1 dev "$P2" 2>/dev/null
 
 echo "SUMMARY: PASS=$PASS FAIL=$FAIL"
