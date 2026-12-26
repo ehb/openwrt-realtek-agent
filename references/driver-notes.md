@@ -90,7 +90,9 @@
 - The same bit name can mean something else on another chip: RTL838x tells `KEEP_FORMAT` from `KEEP_CONTENT`; the one
   `ITAG_KEEP` bit of the others freezes the VID and breaks routing on standalone ports.
 
-- Copy, redirect and route are one action group of the PIE: where rows of several blocks match, only the lowest one acts.
+- Copy, redirect and route are one action group of the PIE: where rows of several logical blocks match, only the lowest one acts. Drop
+  is one of them on RTL839x; the drop action the driver uses on RTL838x is its own and counts over all hits. Rules of one port that
+  can overlap belong in one logical block. Test with a full block as well (`tc-flower-many.sh` S1 to S5), not only with an empty table.
 - **Match the ingress port of a PIE rule with SPM, not SPN,** where the template has it: in a LAG SPN and SPMM hold its lowest member, SPM
   the real port (measured on RTL8380, `tests/tc-flower-lag.sh`). The lookup enable per port follows the LAG as well.
 - The manuals have the TCP flags ECE and CWR swapped in the PIE. On RTL8380 they are as in the TCP header.

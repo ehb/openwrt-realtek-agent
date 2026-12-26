@@ -17,6 +17,10 @@
 #   O3  all deleted again
 #   X1  rules that need different templates on one port, IPv4 and IPv6 addresses around one for all frames: all are
 #       taken, and the one for all frames keeps the last from acting    X2  without it, that last one acts
+#   S1  a rule that lets a frame through, 128 others that fill a block, then one that drops the same frame: it arrives
+#   S2  the first drops, the later one traps, redirects or copies: it does not     S3  the first lets through, the later one
+#       redirects or copies: it arrives once     S4  as S1 and S2, the later one matches the destination only
+#   S5  the later ones have counted nothing
 #
 # Usage: bash tc-flower-many.sh <h1> <s1> <s2> <h2>
 #   MAX=<n>: stop F1 there (default 1100)     SEED=<n>: another random order for O1 and O2 (default 1)
@@ -55,11 +59,7 @@ cleanup() {
 	for i in $TD $MZ; do kill "$i" 2>/dev/null; done
 	tc qdisc del dev "$S1" clsact 2>/dev/null
 	for n in tcm_1 tcm_2; do ip netns del $n 2>/dev/null; done
-	for _ in 1 2 3 4 5 6 7 8 9 10; do	# until the ports are back from the namespaces
-		[ -d "/sys/class/net/$H1" ] && [ -d "/sys/class/net/$H2" ] && break
-		sleep 1
-	done
-	sleep 1	# sysfs shows them a moment before ip finds them
+	netns_wait "$H1" "$H2"
 	ip link set "$H1" address "$H1MAC" 2>/dev/null
 	for p in "$S1" "$S2"; do ip link set "$p" nomaster 2>/dev/null; done
 	ip link del $BR 2>/dev/null
@@ -73,12 +73,18 @@ addr() { echo "198.18.$(($1 / 256)).$(($1 % 256))"; }	# <number>
 probe() {
 	: >"$T/caperr"	# the last one says "listening" as well
 	ip netns exec tcm_2 tcpdump -l -nn -i "$H2" -Q in "udp dst port 9 and ether src $M1" >"$T/cap" 2>"$T/caperr" & TD=$!
-	for _ in 1 2 3 4 5 6 7 8 9 10; do grep -q listening "$T/caperr" && break; sleep 1; done
+	cap_wait "$T/caperr"
 	# not with mausezahn: on big-endian CPUs it sends the addresses of a range with their bytes reversed
 	ip netns exec tcm_1 bash -c 'for ((i = $1; i <= $2; i++)); do
 			echo >"/dev/udp/198.18.$((i / 256)).$((i % 256))/9" || exit 1
 		done' - "$1" "$2" 2>"$T/err" || { echo "ABORT: not sent: $(head -1 "$T/err")"; exit 1; }
-	sleep 2
+	quiet=0; was=x	# until nothing has come for 0.6 s: the CPU may still have frames to forward
+	for _ in $(seq 1 30); do
+		now=$(wc -l <"$T/cap")
+		[ "$now" = "$was" ] && quiet=$((quiet + 1)) || quiet=0
+		[ $quiet = 2 ] && break
+		was=$now; sleep 0.3
+	done
 	kill "$TD" 2>/dev/null; wait "$TD" 2>/dev/null; TD=
 	awk '{for (i = 1; i < NF; i++) if ($i == ">") {split($(i + 1), a, "."); if (a[1] == 198) print a[3] * 256 + a[4]}}' "$T/cap" | sort -n >"$T/got"
 }
@@ -173,12 +179,12 @@ sent() { ip netns exec tcm_1 cat "/sys/class/net/$H1/statistics/tx_packets"; }
 taken | awk -v d="$S1" '$1 != 4999 {print "filter del dev " d " ingress pref " $1}' >"$T/batch"
 : >"$T/caperr"	# the last one says "listening" as well
 ip netns exec tcm_2 tcpdump -l -nn -i "$H2" -Q in "udp dst port 9 and dst 198.18.0.1" >"$T/cap" 2>"$T/caperr" & TD=$!
-for _ in 1 2 3 4 5 6 7 8 9 10; do grep -q listening "$T/caperr" && break; sleep 1; done
+cap_wait "$T/caperr"
 ip netns exec tcm_1 mausezahn "$H1" -q -c 0 -p 1000 -a $M1 -b $M2 -A 192.0.2.1 -B 198.18.0.1 -t udp "sp=2000,dp=9" >/dev/null 2>&1 & MZ=$!
-sleep 2; s0=$(sent); batch
+sleep 1; s0=$(sent); batch
 for _ in 1 2 3 4 5; do s=$(($(sent) - s0)); [ "$s" -gt 0 ] && break; sleep 1; done	# RTL931x reads its counters every 3 s
 kill "$MZ" 2>/dev/null; wait "$MZ" 2>/dev/null; MZ=
-sleep 1; kill "$TD" 2>/dev/null; wait "$TD" 2>/dev/null; TD=
+sleep 0.5; kill "$TD" 2>/dev/null; wait "$TD" 2>/dev/null; TD=
 got=$(grep -c "> 198.18.0.1.9" "$T/cap"); left=$(taken | wc -l)
 what="$got of $s frames got through while $(wc -l <"$T/batch") rules went"
 if [ "$got" = 0 ] && [ "$s" -gt 0 ] && [ "$left" = 1 ]; then
@@ -245,6 +251,55 @@ if [ "$have" = 4 ]; then
 else
 	FAIL=$((FAIL + 1))
 	printf "FAIL: %-58s %s\n" "X1. IPv4, IPv6, all frames, IPv4" "only $have of 4 rules taken: $(grep -v '^We have an error\|^Command failed' "$T/err" | head -1 | cut -c1-90)"
+fi
+
+# --- S: the first rules and 128 others fill a block, so that a later rule for the same frame goes to another one. The first
+# still decides alone. Per address: <number>|<case>|<the first action>|<the keys of the later one>|<its action> ---
+tc filter del dev "$S1" ingress
+R="mirred egress redirect dev $S2"; C="mirred egress mirror dev $S2"; SRC="src_ip 192.0.2.1"
+cat >"$T/pairs" <<EOF
+1|S1|$THROUGH|$SRC|drop
+2|S2|drop|$SRC|$THROUGH
+3|S2|drop|$SRC|$R
+4|S2|drop|$SRC|$C
+5|S3|$THROUGH|$SRC|$R
+6|S3|$THROUGH|$SRC|$C
+7|S4|$THROUGH||drop
+8|S4|drop||$THROUGH
+EOF
+rule() { echo "filter add dev $S1 ingress pref $1 handle 1 protocol ip flower $SW $2 dst_ip $(addr "$3") action $4"; }
+{
+	while IFS='|' read -r i _ a _ _; do rule $((10 + i)) "$SRC" "$i" "$a"; done <"$T/pairs"
+	for i in $(seq 1 128); do rule $((1000 + i)) "$SRC" $((4096 + i)) drop; done
+	while IFS='|' read -r i _ _ k b; do rule $((3000 + i)) "$k" "$i" "$b"; done <"$T/pairs"
+} >"$T/batch"
+batch; taken >"$T/taken"
+why=$(grep -v '^We have an error\|^Command failed' "$T/err" | head -1 | cut -c1-90)
+probe 1 8
+split() {	# <case> <name>: the pairs of which the driver took both
+	awk -F'|' -v g="$1" 'FILENAME == ARGV[1] {hw[$1] = 1; next}
+		$2 == g && (10 + $1) in hw && (3000 + $1) in hw {print $1, $3 == "drop" ? 0 : 1}' "$T/taken" "$T/pairs" >"$T/want"
+	if [ -s "$T/want" ]; then
+		compare "$1. $2" "$(wc -l <"$T/want") pairs, $(wc -l <"$T/taken") rules"
+	else
+		echo "SKIP: $1. the driver takes $(wc -l <"$T/taken") of these rules and no such pair: $why"
+	fi
+}
+split S1 "the first lets through, a later one drops"
+split S2 "the first drops, a later one traps, redirects or copies"
+split S3 "the first lets through, a later one redirects or copies"
+split S4 "as S1 and S2, the later one with the destination only"
+# How many of the first and of the later rules have counted, and the addresses of the latter
+read -r a b l < <(tc -s filter show dev "$S1" ingress | awk '
+	/ handle / {p = 0; for (i = 1; i < NF; i++) if ($i == "pref") p = $(i + 1)}
+	$1 == "Sent" && $3 == "bytes" && $4 > 0 && !(p in seen) {seen[p] = 1; if (p < 1000) a++; else if (p > 3000) {b++; l = l " " p - 3000}}
+	END {print a + 0, b + 0, l}')
+if ! awk '$1 > 3000 {f = 1} END {exit !f}' "$T/taken"; then
+	echo "SKIP: S5. no later rule was taken"
+elif [ "$a" -gt 0 ] && [ "$b" = 0 ]; then
+	PASS=$((PASS + 1)); printf "PASS: %-58s %s\n" "S5. only the first rule counts the frame" "$a of the first have"
+else
+	FAIL=$((FAIL + 1)); printf "FAIL: %-58s %s\n" "S5. only the first rule counts the frame" "$a of the first have, and $b later ones, of address $l"
 fi
 
 echo "SUMMARY: PASS=$PASS FAIL=$FAIL"

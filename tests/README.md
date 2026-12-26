@@ -40,6 +40,10 @@ script that waits for a run looks for that file. Run it without and with your pa
 what is red on your family anyway does not get in the way. Post the whole output: it names the tests, the SoC and the
 OpenWrt revision. All tests with three loops take about an hour and a half on an RTL8380M.
 
+`regs.sh` prints a fixed list of settings of the switch, with their names from the SDK: what the driver never writes keeps the value it
+had after power-on or from the boot loader, and that differs between devices. It only reads, no counters and no MAC addresses. Run it right
+after a cold boot and once more after the tests, and post the first output with your results.
+
 Without a serial console, start `netwatch.sh` first: it reboots the switch when the PC has not answered for about a
 minute, at most three times, which also undoes `-p`. Then give `run-all.sh` an `-o` in flash, as `/tmp` does not
 survive the reboot. That is for a switch nobody is near: the loops are in the bridge again then, so only do it if the
@@ -59,6 +63,9 @@ A verdict has to rest on something that was seen:
   control case see something in the same capture. Check that the frames were sent, too.
 - A set-up the driver refuses is a SKIP. If it takes none of the rules of a test, the whole test is one, not green.
 - Wait up to 5 s for a port counter in sysfs. RTL931x reads them every 3 s.
+- Keep it fast: poll every 0.1 to 0.3 s for the state a step needs (`listening`, a carrier, `rt_offload`, an answer), with a limit, not a fixed
+  `sleep`. A fixed time is for "nothing more comes". Afterwards the counter-check still has to turn the same cases red.
+- A capture into a file (`tcpdump -w`, also with `-U`) loses what came in the last second when it is ended: wait 1.5 s. As text (`-l`) it loses nothing.
 
 A case that is meant to catch the switch has to pass where Linux does all the work, then fail on plain main and pass
 with the fix. `veth.sh` runs a test or `run-all` on veth pairs on any Linux machine, as root, in namespaces of its own,
@@ -102,11 +109,12 @@ without arguments a script prints its usage.
 | `l3-ipv6-host-route.sh` | 2 | IPv6 host routes to a device, without a gateway: forwarded by the switch in both directions, and nothing left once deleted |
 | `l3-ipv4-host-route.sh` | 2 | The same for IPv4 (openwrt#27702), and a host route that moves from one device to another |
 | `l3-ipv4-via-ipv6.sh` | 2 | IPv4 routes with an IPv6 gateway are taken and work, also after a better route is deleted. Reboot when it fails: the driver may hold the bridge of the test for good |
+| `l3-zero-prefix.sh` | 0 | A route to 0.0.0.0/8 (as VPN clients use 0.0.0.0/1) or 127.77.0.0/16 that needs the CPU is replaced by a plain one: the driver lets go of the old one and its device |
 | `l3-mtu.sh` | 2 | Routed packets larger than the MTU of the way out: fragmented, or refused with ICMP, and forwarded by the switch again once the MTU is back; jumbo frames into a network with 1500; also with an IPv6 MTU of its own |
 | `l3-lag.sh` | 3 | Routes out of a bond in no bridge, IPv4 and IPv6: by the switch and exactly once, while members go down, leave and join again, and once another port has given up the address of the gateway |
 | `l3-flowtable.sh` | 2 or 3 | Connections the firewall let through (nft flowtable, `flags offload`) are routed by the switch exactly as Linux would, and nothing else is; idle, closed and moved ones leave it. Needs `kmod-nft-offload` |
 | `l3-forwarding-off.sh` | 2 | No hardware routing where Linux does not forward: `ip_forward=0` before and after the route, forwarding off on the ingress device, IPv6 `all.forwarding=0` |
-| `l3-vrf.sh` | 2 | A VRF changes the routing of its own devices only: the switch routes next to an empty VRF and to the rule it leaves behind, and never what comes in through one |
+| `l3-vrf.sh` | 2 | A VRF changes the routing of its own devices only: the switch routes next to an empty VRF and to the rule it leaves behind, and never what comes in through one, also when the first port joins a bridge that is in it already |
 | `l3-standalone-vlan-routing.sh` | 1, `[port]` | Routing between VLAN uppers of one standalone port, received tagged. First after a cold boot. With another port also after a bridge had the address of the gateway |
 | `l3-vlan-separation.sh` | 2 | Routing only from VLANs Linux routes, also while VLANs, uppers and the PVID change |
 | `l3-vlan-many.sh` | 2 | The same with 300 VLANs, more than the switch has entries for: the CPU routes the rest, and what is only bridged stays so. Needs `socat` |
@@ -128,7 +136,7 @@ without arguments a script prints its usage.
 | `tc-vs-l3.sh` | 2 | tc flower against routes: drop and trap win whichever came first, counters start at 0, `pref` order, full tables |
 | `tc-flower.sh` | 2 | Every key of a tc flower rule matches what it says and nothing else; pass, trap, mirror and the counter |
 | `tc-flower-lag.sh` | 3 | A tc flower rule on a member of a bond acts on that member only, also after it lost its link, left and joined again |
-| `tc-flower-many.sh` | 2 | tc flower rules until the table is full, deleted and added again; overlapping ones in random order: `pref` decides, never the order of adding; rules for IPv4, IPv6 and all frames on one port |
+| `tc-flower-many.sh` | 2 | tc flower rules until the table is full, deleted and added again; overlapping ones in random order: `pref` decides, never the order of adding; rules for IPv4, IPv6 and all frames on one port; a later rule for the same frame when the first block is full |
 | `nft-order.sh` | `<h1> <s1> <s2> <h2>` | Rules nft offloads (`flags offload`) act in the order of their chain, also when they come in several transactions, and match tagged frames too. Needs `kmod-nft-netdev` |
 | `tc-mirror.sh` | `<h1> <s1> <s2> <h2> <s3> <h3>` | Port mirror (`matchall`, `mirred egress mirror`): received, sent and CPU frames, both directions, two ports to one, and what is left once a rule is deleted |
 | `tc-redirect.sh` | `<h1> <s1> <s2> <h2>` | `mirred egress redirect` and `mirror` of a flower rule between two ports in one bridge, in two, in none, isolated, and in VLANs the target is not in: the frame arrives once and unchanged, also while the ports join, leave or get isolated, or the driver leaves the rule to Linux |
