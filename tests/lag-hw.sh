@@ -111,7 +111,7 @@ cap_start() {
 	ip netns exec lag_cl tcpdump -l -n -i "$P3" -Q in "$WHAT" >"$T/p3" 2>"$T/e3" & TDS="$TDS $!"
 	tcpdump -p -l -n -i "$R3" -Q in "$WHAT" >"$T/cpu" 2>"$T/e4" & TDS="$TDS $!"
 	# without a link there is nothing to listen to
-	for e in e1 e2 e3 e4; do cap_wait "$T/$e" "listening\|not up" || true; done
+	for e in e1 e2 e3 e4; do cap_wait "$T/$e" "listening\|not up"; done
 	# "cpu=0" would prove nothing without this one
 	grep -q listening "$T/e4" || { echo "ABORT: no capture on $R3: $(head -1 "$T/e4")"; exit 1; }
 }
@@ -335,11 +335,10 @@ if ping -c 3 -W 1 198.51.100.2 >/dev/null && pe ping -c 3 -W 1 -I 192.0.20.101 1
 		SENT=$(($(pe cat "/sys/class/net/lag_c$1/statistics/tx_packets") - s0))
 	}
 	ip route replace 203.0.113.0/24 via 198.51.100.2 dev "$R3.10"
-	for _ in $(seq 1 15); do ip route show 203.0.113.0/24 | grep -q rt_offload && break; sleep 0.2; done
-	sleep 0.2
+	route_wait -4 203.0.113.0/24
 	from_vlan 20
 	[ "$GOT" -eq $TOTAL ] && ok=1 || ok=0
-	check "12. routed from VLAN 20 on the bond" $ok "gw=$GOT/$TOTAL cpu_tx=$CPU $(ip route show 203.0.113.0/24 | grep -o "rt_offload_failed\|rt_offload\|rt_trap" | head -1)"
+	check "12. routed from VLAN 20 on the bond" $ok "gw=$GOT/$TOTAL cpu_tx=$CPU $(route_flag -4 203.0.113.0/24)"
 	[ "$CPU" -gt 2 ] && echo "NOTE: 12. the CPU routes what comes in through the bond"
 	from_vlan 99
 	[ "$GOT" -eq 0 ] && [ "$SENT" -ge $TOTAL ] && ok=1 || ok=0

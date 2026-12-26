@@ -77,7 +77,7 @@ cleanup() {
 trap cleanup EXIT
 trap "exit 130" INT TERM
 
-state() { ip "-$1" route show "$2" | grep -o "rt_offload_failed\|rt_offload\|rt_trap" | head -1; }	# <4 or 6> <prefix>
+state() { route_flag "-$1" "$2"; }	# <4 or 6> <prefix>
 nud() { ip "-$1" neigh show "$2" dev $BR.10 | awk '{print $NF}'; }	# <4 or 6> <gateway>
 rxgw() { ip netns exec idle_gw cat "/sys/class/net/$P1/statistics/rx_packets"; }
 txcl() { ip netns exec idle_cl cat "/sys/class/net/$P2/statistics/tx_packets"; }
@@ -131,7 +131,7 @@ ip -6 route add 2001:db8:99::/64 via 2001:db8:10::2 dev $BR.10
 
 stream() {	# <4 or 6> <first case number> <prefix> <destination> <gateway>
 	local f=$1 n=$2 i s h0 g0 c0 sent got cpu ran=0
-	for i in $(seq 1 100); do [ -n "${NOHW:-}" ] || [ "$(state "$f" "$3")" = rt_offload ] && break; sleep 0.2; done
+	route_wait "-$f" "$3" rt_offload 20
 	s=$(state "$f" "$3")
 	if [ -z "${NOHW:-}" ] && [ -z "$s" ]; then
 		echo "SKIP: the driver offloads no routes (NOHW=1 tests the forwarding by the CPU)"; exit 0

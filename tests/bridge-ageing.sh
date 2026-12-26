@@ -103,7 +103,7 @@ need_link "$S1" "$S2" "age_1:$H1" "age_2:$H2"
 ip netns exec age_1 tcpdump -l -nn -e -i "$H1" -Q in "ether proto 0x88b5" >"$T/h1" 2>"$T/h1err" & TDS="$TDS $!"
 tcpdump -l -nn -e -p -i "$S1" -Q out "ether proto 0x88b5" >"$T/cpu" 2>"$T/cpuerr" & TDS="$TDS $!"
 for f in h1err cpuerr; do
-	cap_wait "$T/$f" || { echo "ABORT: no capture: $(head -1 "$T/$f")"; exit 1; }
+	need_cap "$T/$f"
 done
 
 new; ask

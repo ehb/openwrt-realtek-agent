@@ -68,18 +68,8 @@ check() {
 }
 
 echos() { ip netns exec mv_gw awk '/^Icmp:/{if (!h) {split($0, k); h = 1} else {for (i in k) if (k[i] == "InEchos") print $i}}' /proc/net/snmp; }
-state() { ip route show 203.0.113.0/24 | grep -o "rt_offload_failed\|rt_offload\|rt_trap" | head -1; }
+state() { route_flag -4 203.0.113.0/24; }
 
-# The switch has to do the routing, or the test says nothing about it. A driver that offloads no routes leaves no
-# flag on them; any other flag than rt_offload means that it does offload routes, but not this one.
-need_offload() {
-	[ -n "${NOHW:-}" ] && { sleep 0.3; return; }
-	# the flag may come before the entry is written
-	for i in $(seq 1 50); do [ "$(state)" = rt_offload ] && { sleep 0.3; return; }; sleep 0.2; done
-	[ -n "$(state)" ] || { echo "SKIP: the driver offloads no routes (NOHW=1 tests the forwarding by the CPU)"; exit 0; }
-	echo "FAIL: 0. the route is not offloaded: $(state)"
-	exit 1
-}
 
 send() {	# N echo requests from the host, sets GOT and CPU
 	local e0 c0
@@ -154,7 +144,7 @@ ip netns exec mv_host ping -c 1 -W 1 192.0.2.1 >/dev/null ||
 ip netns exec mv_gw ping -c 1 -W 1 198.51.100.1 >/dev/null || ip netns exec mv_gw ping -c 3 -W 1 198.51.100.1 >/dev/null ||
 	{ echo "ABORT: the gateway on $P2 does not reach the router"; exit 1; }
 
-need_offload
+need_offload -4 203.0.113.0/24
 send
 [ "$GOT" -ge "$N" ] && ok=1 || ok=0
 check "1. gateway on $R2" "$ok" "gw=$GOT/$N cpu_tx=$CPU route=$(state)"

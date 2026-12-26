@@ -56,7 +56,7 @@ vid() {
 	else VID=$((2000 + $1)); fi
 }
 
-state() { ip route show 203.0.96.0/20 | grep -o "rt_offload_failed\|rt_offload\|rt_trap" | head -1; }
+state() { route_flag -4 203.0.96.0/20; }
 tx() { cat "/sys/class/net/$BR.10/statistics/tx_packets" 2>/dev/null || echo 0; }
 left() { ip netns exec many_cl cat "/sys/class/net/$P2/statistics/tx_packets"; }
 
@@ -191,11 +191,7 @@ sleep 0.5
 for _ in $(seq 1 10); do ping -c 1 -W 1 198.51.100.2 >/dev/null && break; sleep 0.2; done
 ping -c 1 -W 1 198.51.100.2 >/dev/null || { echo "ABORT: the router does not reach the gateway on $P1"; exit 1; }
 ip route replace 203.0.96.0/20 via 198.51.100.2 dev $BR.10
-if [ -z "${NOHW:-}" ]; then
-	for _ in $(seq 1 65); do [ "$(state)" = rt_offload ] && break; sleep 0.2; done
-	[ -n "$(state)" ] || { echo "SKIP: the driver offloads no routes (NOHW=1 tests the forwarding by the CPU)"; exit 0; }
-	[ "$(state)" = rt_offload ] || { echo "FAIL: 0. the route is not offloaded: $(state)"; exit 1; }
-fi
+need_offload -4 203.0.96.0/20 13
 sleep 1	# the flag does not tell about the VLANs: their entries may still be in the works of the driver
 
 send first second; share "$VLANS"

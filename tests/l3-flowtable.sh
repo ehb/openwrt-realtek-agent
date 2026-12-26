@@ -73,11 +73,7 @@ cleanup() {
 	[ -n "$OLD_FLOW" ] && param l3_flow_offload "$OLD_FLOW"
 	[ -n "$OLD_ROUTE" ] && param l3_route_offload "$OLD_ROUTE"
 	for n in a b; do ip netns del ft_$n 2>/dev/null; done
-	for _ in 1 2 3 4 5 6 7 8 9 10; do	# until the ports are back from the namespaces
-		[ -d "/sys/class/net/$P1" ] && [ -d "/sys/class/net/$P2" ] && { [ -z "$P3" ] || [ -d "/sys/class/net/$P3" ]; } && break
-		sleep 1
-	done
-	sleep 1	# sysfs shows them a moment before ip finds them
+	netns_wait "$P1" "$P2" ${P3:+"$P3"}
 	ip link set "$P1" address "$MAC1" 2>/dev/null; ip link set "$P2" address "$MAC2" 2>/dev/null
 	[ -z "$P3" ] || ip link set "$P3" address "$MAC3" 2>/dev/null
 	for p in "$R1" "$R2" $R3; do ip link set "$p" nomaster 2>/dev/null; done
@@ -145,7 +141,7 @@ HOSTB=$P2; ROUTB=$R2
 cap() {	# <file> <port> <filter> [<namespace>]: frames that come in, raw. The port does not become promiscuous
 	: >"$T/$1.err"	# the last one says "listening" as well
 	${4:+ip netns exec "$4"} tcpdump -p -i "$2" -Q in -s 200 -w "$T/$1" "$3" 2>"$T/$1.err" & TDS="$TDS $!"
-	for _ in 1 2 3 4 5 6 7 8 9 10; do grep -q listening "$T/$1.err" && break; sleep 1; done
+	need_cap "$T/$1.err"
 }
 stop() {
 	sleep 1.5	# a capture into a file holds the frames of the last second back

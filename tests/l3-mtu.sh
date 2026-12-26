@@ -100,20 +100,12 @@ over() {
 }
 big_seen() { ip netns exec l3m_gw tc -s filter show dev "$P1" ingress 2>/dev/null | awk '/Sent/{n += $4} END{print n + 0}'; }
 by() { [ "$cpu" -le $MAXCPU ] && echo "by the switch" || echo "by the CPU"; }
-flagged() {	# <-4|-6> <route> <pattern>: until the route shows it, or for 3 s; veth pairs have no flags
-	[ -n "${NOHW:-}" ] && { sleep 0.3; return; }
-	for _ in $(seq 1 15); do
-		ip "$1" route show "$2" | grep -q "$3" && break
-		sleep 0.2
-	done
-	sleep 0.3	# the flag may come before the entry is written
-}
 # A route with an MTU may well stay with the CPU: either flag will do there
 routes() {
 	local want=rt_offload
-	[ -z "${1:-}" ] || want="rt_offload\|rt_trap"
+	[ -z "${1:-}" ] || want="rt_offload|rt_trap"
 	ip route replace $NET4 via $GW4 dev $BR.10 ${1:-}; ip -6 route replace $NET6 via $GW6 dev $BR.10 ${2:-}
-	flagged -4 $NET4 "$want"; flagged -6 $NET6 "$want"
+	route_wait -4 $NET4 "$want"; route_wait -6 $NET6 "$want"
 }
 
 # <name>: a way out with the small MTU, in four checks
@@ -184,16 +176,16 @@ for d in $GW4 $GW6 192.0.20.2 2001:db8:20::2; do
 	ping -c 1 -W 1 $d >/dev/null || { echo "ABORT: the router cannot reach $d"; exit 1; }
 done
 routes
-[ -n "${NOHW:-}" ] || ip route show $NET4 | grep -q "rt_offload\|rt_trap" ||
+[ -n "${NOHW:-}" ] || [ -n "$(route_flag -4 $NET4)" ] ||
 	{ echo "SKIP: the driver offloads no routes (NOHW=1 tests the forwarding by the CPU)"; exit 0; }
 
-cpu_calm $BR.10 $BR.20 || true
+cpu_calm $BR.10 $BR.20
 full_mtu 1 "the same MTU everywhere"
 ip link set $BR.10 mtu $SMALL; sleep 0.5	# nothing shows when the driver has followed
 small_mtu 2 "device with MTU $SMALL"
 # Nobody touches the routes here: the driver has to notice by itself
 ip link set $BR.10 mtu 1500; sleep 0.5
-flagged -4 $NET4 rt_offload; flagged -6 $NET6 rt_offload
+route_wait -4 $NET4 rt_offload; route_wait -6 $NET6 rt_offload
 full_mtu 3 "the device back at 1500"
 routes "mtu $SMALL" "mtu lock $SMALL"
 small_mtu 4 "route with MTU $SMALL"
@@ -201,7 +193,7 @@ routes
 full_mtu 5 "the route without an MTU again"
 
 # A direct host route to the gateway itself, with the small MTU locked
-ip -6 route replace $GW6/128 dev $BR.10 mtu lock $SMALL; flagged -6 $GW6/128 "rt_offload\|rt_trap"
+ip -6 route replace $GW6/128 dev $BR.10 mtu lock $SMALL; route_wait -6 $GW6/128 "rt_offload|rt_trap"
 flag=$(ip -6 route show $GW6/128 | grep -o "rt_[a-z_]*" | tr "\n" " " | sed "s/ $//")
 pings $GW6 1500 probe
 [ "$rx" = 0 ] && [ "$big" = 0 ] && [ "$told" -ge 1 ] && ok=1 || ok=0
@@ -213,11 +205,11 @@ ip -6 route del $GW6/128 dev $BR.10 2>/dev/null
 
 # The IPv6 MTU of the device alone: IPv4 does not care
 mtu6() { echo "$1" >"/proc/sys/net/ipv6/conf/$BR.10/mtu"; sleep 0.5; }
-again() { ip -6 route del $NET6; ip -6 route add $NET6 via $GW6 dev $BR.10; flagged -6 $NET6 "$1"; }
+again() { ip -6 route del $NET6; ip -6 route add $NET6 via $GW6 dev $BR.10; route_wait -6 $NET6 "$1"; }
 if mtu6 $SMALL 2>/dev/null; then
 	pings $DST6 1500 probe
 	[ "$big" = 0 ] || echo "NOTE: 8. the route does not follow the IPv6 MTU of the device until something else changes ($big too large)"
-	again "rt_offload\|rt_trap"
+	again "rt_offload|rt_trap"
 	pings $DST6 1500 probe
 	[ "$rx" = 0 ] && [ "$big" = 0 ] && [ "$told" -ge 1 ] && ok=1 || ok=0
 	check "8a. device with IPv6 MTU $SMALL: IPv6 is refused" "$ok" "answers $rx, too large at the gateway $big, told $told times"

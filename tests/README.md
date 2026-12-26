@@ -59,15 +59,16 @@ Source `lib.sh` and call `need_link <port> <namespace>:<port> ...` with **all** 
 namespaces. A switch port shows its old link for up to a second after the far end moved, so its own `carrier` is not enough.
 A test that changes the speed or the flow control of a port calls `link_save` before and `link_restore` in its cleanup.
 
-What `lib.sh` waits for. All but `need_link` return 1 when it takes too long:
+What `lib.sh` waits for. The `need_...` ones end the test when it takes too long, the others return 1:
 
 | Helper | Until |
 |---|---|
-| `need_link <end> ...` | all ends have a steady link, or the test ends with ABORT; `linked` only tells |
-| `cap_wait <errfile>` | tcpdump listens |
+| `need_link <end> ...`, `linked <end> ...` | all ends have a steady link |
+| `need_cap <errfile> [<where>]`, `cap_wait <errfile>` | tcpdump listens |
 | `netns_wait <port> ...` | the ports are back from a deleted namespace |
 | `bond_ready [<namespace>:]<bond> ...` | the members of the bond are up |
-| `route_wait <-4 or -6> <prefix> [<flags>] [<seconds>]` | the route shows `rt_offload`, or the flags you name |
+| `route_wait <-4 or -6> <prefix> [<flags>] [<seconds>]` | the route shows `rt_offload`, or the flags you name; `route_flag` prints what it shows now |
+| `need_offload <-4 or -6> <prefix> [<seconds>]` | the same for a test about routes in the switch: SKIP if the driver offloads none |
 | `cpu_calm <device> ...` | the CPU has sent nothing there for a second |
 
 A verdict has to rest on something that was seen:

@@ -84,11 +84,7 @@ cleanup() {
 	phc_ctl -q -- "/dev/ptp$PHC" freq 0 set >/dev/null 2>&1
 	ip link del $BR 2>/dev/null
 	for n in a b d; do ip netns del ptp_$n 2>/dev/null; done
-	for _ in 1 2 3 4 5 6 7 8 9 10; do	# until the ports are back from the namespaces
-		[ -d "/sys/class/net/$A" ] && [ -d "/sys/class/net/$B" ] && [ -d "/sys/class/net/${D:-$A}" ] && break
-		sleep 1
-	done
-	sleep 1	# sysfs shows them a moment before ip finds them
+	netns_wait "$A" "$B" ${D:+"$D"}
 	ip link set "$A" down; ip link set "$A" address "$MACA"; ip link set "$A" up
 	ip link set "$B" down; ip link set "$B" address "$MACB"; ip link set "$B" up
 	for p in ${D:+"$C" "$D"} ${F:+"$E" "$F"}; do ip link set "$p" up; done
@@ -299,7 +295,7 @@ bridged() {
 foreign() {
 	local n=$((0x5101)) f m x all= got= bad= count=0
 	ip netns exec ptp_a tcpdump -i "$A" -Q in -w "$T/capa" "ether proto 0x88f7" 2>"$T/erra" & PIDS=$!
-	for _ in $(seq 1 10); do grep -q listening "$T/erra" && break; sleep 1; done
+	need_cap "$T/erra"
 	for f in "02 00" "00 00"; do for m in $KINDS; do
 		x=$(message "${m%%:*}" "$f" $n "00 00 00 00 12 34 00 00")
 		ip netns exec ptp_d mausezahn "$D" -q -c 1 "01:1b:19:00:00:00 02:00:00:00:5e:04 $x" >/dev/null 2>&1

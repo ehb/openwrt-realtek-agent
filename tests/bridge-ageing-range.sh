@@ -49,11 +49,7 @@ cleanup() {
 	trap "" INT TERM
 	[ -n "$TD" ] && kill "$TD" 2>/dev/null
 	for ns in agr_1 agr_2; do ip netns del $ns 2>/dev/null; done
-	for _ in 1 2 3 4 5 6 7 8 9 10; do	# until the ports are back from the namespaces
-		[ -d "/sys/class/net/$H1" ] && [ -d "/sys/class/net/$H2" ] && break
-		sleep 1
-	done
-	sleep 1	# sysfs shows them a moment before ip finds them
+	netns_wait "$H1" "$H2"
 	age 300 2>/dev/null	# the next bridge starts with what this one leaves
 	for b in $OTHER; do ip link set "${b%=*}" type bridge ageing_time "${b#*=}"; done
 	for p in "$S1" "$S2"; do ip link set "$p" nomaster 2>/dev/null; done
@@ -125,7 +121,7 @@ need_link "$S1" "$S2" "agr_1:$H1" "agr_2:$H2"
 sleep 1
 : >"$T/h1err"	# a capture says "listening" once it runs
 ip netns exec agr_1 tcpdump -l -nn -e -i "$H1" -Q in "ether proto 0x88b5" >"$T/h1" 2>"$T/h1err" & TD=$!
-for _ in 1 2 3 4 5 6 7 8 9 10; do grep -q listening "$T/h1err" && break; sleep 1; done
+need_cap "$T/h1err"
 
 new; ask
 [ "$N" = 0 ] || { echo "SKIP: frames for unknown addresses arrive in spite of \"flood off\", see bridge-basics"; exit 0; }

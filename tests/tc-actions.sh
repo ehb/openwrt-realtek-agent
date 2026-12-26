@@ -159,8 +159,7 @@ tc qdisc add dev "$S1" clsact || { echo "ABORT: no clsact (kmod-sched-core)"; ex
 # --- DSCP
 : >"$T/caperr"
 ip netns exec tca_2 tcpdump -i "$H2" -Q in -s 200 -w "$T/cap" "ether src 02:00:00:00:0a:01" 2>"$T/caperr" & TD=$!
-cap_wait "$T/caperr"
-grep -q listening "$T/caperr" || { echo "ABORT: no capture: $(head -1 "$T/caperr")"; exit 1; }
+need_cap "$T/caperr"
 
 # DSCP 10 with ECN 2 (ECT) is 2a, 46 with it ba
 EF="action pedit ex munge ip tos set 0xb8 retain 0xfc pipe action csum ip4h"

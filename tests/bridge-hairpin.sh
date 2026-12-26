@@ -166,7 +166,7 @@ ip netns exec hp_1 tcpdump -U -i "$H1" -Q in -s 200 -w "$T/h1" 2>"$T/h1.err" & T
 ip netns exec hp_2 tcpdump -U -i "$H2" -Q in -s 200 -w "$T/h2" 2>"$T/h2.err" & TDS="$TDS $!"
 tcpdump -U -p -i "$S1" -Q out -s 200 -w "$T/cpu" 2>"$T/cpu.err" & TDS="$TDS $!"
 for n in h1 h2 cpu; do
-	cap_wait "$T/$n.err" || { echo "ABORT: no capture: $(head -1 "$T/$n.err")"; exit 1; }
+	need_cap "$T/$n.err"
 done
 
 suite "1. no VLANs" 0 -

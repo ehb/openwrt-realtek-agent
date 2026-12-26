@@ -111,7 +111,7 @@ send() {	# <address> [count]: sets SENT, GOT (arrived at the gateway) and CPU (f
 	# a drop that is only a client that did not send would pass as one
 	[ "$SENT" -ge "$n" ] || { echo "ABORT: the client sent $SENT of $n frames"; exit 1; }
 }
-state() { ip $1 route show "$2" | grep -o "rt_offload_failed\|rt_offload\|rt_trap" | head -1; }	# <-4|-6> <prefix>
+state() { route_flag "$1" "$2"; }	# <-4|-6> <prefix>
 in_hw() { [ -n "${NOHW:-}" ] || [ "$CPU" -le 2 ]; }
 
 rule() {	# <pref> <address> <action>
@@ -178,8 +178,8 @@ ip -n tcl_cl neigh replace 192.0.20.1 lladdr "$RMAC" dev "$P2" nud permanent
 ip -n tcl_cl -6 neigh replace 2001:db8:20::1 lladdr "$RMAC" dev "$P2" nud permanent
 
 route; ip -6 route replace 2001:db8:113::/64 via 2001:db8:10::2 dev $BR.10
-route_wait -4 203.0.113.0/24 || true
-route_wait -6 2001:db8:113::/64 || true
+route_wait -4 203.0.113.0/24
+route_wait -6 2001:db8:113::/64
 send $A
 if [ "$GOT" -ge "$N" ] && ! in_hw; then
 	# no flag at all: a driver that offloads no routes
@@ -225,7 +225,7 @@ else
 	echo "SKIP: 6. trap: the driver does not take the rule"
 fi
 
-ip route del 203.0.113.0/24; rule 10 $A drop; route; route_wait -4 203.0.113.0/24 || true
+ip route del 203.0.113.0/24; rule 10 $A drop; route; route_wait -4 203.0.113.0/24
 send $A; ga=$GOT; send $B
 [ "$ga" -eq 0 ] && [ "$GOT" -ge "$N" ] && in_hw && ok=1 || ok=0
 check "7. route added after the rule: same result" $ok "dropped gw=$ga/$N, other gw=$GOT/$N cpu_tx=$CPU (want 0, $N)"

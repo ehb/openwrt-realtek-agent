@@ -79,7 +79,7 @@ pings() {
 	local a td
 	: >"$T/req.err"	# the last one says "listening" as well
 	ip netns exec l3f_gw tcpdump -p -l -n -i "$P1" "dst host $1 and (icmp or icmp6)" >"$T/req" 2>"$T/req.err" & td=$!
-	cap_wait "$T/req.err" || { echo "ABORT: no capture at the gateway: $(head -1 "$T/req.err")"; exit 1; }
+	need_cap "$T/req.err" "at the gateway"
 	a=$(cat "/sys/class/net/$BR.10/statistics/tx_packets")
 	rx=$(ip netns exec l3f_cl ping -c $N -i 0.05 -W 1 "$1" 2>&1 |
 		awk -F', ' '/received/{gsub(/[^0-9]/,"",$2); print $2 + 0; f = 1} END{if (!f) print 0}')
@@ -91,11 +91,11 @@ by() { [ "$cpu" -le $MAXCPU ] && echo "by the switch" || echo "by the CPU"; }
 flag() { ip "$1" route show "$2" | grep -o "rt_[a-z_]*" | tr "\n" " " | sed "s/ $//"; }
 routes() {	# [<pattern>]: rt_offload unless the CPU may keep them
 	ip route replace $NET4 via $GW4 dev $BR.10; ip -6 route replace $NET6 via $GW6 dev $BR.10
-	route_wait -4 $NET4 "${1:-rt_offload}" || true; route_wait -6 $NET6 "${1:-rt_offload}" || true
+	route_wait -4 $NET4 "${1:-rt_offload}"; route_wait -6 $NET6 "${1:-rt_offload}"
 }
 # Forwarding is on again: the switch has to forward before the next case tells it to stop. The flags may never have changed, so a
 # fixed time comes first
-again() { sleep 2; route_wait -4 $NET4 || true; route_wait -6 $NET6 || true; }
+again() { sleep 2; route_wait -4 $NET4; route_wait -6 $NET6; }
 noroutes() { ip route del $NET4 2>/dev/null; ip -6 route del $NET6 2>/dev/null; sleep 0.4; }
 forwarded() {	# <name> <destination>: forwarded, and by the switch
 	pings "$2"
@@ -148,7 +148,7 @@ echo "# l3-forwarding-off on $R1-$P1 / $R2-$P2 ($(uname -r), $(date '+%F %T'))"
 routes
 [ -n "${NOHW:-}" ] || ip route show $NET4 | grep -q "rt_offload\|rt_trap" ||
 	{ echo "SKIP: the driver offloads no routes (NOHW=1 tests the forwarding by the CPU)"; exit 0; }
-cpu_calm $BR.10 $BR.20 || true
+cpu_calm $BR.10 $BR.20
 forwarded "1a. control: IPv4 forwarded" $DST4
 forwarded "1b. control: IPv6 forwarded" $DST6
 

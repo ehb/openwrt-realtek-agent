@@ -68,7 +68,7 @@ frames() {	# the client sends N frames to the station; sets A and B, what arrive
 	ip netns exec lsf_pe tcpdump -l -nn -i "$P1" -Q in "udp and ether dst $STATION" >"$T/c1" 2>"$T/e1" & TDS=$!
 	ip netns exec lsf_pe tcpdump -l -nn -i "$P2" -Q in "udp and ether dst $STATION" >"$T/c2" 2>"$T/e2" & TDS="$TDS $!"
 	# without a link there is nothing to listen to
-	for f in e1 e2; do cap_wait "$T/$f" "listening\|not up" || true; done
+	for f in e1 e2; do cap_wait "$T/$f" "listening\|not up"; done
 	ip netns exec lsf_cl mausezahn "$P3" -q -c 2 -a 02:00:00:00:5f:03 -b $STATION -A 192.0.2.3 -B 192.0.2.2 -t udp "sp=2000-2015,dp=9" >/dev/null 2>"$T/err" ||
 		{ echo "ABORT: not sent: $(head -1 "$T/err")"; exit 1; }
 	sleep 0.25

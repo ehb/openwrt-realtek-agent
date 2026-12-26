@@ -64,11 +64,7 @@ cleanup() {
 	echo 0 >"$PF"
 	for r in 113 114 115 116; do ip route del 203.0.$r.0/24 2>/dev/null; done
 	for ns in wf_gw wf_cl; do ip netns del $ns 2>/dev/null; done
-	for _ in 1 2 3 4 5 6 7 8 9 10; do	# until the ports are back from the namespaces
-		[ -d "/sys/class/net/$P1" ] && [ -d "/sys/class/net/$P2" ] && break
-		sleep 1
-	done
-	sleep 1	# sysfs shows them a moment before ip finds them
+	netns_wait "$P1" "$P2"
 	ip link set "$P1" address "$P1MAC" 2>/dev/null
 	ip link set "$P2" address "$P2MAC" 2>/dev/null
 	for p in "$R1" "$R2"; do bridge link set dev "$p" isolated off 2>/dev/null; ip link set "$p" nomaster 2>/dev/null; done
@@ -190,7 +186,7 @@ check "5. a route that was not written comes back" $ok "after $T s gw=$GOT/$N cp
 # 0.2 s (the kernel reports a deleted neighbour twice). With both ports isolated a second rule traps
 # what the first one leaves out, so the CPU gets the frames. The next change of isolation must not bring the old route
 # back: the gateway has another MAC address by then, and frames to the old one are lost
-state() { ip route show "203.0.$1.0/24" | grep -o "rt_offload_failed\|rt_offload\|rt_trap" | head -1; }
+state() { route_flag -4 "203.0.$1.0/24"; }
 gateway_gone() {	# <last byte of its new MAC address>: sets f, how many attempts failed
 	ip -n wf_gw link set "$P1" address "02:00:00:00:00:$1"
 	echo 1000 >"$PF"; ip neigh del $GW dev $BR.10; sleep 0.2

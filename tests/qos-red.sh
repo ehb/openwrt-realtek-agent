@@ -65,11 +65,7 @@ cleanup() {
 	for p in "$R2" "$R3"; do tc qdisc del dev "$p" root 2>/dev/null; done
 	ip netns exec qred_1 tc qdisc del dev "$P1" root 2>/dev/null
 	for n in 1 2 3; do ip netns del qred_$n 2>/dev/null; done
-	for _ in 1 2 3 4 5 6 7 8 9 10; do	# until the ports are back from the namespaces
-		[ -d "/sys/class/net/$P1" ] && [ -d "/sys/class/net/$P2" ] && [ -d "/sys/class/net/$P3" ] && break
-		sleep 1
-	done
-	sleep 1	# sysfs shows them a moment before ip finds them
+	netns_wait "$P1" "$P2" "$P3"
 	for p in "$P1 $MAC1" "$P2 $MAC2" "$P3 $MAC3"; do ip link set "${p% *}" address "${p#* }" 2>/dev/null; done
 	link_restore "$R1" "$P1" "$R2" "$P2" "$R3" "$P3"
 	for p in "$R1" "$R2" "$R3"; do ip link set "$p" nomaster 2>/dev/null; done

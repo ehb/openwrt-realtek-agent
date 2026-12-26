@@ -81,14 +81,7 @@ rx() {
 	ip netns exec l46_b ping -c $N -i 0.05 -W 1 $BEHIND 2>/dev/null |
 		awk -F', ' '/received/{gsub(/[^0-9]/, "", $2); n = $2} END {print n + 0}'
 }
-decided() {	# <prefix>: until the driver has said something about its route, or for 3 s
-	[ -n "${NOHW:-}" ] && { sleep 0.3; return; }
-	for _ in $(seq 1 15); do
-		ip route show "$1" | grep -q "rt_offload\|rt_trap" && break
-		sleep 0.2
-	done
-	sleep 0.5	# the flag may come before the entry is written
-}
+decided() { route_wait -4 "$1" "rt_.*"; sleep 0.3; }	# <prefix>: until the driver has said something about its route
 judge() {	# <name> <answers wanted>
 	local r ok=0
 	decided $NET

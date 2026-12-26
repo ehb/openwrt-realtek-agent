@@ -143,7 +143,7 @@ ip netns exec mc_h1 tcpdump -l -n -e -i "$H1" -Q in "$F" >"$T/h1" 2>"$T/e1" & TD
 ip netns exec mc_h2 tcpdump -l -n -e -i "$H2" -Q in "$F" >"$T/h2" 2>"$T/e2" & TDS="$TDS $!"
 # -p: only what the bridge passes up to the CPU's own network stack
 tcpdump -p -l -n -e -i $BR -Q in "$F" >"$T/h0" 2>"$T/e0" & TDS="$TDS $!"
-for n in 0 1 2; do cap_wait "$T/e$n" || { echo "ABORT: no capture: $(head -1 "$T/e$n")"; exit 1; }; done
+for n in 0 1 2; do need_cap "$T/e$n"; done
 # nodad: without a valid link-local address the first MLD query fails, and the next one comes after 31 s
 ip -6 addr add fe80::1/64 dev $BR nodad
 ip link set $BR type bridge mcast_querier 1

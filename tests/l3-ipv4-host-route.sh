@@ -85,7 +85,7 @@ measure() {
 	: >"$T/a.err"; : >"$T/b.err"
 	ip netns exec l4h_a tcpdump -l -n -v -Q in -i "$P1" "icmp[0] = 8 and dst $1" >"$T/a" 2>"$T/a.err" & TDS=$!
 	ip netns exec l4h_b tcpdump -l -n -v -Q in -i "$P2" "icmp[0] = 0 and src $1" >"$T/b" 2>"$T/b.err" & TDS="$TDS $!"
-	cap_wait "$T/a.err" || true; cap_wait "$T/b.err" || true
+	cap_wait "$T/a.err"; cap_wait "$T/b.err"
 	a=$(tx $BR.10); b=$(tx $BR.20)
 	rx=$(ip netns exec l4h_b ping -c "$N" -i 0.05 -W 1 -t 64 "$1" 2>/dev/null |
 		awk -F', ' '/received/{gsub(/[^0-9]/,"",$2); print $2}'); rx=${rx:-0}
@@ -131,13 +131,13 @@ sleep 0.5
 for d in $A $B; do ping -c 2 -W 1 $d >/dev/null || { echo "ABORT: the router cannot reach $d"; exit 1; }; done
 
 # A route through a gateway gets a flag from every driver that offloads routes at all
-ip route add 203.0.113.0/24 via $A dev $BR.10; route_wait -4 203.0.113.0/24 "rt_" 2 || true
+ip route add 203.0.113.0/24 via $A dev $BR.10; route_wait -4 203.0.113.0/24 "rt_.*" 2
 if [ -z "${NOHW:-}" ] && [ -z "$(flag 203.0.113.0/24)" ]; then
 	echo "SKIP: the driver offloads no routes (NOHW=1 tests the forwarding by the CPU)"; exit 0
 fi
 ip route del 203.0.113.0/24
 
-cpu_calm $BR.10 $BR.20 || true
+cpu_calm $BR.10 $BR.20
 measure $A
 [ "$rx" -ge "$N" ] && ok=1 || ok=0
 check "1. without host routes: all arrive" "$ok" "rx=$rx/$N cpu_tx=$toA/$toB"
@@ -149,7 +149,7 @@ if [ "$toA" -lt "$N" ] || [ "$toB" -lt "$N" ]; then
 fi
 
 ip route add $A/32 dev $BR.10; ip route add $B/32 dev $BR.20
-route_wait -4 $A/32 || true; route_wait -4 $B/32 || true
+route_wait -4 $A/32; route_wait -4 $B/32
 fA=$(flag $A/32); fB=$(flag $B/32)
 measure $A
 [ "$rx" -ge "$N" ] && cpu_ok "$toA" && [ "$ttlA" = 63 ] && ok=1 || ok=0
@@ -157,7 +157,7 @@ check "2a. host route to A: the switch forwards" "$ok" "rx=$rx/$N cpu_tx=$toA tt
 [ "$rx" -ge "$N" ] && cpu_ok "$toB" && [ "$ttlB" = 63 ] && ok=1 || ok=0
 check "2b. host route to B: the switch forwards" "$ok" "rx=$rx/$N cpu_tx=$toB ttl=${ttlB:-none} ${fB:-no flag}"
 
-ip route add 203.0.113.0/24 via $A dev $BR.10; route_wait -4 203.0.113.0/24 || true
+ip route add 203.0.113.0/24 via $A dev $BR.10; route_wait -4 203.0.113.0/24
 measure $BEHIND; by_switch "3. a prefix through host A as well"
 ip route del 203.0.113.0/24 via $A dev $BR.10
 
@@ -167,12 +167,12 @@ measure $A; by_switch "4. a worse route to A came and went"
 
 ip neigh del $A dev $BR.10; sleep 0.4
 ip netns exec l4h_b ping -c 3 -W 1 $A >/dev/null 2>&1
-sleep 1; route_wait -4 $A/32 || true	# the driver follows the neighbour in a work, which it may retry after 1 s
+sleep 1; route_wait -4 $A/32	# the driver follows the neighbour in a work, which it may retry after 1 s
 measure $A; by_switch "5. neighbour A deleted and resolved again"
 
 # The destination is the next hop on either device: a late delete for the old one must not take out the new route
 ip route replace $A/32 dev $BR.20; sleep 0.4
-ip route replace $A/32 dev $BR.10; route_wait -4 $A/32 || true
+ip route replace $A/32 dev $BR.10; route_wait -4 $A/32
 sleep 0.7	# a late delete for the old device has to have run
 measure $A; by_switch "6. the route to A was on another device before"
 

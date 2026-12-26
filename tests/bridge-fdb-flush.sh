@@ -50,11 +50,7 @@ cleanup() {
 	# shellcheck disable=SC2086
 	[ -n "$TD" ] && kill $TD 2>/dev/null
 	for ns in ff_1 ff_2; do ip netns del $ns 2>/dev/null; done
-	for _ in 1 2 3 4 5 6 7 8 9 10; do	# until the ports are back from the namespaces
-		[ -d "/sys/class/net/$H1" ] && [ -d "/sys/class/net/$H2" ] && break
-		sleep 1
-	done
-	sleep 1	# sysfs shows them a moment before ip finds them
+	netns_wait "$H1" "$H2"
 	for p in "$S1" "$S2"; do ip link set "$p" nomaster 2>/dev/null; done
 	ip link del $BR 2>/dev/null
 	rm -rf "${T:?}"
@@ -127,7 +123,7 @@ for n in 1 2; do
 	: >"$T/e$n"	# a capture says "listening" once it runs
 	ip netns exec ff_$n tcpdump -l -nn -e -i "$d" -Q in >"$T/h$n" 2>"$T/e$n" & TD="$TD $!"
 done
-for _ in 1 2 3 4 5 6 7 8 9 10; do grep -q listening "$T/e1" && grep -q listening "$T/e2" && break; sleep 1; done
+need_cap "$T/e1" "at host 1"; need_cap "$T/e2" "at host 2"
 
 look
 [ "$KNOWN" = C ] || { echo "ABORT: before anything is learnt \"$KNOWN\" is known, not only C (flood off, see bridge-basics?)"; exit 1; }

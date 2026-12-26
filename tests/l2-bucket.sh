@@ -124,7 +124,7 @@ deliver() {	# <sender ns> <port> <receiver ns> <port>: a frame to each address; 
 	local s
 	: >"$T/err"
 	ip netns exec "$3" tcpdump -l -n -e -i "$4" -Q in "ether proto 0x88b5 and not ether broadcast" >"$T/cap" 2>"$T/err" & TD=$!
-	cap_wait "$T/err" || { echo "ABORT: no capture: $(head -1 "$T/err")"; exit 1; }
+	need_cap "$T/err"
 	s=$(tx "$1" "$2")
 	ip netns exec "$1" sh -c '
 		dev=$1; src=$2; macs=$3; failed=$4
@@ -207,7 +207,7 @@ heard() {	# <address>: frames to it that reach the CPU through P2. The counters 
 	# promiscuous capture would make the driver trap everything
 	: >"$T/err"
 	ip netns exec l2b_b tcpdump -p -l -n -e -i "$P2" -Q in "ether proto 0x88b5 and ether dst $1" >"$T/heard" 2>"$T/err" & TD=$!
-	cap_wait "$T/err" || true
+	cap_wait "$T/err"
 	frame l2b_a "$P1" $A "$1"; sleep 0.25
 	kill "$TD" 2>/dev/null; wait "$TD" 2>/dev/null; TD=
 	grep -c "$1" "$T/heard"

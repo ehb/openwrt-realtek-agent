@@ -74,7 +74,7 @@ cleanup() {
 trap cleanup EXIT
 trap "exit 130" INT TERM
 
-state() { ip route show 203.0.113.0/24 | grep -o "rt_offload_failed\|rt_offload\|rt_trap" | head -1; }
+state() { route_flag -4 203.0.113.0/24; }
 echos() { ip netns exec gone_gw awk '/^Icmp:/{if (!h) {split($0, k); h = 1} else {for (i in k) if (k[i] == "InEchos") print $i}}' /proc/net/snmp; }
 tx() { cat "/sys/class/net/$BR.10/statistics/tx_packets"; }
 send() {	# N echo requests, sets GOT (at the gateway) and CPU (what the CPU sent there)
@@ -136,8 +136,7 @@ check "1. the switch routes" $ok "gw=$GOT/$N cpu=$CPU"
 # 2: the kernel takes another address for the gateway, which the switch has not learnt: the route waits. Once the switch
 # learns it, the route goes back into hardware without any event from the kernel
 ip neigh replace $GW lladdr $HOST2 dev $BR.10 nud permanent
-for _ in $(seq 1 15); do [ -n "${NOHW:-}" ] || [ "$(state)" = rt_trap ] && break; sleep 0.2; done
-sleep 0.3
+route_wait -4 203.0.113.0/24 rt_trap
 s=$(state); speaks $HOST2
 for i in $(seq 1 20); do [ "$(state)" = rt_offload ] && break; sleep 1; done
 { [ -n "${NOHW:-}" ] || { [ "$s" = rt_trap ] && [ "$(state)" = rt_offload ]; }; } && ok=1 || ok=0

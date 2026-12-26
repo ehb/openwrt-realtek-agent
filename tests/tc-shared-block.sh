@@ -124,8 +124,7 @@ for x in "1 $H1 $M2" "2 $H2 $M1"; do
 	# shellcheck disable=SC2086
 	set -- $x
 	ip netns exec tsb_$1 tcpdump -l -nn -i "$2" -Q in "ether src $3 and udp" >"$T/cap$1" 2>"$T/caperr$1" & TDS="$TDS $!"
-	cap_wait "$T/caperr$1"
-	grep -q listening "$T/caperr$1" || { echo "ABORT: no capture: $(head -1 "$T/caperr$1")"; exit 1; }
+	need_cap "$T/caperr$1"
 done
 sleep 0.5
 

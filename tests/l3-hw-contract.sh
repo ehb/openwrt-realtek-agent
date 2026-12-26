@@ -71,7 +71,7 @@ CAP=$(mktemp); TD=
 cap_start() {
 	: >"$CAP.err"	# the last one says "listening" as well
 	ip netns exec l3c_gw tcpdump -l -n -v -Q in -i "${2:-$P1}" "$1" >"$CAP" 2>"$CAP.err" & TD=$!
-	cap_wait "$CAP.err" || { echo "ABORT: no capture at the gateway: $(head -1 "$CAP.err")"; exit 1; }
+	need_cap "$CAP.err" "at the gateway"
 }
 cap_ttl() {
 	sleep 0.5; kill "$TD" 2>/dev/null; wait "$TD" 2>/dev/null
@@ -177,14 +177,7 @@ ip netns exec l3c_cl ping -6 -c 1 -W 1 2001:db8:20::1 >/dev/null ||
 
 ip route add 203.0.113.0/24 via 198.51.100.2 dev $BR.10
 ip -6 route add 2001:db8:113::/64 via 2001:db8:10::2 dev $BR.10
-offloaded() {	# until both routes are in the switch, or for 3 s
-	[ -n "${NOHW:-}" ] && { sleep 0.3; return; }
-	for _ in $(seq 1 15); do
-		ip route show 203.0.113.0/24 | grep -qw rt_offload && ip -6 route show 2001:db8:113::/64 | grep -qw rt_offload && break
-		sleep 0.2
-	done
-	sleep 0.3	# the flag may come before the entry is written
-}
+offloaded() { route_wait -4 203.0.113.0/24; route_wait -6 2001:db8:113::/64; }
 offloaded
 
 [ -n "${NOHW:-}" ] || ip route show 203.0.113.0/24 | grep -q "rt_offload\|rt_trap" ||
@@ -256,11 +249,7 @@ bridge vlan del dev "$R1" vid 20 2>/dev/null || true
 
 # 6. LPM order: more specific /28 blackhole overrides /24, then deleting /28 restores /24
 ip route add blackhole 203.0.113.0/28
-for _ in $(seq 1 15); do	# until the driver has said something about it, or for 3 s
-	[ -n "${NOHW:-}" ] || ip route show 203.0.113.0/28 | grep -q "rt_offload\|rt_trap" && break
-	sleep 0.2
-done
-sleep 0.3
+route_wait -4 203.0.113.0/28 "rt_.*"	# until the driver has said something about it
 s0=$(ip netns exec l3c_cl cat "/sys/class/net/$P2/statistics/tx_packets")
 rx_bh=$(ip netns exec l3c_cl ping -c 5 -i 0.05 -W 1 203.0.113.1 2>/dev/null | awk -F', ' '/received/{gsub(/[^0-9]/,"",$2); print $2}')
 rx_bh=${rx_bh:-0}; a=$s0

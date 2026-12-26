@@ -131,8 +131,8 @@ stick() { flows ll_cl 192.0.20 2001:db8:20 ll_gw 203.0.113.1 2001:db8:113::1; }
 settle() {
 	ping -c 2 -i 0.1 -W 2 198.51.100.2 >/dev/null 2>&1
 	ping -6 -c 2 -i 0.1 -W 2 2001:db8:10::2 >/dev/null 2>&1
-	route_wait -4 203.0.113.0/24 rt_offload 2 || true
-	route_wait -6 2001:db8:113::/64 rt_offload 2 || true
+	route_wait -4 203.0.113.0/24 rt_offload 2
+	route_wait -6 2001:db8:113::/64 rt_offload 2
 	sleep 1	# for a member of the bond the driver may need a retry of 1 s
 }
 wait_link() { linked "$R1" "$R2" "$R3" "ll_pe:$P1" "ll_pe:$P2" "ll_c3:$P3" && bond_ready ll_sw ll_pe:bond_far; }
@@ -215,7 +215,7 @@ once && hard && ok=1 || ok=0
 check "1a. ... with a route older than the first member" $ok "$(D) $(flag 203.0.116.0/24)"
 # Half of the requests have 98 bytes and half 118, a tag would add 4. An ARP or ND frame in between is shorter.
 ip neigh replace 198.51.101.2 lladdr $UMAC nud permanent dev ll_sw; ip neigh replace 2001:db8:11::2 lladdr $UMAC nud permanent dev ll_sw
-route_wait -4 203.0.114.0/24 rt_offload 2 || true; route_wait -6 2001:db8:114::/64 rt_offload 2 || true
+route_wait -4 203.0.114.0/24 rt_offload 2; route_wait -6 2001:db8:114::/64 rt_offload 2
 b=$(far_all bytes)
 flows ll_cl 192.0.20 2001:db8:20 ll_pe 203.0.114.1 2001:db8:114::1
 n=$((M1 + M2)); b=$(($(far_all bytes) - b)); [ $n -gt 0 ] && b=$((b * 10 / n))

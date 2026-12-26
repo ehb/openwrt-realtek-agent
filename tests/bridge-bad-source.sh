@@ -67,7 +67,7 @@ for f in 0 1; do
 	bridge fdb replace $KNOWN dev "$S2" master static || { echo "ABORT: no static entry"; exit 1; }
 	: >"$W/err"
 	tcpdump -i "$H2" -nne -l ether proto 0x88b5 >"$W/cap" 2>"$W/err" & CAP=$!
-	for _ in $(seq 1 50); do grep -q listening "$W/err" && break; sleep 0.1; done
+	need_cap "$W/err"
 	rx=$(cat "/sys/class/net/$S1/statistics/rx_packets")
 	for s in 02:00:00:00:5d:01 01:00:5e:00:5d:01 $BC 00:00:00:00:00:00; do send $s; done
 	sleep 1; kill $CAP; wait $CAP 2>/dev/null; CAP=

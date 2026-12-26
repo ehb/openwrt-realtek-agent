@@ -48,11 +48,7 @@ cleanup() {
 	[ -n "$PIDS" ] && kill $PIDS 2>/dev/null
 	for p in "$S1" "$S2"; do tc qdisc del dev "$p" clsact 2>/dev/null; done
 	for n in 1 2; do ip netns del tcs_$n 2>/dev/null; done
-	for _ in 1 2 3 4 5 6 7 8 9 10; do	# until the ports are back from the namespaces
-		[ -d "/sys/class/net/$H1" ] && [ -d "/sys/class/net/$H2" ] && break
-		sleep 1
-	done
-	sleep 1	# sysfs shows them a moment before ip finds them
+	netns_wait "$H1" "$H2"
 	for p in "$S1" "$S2"; do ip link set "$p" nomaster 2>/dev/null; done
 	ip link del $BR 2>/dev/null; ip link del ${BR}x 2>/dev/null
 	rm -rf "${T:?}"

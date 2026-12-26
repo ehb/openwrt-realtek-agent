@@ -48,11 +48,7 @@ cleanup() {
 	trap "" INT TERM
 	for i in $TDS; do kill "$i" 2>/dev/null; done
 	for n in 1 2; do ip netns del cof_$n 2>/dev/null; done
-	for _ in 1 2 3 4 5 6 7 8 9 10; do	# until the ports are back from the namespaces
-		[ -d "/sys/class/net/$H1" ] && [ -d "/sys/class/net/$H2" ] && break
-		sleep 1
-	done
-	sleep 1	# sysfs shows them a moment before ip finds them
+	netns_wait "$H1" "$H2"
 	rm -rf "${T:?}"
 }
 trap cleanup EXIT
@@ -89,8 +85,7 @@ for x in "1 $H1" "2 $H2"; do
 	ip netns exec cof_$n tcpdump -i "${x#* }" -Q in -w "$T/cap$n" "udp and ether src 02:00:00:00:c0:01" 2>"$T/err$n" & TDS="$TDS $!"
 done
 for n in 1 2; do
-	for _ in $(seq 1 15); do grep -q listening "$T/err$n" && break; sleep 1; done
-	grep -q listening "$T/err$n" || { echo "ABORT: no capture at host $n: $(head -1 "$T/err$n")"; exit 1; }
+	need_cap "$T/err$n" "at host $n"
 done
 
 send "$S1" 1001

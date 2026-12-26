@@ -94,7 +94,7 @@ pings() {
 	local a td
 	: >"$T/req.err"	# the last one says "listening" as well
 	ip netns exec l3v_gw tcpdump -p -l -n -i "$P1" "dst host $1 and (icmp or icmp6)" >"$T/req" 2>"$T/req.err" & td=$!
-	cap_wait "$T/req.err" || { echo "ABORT: no capture at the gateway: $(head -1 "$T/req.err")"; exit 1; }
+	need_cap "$T/req.err" "at the gateway"
 	a=$(cat "/sys/class/net/$BR.10/statistics/tx_packets")
 	rx=$(ip netns exec l3v_cl ping -c $N -i 0.1 -W 1 "$1" 2>&1 |
 		awk -F', ' '/received/{gsub(/[^0-9]/,"",$2); print $2 + 0; f = 1} END{if (!f) print 0}')
@@ -131,14 +131,7 @@ client_side() {	# the client answers the router, and its route back is in use: w
 	done
 	return 1
 }
-offloaded() {	# until both routes are in the switch, or for 3 s: a driver that leaves them to the CPU gets no more time than that
-	[ -n "${NOHW:-}" ] && { sleep 0.3; return; }
-	for _ in $(seq 1 15); do
-		[ "$(flag -4 $NET4) $(flag -6 $NET6)" = "rt_offload rt_offload" ] && break
-		sleep 0.2
-	done
-	sleep 0.3	# the flag may come before the entry is written
-}
+offloaded() { route_wait -4 $NET4; route_wait -6 $NET6; }
 
 # A rule that a VRF left behind goes first, and comes back at the end
 for f in -4 -6; do

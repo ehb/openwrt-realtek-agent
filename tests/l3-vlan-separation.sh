@@ -76,7 +76,7 @@ check() {	# <name> <want: all|hw|none>; the echo requests the gateway received d
 
 echos() { ip netns exec sep_gw awk '/^Icmp:/{if (!h) {split($0, k); h = 1} else {for (i in k) if (k[i] == "InEchos") print $i}}' /proc/net/snmp; }
 
-state() { ip route show 203.0.113.0/24 | grep -o "rt_offload_failed\|rt_offload\|rt_trap" | head -1; }
+state() { route_flag -4 203.0.113.0/24; }
 tx() { cat "/sys/class/net/$BR.10/statistics/tx_packets" 2>/dev/null || echo 0; }
 
 left() { ip netns exec sep_cl cat "/sys/class/net/$1/statistics/tx_packets"; }	# <client device>: frames it sent
@@ -91,15 +91,6 @@ send() {	# <client device>: N echo requests through it, sets SENT, GOT and CPU (
 	for _ in $(seq 1 25); do SENT=$(($(left "$1") - s0)); [ "$SENT" -ge "$N" ] && break; sleep 0.2; done	# RTL931x reads its counters every 3 s
 }
 
-# The switch has to do the routing, or the test says nothing about it. A driver that offloads no routes leaves no
-# flag on them; any other flag than rt_offload means that it does offload routes, but not this one.
-need_offload() {
-	[ -n "${NOHW:-}" ] && return
-	route_wait -4 203.0.113.0/24 rt_offload 10 && return
-	[ -n "$(state)" ] || { echo "SKIP: the driver offloads no routes (NOHW=1 tests the forwarding by the CPU)"; exit 0; }
-	echo "FAIL: 0. the route is not offloaded: $(state)"
-	exit 1
-}
 
 route() { ip route replace 203.0.113.0/24 via 198.51.100.2 dev $BR.10; }
 
@@ -176,7 +167,7 @@ ping -c 2 -W 1 198.51.100.2 >/dev/null || { echo "ABORT: the router does not rea
 # Requests are counted where they arrive. Replies would only make the CPU send: in case 8 it has no route to the client
 ip netns exec sep_gw sysctl -qw net.ipv4.icmp_echo_ignore_all=1
 ip netns exec sep_cl ping -c 2 -W 1 -I "$P2" 192.0.20.1 >/dev/null || { echo "ABORT: the client on $P2 does not reach $BR.20"; exit 1; }
-route; need_offload; cpu_calm $BR.10 || true
+route; need_offload -4 203.0.113.0/24; cpu_calm $BR.10
 
 via 192.0.20.1 "$P2"; send "$P2"
 check "1. VLAN 20, $BR.20 up, untagged on the port" hw
@@ -204,7 +195,7 @@ check "8. VLAN 30 becomes the untagged PVID of $BR" hw
 ip link set $BR down; sleep 0.5; send "$P2"
 check "8b. $BR down" none
 ip link set $BR up; ip link set $BR.30 down; sleep 0.8
-ping -c 2 -W 1 198.51.100.2 >/dev/null; route; route_wait -4 203.0.113.0/24 rt_offload 3 || true; cpu_calm $BR.10 || true; send "$P2"
+ping -c 2 -W 1 198.51.100.2 >/dev/null; route; route_wait -4 203.0.113.0/24 rt_offload 3; cpu_calm $BR.10; send "$P2"
 check "8c. $BR up again, its untagged PVID back in hardware" hw
 bridge vlan add dev $BR vid 30 self; sleep 2; send "$P2"
 check "9. VLAN 30 tagged on $BR again, $BR.30 down" none

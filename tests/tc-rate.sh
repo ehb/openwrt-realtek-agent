@@ -60,11 +60,7 @@ cleanup() {
 	ip link del br_tcrs 2>/dev/null
 	tc qdisc del dev "$S1" clsact 2>/dev/null; tc qdisc del dev "$S2" root 2>/dev/null
 	for n in tcr_1 tcr_2; do ip netns del $n 2>/dev/null; done
-	for _ in 1 2 3 4 5 6 7 8 9 10; do	# until the ports are back from the namespaces
-		[ -d "/sys/class/net/$H1" ] && [ -d "/sys/class/net/$H2" ] && break
-		sleep 1
-	done
-	sleep 1	# sysfs shows them a moment before ip finds them
+	netns_wait "$H1" "$H2"
 	for p in "$S1" "$S2"; do ip link set "$p" nomaster 2>/dev/null; done
 	ip link del $BR 2>/dev/null
 	link_restore "$S1" "$S2" "$H1" "$H2"
@@ -227,8 +223,8 @@ check "6. no limit is left behind" $ok "$k kbit/s"
 wire_rate() {
 	local i r b f name
 	for n in tcr_1 tcr_2; do ip netns del $n; done
-	for i in 1 2 3 4 5 6 7 8 9 10; do [ -d "/sys/class/net/$H1" ] && [ -d "/sys/class/net/$H2" ] && break; sleep 1; done
-	sleep 1; ip link set "$H1" up; ip link set "$H2" up
+	netns_wait "$H1" "$H2"
+	ip link set "$H1" up; ip link set "$H2" up
 	# With flow control the switch pauses the sender instead of dropping what is too much
 	for i in "$S1" "$S2" "$H1" "$H2"; do ethtool -A "$i" autoneg off rx off tx off 2>/dev/null; done
 	sleep 2	# or the link is still seen that goes down now

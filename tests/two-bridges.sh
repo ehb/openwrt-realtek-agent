@@ -100,7 +100,7 @@ listen() {
 	ip netns exec tb_2 tcpdump -l -n -e -i "$P2" -Q in "ether src $FROM" >"$T/2" 2>"$T/e2" & TDS=$!
 	ip netns exec tb_3 tcpdump -l -n -e -i "$P3" -Q in "ether src $FROM" >"$T/3" 2>"$T/e3" & TDS="$TDS $!"
 	for n in 2 3; do	# "nothing in the other bridge" would prove nothing without a capture
-		cap_wait "$T/e$n" || { echo "ABORT: no capture: $(head -1 "$T/e$n")"; exit 1; }
+		need_cap "$T/e$n"
 	done
 }
 hush() {

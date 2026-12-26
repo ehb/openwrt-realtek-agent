@@ -144,7 +144,7 @@ for p in "$S1" "$S2"; do ip link set "$p" up; done
 need_link "$S1" "$S2" "tcr_1:$H1" "tcr_2:$H2"
 tc qdisc add dev "$S1" clsact || { echo "ABORT: no clsact (kmod-sched)"; exit 1; }
 ip netns exec tcr_2 tcpdump -i "$H2" -Q in -s 200 -w "$T/cap" 2>"$T/caperr" & TD=$!
-cap_wait "$T/caperr" || { echo "ABORT: no capture: $(head -1 "$T/caperr")"; exit 1; }
+need_cap "$T/caperr"
 
 CASE="0. no rule, no bridge (control)"
 frame - 0

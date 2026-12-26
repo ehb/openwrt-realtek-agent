@@ -89,7 +89,7 @@ check "3. the rest stays" $ok "VLAN 20: $(yes_no $A 20), the static entry: $(yes
 
 if [ -n "$S3" ]; then
 	tcpdump -l -nn -e -i "$H2" -Q in "ether proto 0x8100 or ether proto 0x88b5" >"$T/h2" 2>"$T/err" & TD=$!
-	for _ in 1 2 3 4 5 6 7 8 9 10; do grep -q listening "$T/err" && break; sleep 1; done
+	need_cap "$T/err"
 	send "$H3" $A $C 10 5; sleep 1; n=$(grep -c "$C > $A" "$T/h2")
 	# The control: to an address nobody has ever used
 	send "$H3" 02:00:00:00:3d:77 $C 10 5; sleep 1; c=$(grep -c "$C > 02:00:00:00:3d:77" "$T/h2")

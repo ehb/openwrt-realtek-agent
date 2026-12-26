@@ -37,8 +37,7 @@ BR=br_txr
 cleanup() {
 	trap "" INT TERM
 	ip netns del txr 2>/dev/null
-	for _ in 1 2 3 4 5 6 7 8 9 10; do [ -d "/sys/class/net/$P1" ] && break; sleep 1; done	# it comes back from the namespace
-	sleep 1
+	netns_wait "$P1"
 	ip link set "$R1" nomaster 2>/dev/null
 	ip link del $BR 2>/dev/null
 }

@@ -43,6 +43,8 @@ cap_wait() {
 	done
 	return 1
 }
+# The same, or the test ends here: need_cap <errfile> [<where>]
+need_cap() { cap_wait "$1" || { echo "ABORT: no capture${2:+ $2}: $(head -1 "$1")"; exit 1; }; }
 
 # netns_wait <port> ...: wait until ports return to this namespace after deleting theirs
 netns_wait() {
@@ -77,16 +79,27 @@ bond_ready() {
 	return 1
 }
 
-# route_wait <-4|-6> <prefix> [pattern] [max_s]: 0 once ip route matches pattern (default rt_offload), 0 under NOHW.
+# route_flag <-4|-6> <prefix>: what the driver says about the route: rt_offload, rt_offload_failed, rt_trap or nothing. route_flags:
+# all lines, for a prefix with more than one route
+route_flags() { ip "$1" route show "$2" 2>/dev/null | grep -oE "rt_(offload_failed|offload|trap)"; }
+route_flag() { route_flags "$1" "$2" | head -1; }
+
+# route_wait <-4|-6> <prefix> [<pattern>] [<seconds>]: 0 once the flag is the pattern (default rt_offload), 1 after 3 s, 0 under NOHW.
 # A driver may flag a route rt_trap first and rt_offload once it knows the gateway: wait for either only where the CPU may keep it
 route_wait() {
 	[ -n "${NOHW:-}" ] && return 0
-	local pat=${3:-rt_offload} n=$(( ${4:-3} * 5 ))
-	for _ in $(seq 1 "$n"); do
-		ip "$1" route show "$2" 2>/dev/null | grep -qE "$pat" && { sleep 0.15; return 0; }
+	for _ in $(seq 1 $((${4:-3} * 5))); do
+		route_flags "$1" "$2" | grep -qxE "${3:-rt_offload}" && { sleep 0.3; return 0; }	# the entry may be written after the flag
 		sleep 0.2
 	done
 	return 1
+}
+# The same for a test that is about routes in the switch: it ends here if the driver leaves this one to the CPU
+need_offload() {	# <-4|-6> <prefix> [<seconds>]
+	route_wait "$1" "$2" rt_offload "${3:-10}" && return
+	[ -n "$(route_flag "$1" "$2")" ] || { echo "SKIP: the driver offloads no routes (NOHW=1 tests the forwarding by the CPU)"; exit 0; }
+	echo "FAIL: 0. the route is not offloaded: $(route_flag "$1" "$2")"
+	exit 1
 }
 
 # cpu_calm <device> ...: until the CPU has sent nothing through them for 1 s, 10 s at most. A device that has just come up reports its

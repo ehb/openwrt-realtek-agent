@@ -128,8 +128,7 @@ bridge fdb replace $M1 dev "$S1" master static && bridge fdb replace $M2 dev "$S
 for x in "1 $H1" "2 $H2"; do
 	n=${x%% *}; d=${x#* }
 	ip netns exec psp_$n tcpdump -U -i "$d" -Q in -s 64 -w "$T/h$n" "ether proto 0x88b5" 2>"$T/h$n.err" & TDS="$TDS $!"
-	cap_wait "$T/h$n.err"
-	grep -q listening "$T/h$n.err" || { echo "ABORT: no capture: $(head -1 "$T/h$n.err")"; exit 1; }
+	need_cap "$T/h$n.err"
 done
 sleep 0.5
 

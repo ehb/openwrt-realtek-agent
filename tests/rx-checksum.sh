@@ -36,8 +36,7 @@ V6=$(for p in "$@"; do echo "$p:$(cat "/proc/sys/net/ipv6/conf/$p/disable_ipv6" 
 cleanup() {
 	trap "" INT TERM
 	ip netns del rxc_1 2>/dev/null
-	for _ in 1 2 3 4 5 6 7 8 9 10; do [ -d "/sys/class/net/$R1" ] && break; sleep 1; done	# until the port is back
-	sleep 1	# sysfs shows it a moment before ip finds it
+	netns_wait "$R1"
 	for v in $V6; do echo "${v#*:}" 2>/dev/null >"/proc/sys/net/ipv6/conf/${v%:*}/disable_ipv6"; done
 }
 trap cleanup EXIT

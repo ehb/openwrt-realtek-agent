@@ -65,7 +65,7 @@ check() {
 
 # Echo requests only: the kernel also checks now and then that the gateway is still there, which is one more frame
 echos() { ip netns exec iso_gw1 awk '/^Icmp:/{if (!h) {split($0, k); h = 1} else {for (i in k) if (k[i] == "InEchos") print $i}}' /proc/net/snmp; }
-state() { ip route show 203.0.113.0/24 | grep -o "rt_offload_failed\|rt_offload\|rt_trap" | head -1; }
+state() { route_flag -4 203.0.113.0/24; }
 tx_pkt() { cat "/sys/class/net/$1/statistics/tx_packets"; }
 iso_drops() {
 	[ -r "$DROPS" ] || { echo 0; return; }
@@ -135,11 +135,7 @@ ip netns exec iso_cl2 ping -c 1 -W 1 192.0.3.1 >/dev/null ||
 	echo "WARN: client on $P2 does not reach 192.0.3.1, case below measures nothing"
 # The gateway counts the requests and stays silent: its answers would take the same way back through the CPU
 ip netns exec iso_gw1 sh -c "echo 1 > /proc/sys/net/ipv4/icmp_echo_ignore_all"
-for _ in $(seq 1 15); do	# until the route is in the switch, or for 3 s
-	[ -n "${NOHW:-}" ] || [ "$(state)" = rt_offload ] && break
-	sleep 0.2
-done
-sleep 0.3	# the flag may come before the entry is written
+route_wait -4 203.0.113.0/24
 
 [ -n "$(state)" ] || [ -n "${NOHW:-}" ] || { echo "SKIP: the driver offloads no routes (NOHW=1 tests the forwarding by the CPU)"; exit 0; }
 { [ "$(state)" = rt_offload ] || [ -n "${NOHW:-}" ]; } && ok=1 || ok=0

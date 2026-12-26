@@ -70,7 +70,7 @@ probe() {
 	local got i d
 	: >"$T/caperr"	# the last one says "listening" as well
 	ip netns exec tcl_rx tcpdump -l -nn -i "$P3" -Q in "udp and dst port 9" >"$T/cap" 2>"$T/caperr" & TD=$!
-	cap_wait "$T/caperr" || true
+	cap_wait "$T/caperr"
 	for i in 1 2; do
 		d=$P1; [ $i = 2 ] && d=$P2
 		for a in $X $Y $Z; do

@@ -72,26 +72,16 @@ check() {
 }
 
 echos() { ip netns exec vid_gw awk '/^Icmp:/{if (!h) {split($0, k); h = 1} else {for (i in k) if (k[i] == "InEchos") print $i}}' /proc/net/snmp; }
-state() { ip route show 203.0.113.0/24 | grep -o "rt_offload_failed\|rt_offload\|rt_trap" | head -1; }
+state() { route_flag -4 203.0.113.0/24; }
 tx() { cat "/sys/class/net/$1/statistics/tx_packets" 2>/dev/null || echo 0; }
 
-# The switch has to do the routing, or the test says nothing about it. A driver that offloads no routes leaves no
-# flag on them; any other flag than rt_offload means that it does offload routes, but not this one.
-need_offload() {
-	[ -n "${NOHW:-}" ] && return
-	for _ in $(seq 1 50); do [ "$(state)" = rt_offload ] && return; sleep 0.2; done
-	[ -n "$(state)" ] || { echo "SKIP: the driver offloads no routes (NOHW=1 tests the forwarding by the CPU)"; exit 0; }
-	echo "FAIL: 0. the route is not offloaded: $(state)"
-	exit 1
-}
 
 measure() {	# <name> <egress device> <hw: the switch has to route|any: the CPU may, if nothing is lost>
-	local e0 c0 s ok=0 lim=50
-	[ "$3" = any ] && lim=15
+	local e0 c0 s ok=0 lim=10
+	[ "$3" = any ] && lim=3
 	ping -c 2 -i 0.2 -W 1 198.51.100.2 >/dev/null 2>&1; ip netns exec vid_cl ping -c 2 -i 0.2 -W 1 192.0.2.1 >/dev/null 2>&1
 	# the driver may take a moment to move the route
-	for _ in $(seq 1 $lim); do [ "$(state)" = rt_offload ] && break; sleep 0.2; done
-	sleep 0.25
+	route_wait -4 203.0.113.0/24 rt_offload $lim
 	s=$(state); e0=$(echos); c0=$(tx "$2")
 	ip netns exec vid_cl ping -c "$N" -i 0.05 -W 1 -q $DST >/dev/null 2>&1 || true
 	sleep 0.25
@@ -110,12 +100,11 @@ measure() {	# <name> <egress device> <hw: the switch has to route|any: the CPU m
 
 # The same for an IPv6 route, where the switch has to route
 echos6() { ip netns exec vid_gw awk '/^Icmp6InEchos /{print $2}' /proc/net/snmp6; }
-state6() { ip -6 route show $NET6 | grep -o "rt_offload_failed\|rt_offload\|rt_trap" | head -1; }
+state6() { route_flag -6 $NET6; }
 measure6() {	# <name> <egress device>
 	local e0 c0 s ok=0
 	ping -6 -c 2 -i 0.2 -W 1 2001:db8:51::2 >/dev/null 2>&1; ip netns exec vid_cl ping -6 -c 2 -i 0.2 -W 1 2001:db8:52::1 >/dev/null 2>&1
-	for _ in $(seq 1 50); do [ "$(state6)" = rt_offload ] && break; sleep 0.2; done
-	sleep 0.25
+	route_wait -6 $NET6 rt_offload 10
 	s=$(state6); e0=$(echos6); c0=$(tx "$2")
 	ip netns exec vid_cl ping -6 -c "$N" -i 0.05 -W 1 -q $DST6 >/dev/null 2>&1 || true
 	sleep 0.25
@@ -188,7 +177,7 @@ sleep 0.5
 ping -c 3 -W 1 198.51.100.2 >/dev/null || { echo "ABORT: the router does not reach the gateway"; exit 1; }
 ip netns exec vid_cl ping -c 3 -W 1 192.0.2.1 >/dev/null || { echo "ABORT: the client does not reach the router"; exit 1; }
 ip route add 203.0.113.0/24 via 198.51.100.2 dev $BR
-need_offload
+need_offload -4 203.0.113.0/24
 measure "1. VLAN-unaware bridge" $BR hw
 ip link set $BR type bridge vlan_filtering 1; sleep 0.5
 measure "2. VLAN filtering turned on" $BR any

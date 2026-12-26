@@ -97,8 +97,7 @@ for x in "1 $H1" "2 $H2" "3 $H3"; do
 	ip netns exec tcmi_$n tcpdump -i "${x#* }" -Q in -s 200 -w "$T/cap$n" 2>"$T/err$n" & TDS="$TDS $!"
 done
 for n in 1 2 3; do
-	cap_wait "$T/err$n"
-	grep -q listening "$T/err$n" || { echo "ABORT: no capture at host $n: $(head -1 "$T/err$n")"; exit 1; }
+	need_cap "$T/err$n" "at host $n"
 done
 
 name "1. no mirror (control)"

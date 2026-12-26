@@ -172,7 +172,7 @@ check "6. S-tag 200 sent into the customer port is dropped" $ok "sent=$c S200=$b
 
 : >"$CAP.err"
 ip netns exec qq_cu tcpdump -l -n -i "$P1" -Q in >"$CAP" 2>"$CAP.err" & TD=$!
-cap_wait "$CAP.err" || { echo "ABORT: no capture on $P1: $(head -1 "$CAP.err")"; exit 1; }
+need_cap "$CAP.err" "on $P1"
 shout qq_pr qq_s100 192.0.2.9
 shout qq_pr qq_s200 192.0.202.9
 kill "$TD" 2>/dev/null; wait "$TD" 2>/dev/null; TD=
