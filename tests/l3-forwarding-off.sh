@@ -89,10 +89,13 @@ pings() {
 }
 by() { [ "$cpu" -le $MAXCPU ] && echo "by the switch" || echo "by the CPU"; }
 flag() { ip "$1" route show "$2" | grep -o "rt_[a-z_]*" | tr "\n" " " | sed "s/ $//"; }
-routes() {
+routes() {	# [<pattern>]: rt_offload unless the CPU may keep them
 	ip route replace $NET4 via $GW4 dev $BR.10; ip -6 route replace $NET6 via $GW6 dev $BR.10
-	route_wait -4 $NET4 "rt_offload|rt_trap" 2 || true; route_wait -6 $NET6 "rt_offload|rt_trap" 2 || true
+	route_wait -4 $NET4 "${1:-rt_offload}" || true; route_wait -6 $NET6 "${1:-rt_offload}" || true
 }
+# Forwarding is on again: the switch has to forward before the next case tells it to stop. The flags may never have changed, so a
+# fixed time comes first
+again() { sleep 2; route_wait -4 $NET4 || true; route_wait -6 $NET6 || true; }
 noroutes() { ip route del $NET4 2>/dev/null; ip -6 route del $NET6 2>/dev/null; sleep 0.4; }
 forwarded() {	# <name> <destination>: forwarded, and by the switch
 	pings "$2"
@@ -145,27 +148,28 @@ echo "# l3-forwarding-off on $R1-$P1 / $R2-$P2 ($(uname -r), $(date '+%F %T'))"
 routes
 [ -n "${NOHW:-}" ] || ip route show $NET4 | grep -q "rt_offload\|rt_trap" ||
 	{ echo "SKIP: the driver offloads no routes (NOHW=1 tests the forwarding by the CPU)"; exit 0; }
+cpu_calm $BR.10 $BR.20 || true
 forwarded "1a. control: IPv4 forwarded" $DST4
 forwarded "1b. control: IPv6 forwarded" $DST6
 
-noroutes; sysctl -qw net.ipv4.ip_forward=0; routes
+noroutes; sysctl -qw net.ipv4.ip_forward=0; routes "rt_offload|rt_trap"
 blocked "2. ip_forward=0 before the route came" $DST4 "$(flag -4 $NET4)"
 
 sysctl -qw net.ipv4.ip_forward=1; noroutes; routes
 pings $DST4
 sysctl -qw net.ipv4.ip_forward=0; sleep 0.5
 blocked "3. ip_forward 1 -> 0 while the route exists" $DST4 "$(flag -4 $NET4)"
-sysctl -qw net.ipv4.ip_forward=1; sleep 0.5
+sysctl -qw net.ipv4.ip_forward=1; again
 
 sysctl -qw "net.ipv4.conf.$BR/20.forwarding=0" 2>/dev/null || sysctl -qw "net.ipv4.conf.${BR}.20.forwarding=0"
 sleep 0.5
 blocked "4. forwarding off on the device the client comes in on" $DST4 "$(flag -4 $NET4)"
 sysctl -qw "net.ipv4.conf.$BR/20.forwarding=1" 2>/dev/null || sysctl -qw "net.ipv4.conf.${BR}.20.forwarding=1"
-sleep 0.5
+again
 
 sysctl -qw net.ipv6.conf.all.forwarding=0; sleep 0.5
 blocked "5. IPv6 all.forwarding=0" $DST6 "$(flag -6 $NET6)"
-sysctl -qw net.ipv6.conf.all.forwarding=1; sleep 0.5
+sysctl -qw net.ipv6.conf.all.forwarding=1; again
 
 forwarded "6a. forwarding on again: IPv4" $DST4
 forwarded "6b. forwarding on again: IPv6" $DST6

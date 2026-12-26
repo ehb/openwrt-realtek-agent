@@ -46,11 +46,7 @@ cleanup() {
 	[ -n "$TD" ] && kill "$TD" 2>/dev/null
 	tc qdisc del dev "$S1" clsact 2>/dev/null
 	for n in tcf_1 tcf_2; do ip netns del $n 2>/dev/null; done
-	for _ in 1 2 3 4 5 6 7 8 9 10; do	# until the ports are back from the namespaces
-		[ -d "/sys/class/net/$H1" ] && [ -d "/sys/class/net/$H2" ] && break
-		sleep 1
-	done
-	sleep 1	# sysfs shows them a moment before ip finds them
+	netns_wait "$H1" "$H2"
 	for p in "$S1" "$S2"; do ip link set "$p" nomaster 2>/dev/null; done
 	ip link del $BR 2>/dev/null; ip link del ${BR}ad 2>/dev/null
 	rm -rf "${T:?}"
@@ -164,7 +160,7 @@ CASE="a drop rule for one address"
 rule 1 ip dst_ip 192.0.2.99 action drop || { echo "SKIP: the driver takes no flower rule: $(grep -v '^We have an error' "$T/err" | head -1 | cut -c1-90)"; exit 0; }
 del 1
 ip netns exec tcf_2 tcpdump -i "$H2" -Q in -s 200 -w "$T/cap" 2>"$T/caperr" & TD=$!
-for _ in $(seq 1 15); do grep -q listening "$T/caperr" && break; sleep 1; done
+cap_wait "$T/caperr"
 grep -q listening "$T/caperr" || { echo "ABORT: no capture: $(head -1 "$T/caperr")"; exit 1; }
 for n in 100 101; do bridge fdb add $M2 dev "$S2" master static vlan $n; done; bridge fdb add $M2 dev "$S2" master static vlan 1
 
@@ -328,7 +324,8 @@ fi
 swtx() { local n; n=$(ethtool -S "$S2" 2>/dev/null | awk '$1 == "tx_packets:" {print $2; exit}'); echo "${n:-none}"; }
 CASE="A2. trap: the CPU forwards"	# only with a switch: in software trap means drop
 if [ -z "${NOHW:-}" ] && rule 1 ip dst_ip 198.51.100.2 action trap; then
-	a=$(swtx); yes; sleep 1; b=$(swtx)
+	a=$(swtx); yes
+	for _ in $(seq 1 10); do b=$(swtx); [ "$a" = none ] || [ "$b" -gt "$a" ] && break; sleep 0.1; done
 	if [ "$a" != none ]; then
 		[ $((b - a)) -ge 1 ] && echo "$ID;$CASE;seen by the CPU;ok" >>"$T/expect" || echo "$ID;$CASE;seen by the CPU;bad" >>"$T/expect"
 	else
@@ -348,10 +345,21 @@ if rule 1 ip dst_ip 198.51.100.2 action mirred egress mirror dev "$S2"; then
 	del 1
 fi
 
+counted() { tc -s filter show dev "$S1" ingress pref 1 2>/dev/null | awk '/Sent/ {for (i = 1; i < NF; i++) if ($(i + 1) ~ /^pkt/) {print $i; exit}}'; }
+# <expected>: what the rule of pref 1 has counted, 0.5 s after it got that far (waiting up to 2 s), so that one too many shows as well
+pkts() {
+	for _ in $(seq 1 20); do
+		n=$(counted)
+		[ "${n:-0}" -ge "$1" ] && break
+		sleep 0.1
+	done
+	sleep 0.5
+	counted
+}
 CASE="A4. counter"
 if rule 1 ip dst_ip 198.51.100.2 action drop; then
-	for _ in 1 2 3 4 5; do no; done; yes dip=198.51.100.3; sleep 2
-	n=$(tc -s filter show dev "$S1" ingress pref 1 2>/dev/null | awk '/Sent/ {for (i = 1; i < NF; i++) if ($(i + 1) ~ /^pkt/) {print $i; exit}}')
+	for _ in 1 2 3 4 5; do no; done; yes dip=198.51.100.3
+	n=$(pkts 5)
 	[ "${n:-0}" -eq 5 ] && r=ok || r="bad (${n:-none} of 5)"
 	echo "$ID;$CASE;packets counted;$r" >>"$T/expect"
 	CASE="A4b. when it was last used"; sleep 3; no
@@ -379,11 +387,11 @@ fi
 # (RTL930x) the driver has to clear it; RTL838x takes a fresh counter from its allocator.
 CASE="A7. counter of a rule in a reused entry"
 if rule 1 ip dst_ip 198.51.100.2 action drop; then
-	for _ in 1 2 3 4 5; do no; done; sleep 1
+	for _ in 1 2 3 4 5; do no; done; pkts 5 >/dev/null
 	del 1
 	if rule 1 ip dst_ip 198.51.100.2 action drop; then
-		no; no; sleep 2
-		n=$(tc -s filter show dev "$S1" ingress pref 1 2>/dev/null | awk '/Sent/ {for (i = 1; i < NF; i++) if ($(i + 1) ~ /^pkt/) {print $i; exit}}')
+		no; no
+		n=$(pkts 2)
 		[ "${n:-0}" -eq 2 ] && r=ok || r="bad (${n:-none} of 2)"
 		echo "$ID;$CASE;packets counted;$r" >>"$T/expect"
 		del 1
@@ -472,7 +480,7 @@ else
 	echo "K. 802.1ad: the driver does not take such a bridge: $(head -1 "$T/err" | cut -c1-90)" >>"$T/notes"
 fi
 
-sleep 2
+sleep 1.5	# tcpdump loses what arrived in its last second when it is ended
 kill "$TD" 2>/dev/null; wait "$TD" 2>/dev/null; TD=
 # the numbers of the frames that arrived, one line per copy
 tcpdump -r "$T/cap" -n -xx 2>/dev/null | awk '

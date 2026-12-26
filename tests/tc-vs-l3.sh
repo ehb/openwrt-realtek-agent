@@ -178,8 +178,8 @@ ip -n tcl_cl neigh replace 192.0.20.1 lladdr "$RMAC" dev "$P2" nud permanent
 ip -n tcl_cl -6 neigh replace 2001:db8:20::1 lladdr "$RMAC" dev "$P2" nud permanent
 
 route; ip -6 route replace 2001:db8:113::/64 via 2001:db8:10::2 dev $BR.10
-route_wait -4 203.0.113.0/24 "rt_offload|rt_trap" 3 || true
-route_wait -6 2001:db8:113::/64 "rt_offload|rt_trap" 3 || true
+route_wait -4 203.0.113.0/24 || true
+route_wait -6 2001:db8:113::/64 || true
 send $A
 if [ "$GOT" -ge "$N" ] && ! in_hw; then
 	# no flag at all: a driver that offloads no routes
@@ -225,7 +225,7 @@ else
 	echo "SKIP: 6. trap: the driver does not take the rule"
 fi
 
-ip route del 203.0.113.0/24; rule 10 $A drop; route; route_wait -4 203.0.113.0/24 "rt_offload|rt_trap" 3 || true
+ip route del 203.0.113.0/24; rule 10 $A drop; route; route_wait -4 203.0.113.0/24 || true
 send $A; ga=$GOT; send $B
 [ "$ga" -eq 0 ] && [ "$GOT" -ge "$N" ] && in_hw && ok=1 || ok=0
 check "7. route added after the rule: same result" $ok "dropped gw=$ga/$N, other gw=$GOT/$N cpu_tx=$CPU (want 0, $N)"
@@ -263,19 +263,19 @@ order "9. pref 10 trap, added after pref 20 drop" drop trap all
 order "10. pref 10 drop, added after pref 20 trap" trap drop none
 
 # Does the switch keep a VLAN apart that Linux does not route? VLAN 30 is only bridged.
-bridge vlan add dev "$R2" vid 30 pvid untagged; sleep 0.5; send $A; sep=$GOT
-bridge vlan add dev "$R2" vid 20 pvid untagged; bridge vlan del dev "$R2" vid 30; sleep 0.5
+bridge vlan add dev "$R2" vid 30 pvid untagged; sleep 2; send $A; sep=$GOT
+bridge vlan add dev "$R2" vid 20 pvid untagged; bridge vlan del dev "$R2" vid 30; sleep 2
 
 for i in $(seq 1 "${FILL:-1500}"); do
 	echo "filter add dev $R2 ingress protocol ip pref 50 handle $i flower $SKIP_SW dst_ip 198.18.$((i / 250)).$((i % 250 + 1)) action drop"
 done >"$BATCH"
 tc -batch "$BATCH" >/dev/null 2>&1	# stops at the first rule the driver refuses
 full=$(tc filter show dev "$R2" ingress pref 50 | grep -c "dst_ip")
-sleep 0.5; send $A
+sleep 2; send $A
 [ "$GOT" -ge "$N" ] && in_hw && ok=1 || ok=0
 check "11. the route with $full tc rules in place" $ok "gw=$GOT/$N cpu_tx=$CPU"
 if [ "$sep" -eq 0 ]; then
-	bridge vlan add dev "$R2" vid 30 pvid untagged; sleep 0.5; send $A
+	bridge vlan add dev "$R2" vid 30 pvid untagged; sleep 2; send $A
 	[ "$GOT" -eq 0 ] && ok=1 || ok=0
 	check "12. VLAN separation with $full tc rules in place" $ok "gw=$GOT/$N (want 0)"
 else

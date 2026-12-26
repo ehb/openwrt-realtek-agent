@@ -45,11 +45,7 @@ cleanup() {
 	trap "" INT TERM
 	for i in $TDS; do kill "$i" 2>/dev/null; done
 	for ns in age_1 age_2; do ip netns del $ns 2>/dev/null; done
-	for _ in 1 2 3 4 5 6 7 8 9 10; do	# until the ports are back from the namespaces
-		[ -d "/sys/class/net/$H1" ] && [ -d "/sys/class/net/$H2" ] && break
-		sleep 1
-	done
-	sleep 1	# sysfs shows them a moment before ip finds them
+	netns_wait "$H1" "$H2"
 	# Without the fix it takes all ports and two attempts to get rid of the short time
 	ip link add $BR type bridge 2>/dev/null
 	for p in "$S1" "$S2" $X; do ip link set "$p" master $BR 2>/dev/null; done
@@ -79,7 +75,8 @@ send() {	# <from host> <destination> <source> <count>
 }
 learn() { new; send 1 ff:ff:ff:ff:ff:ff "$A" 1; }
 arrived() { grep -c "> $A" "$T/$1"; }	# <capture>
-ask() { send 2 "$A" 02:0a:00:00:02:01 3; sleep 2; }
+# the captures go on running, and tcpdump may hold a frame back for a second before it writes it
+ask() { send 2 "$A" 02:0a:00:00:02:01 3; sleep 1.3; }
 result() {	# <name> <known or forgotten>
 	local n c is=forgotten
 	ask; n=$(arrived h1); c=$(arrived cpu)
@@ -106,8 +103,7 @@ need_link "$S1" "$S2" "age_1:$H1" "age_2:$H2"
 ip netns exec age_1 tcpdump -l -nn -e -i "$H1" -Q in "ether proto 0x88b5" >"$T/h1" 2>"$T/h1err" & TDS="$TDS $!"
 tcpdump -l -nn -e -p -i "$S1" -Q out "ether proto 0x88b5" >"$T/cpu" 2>"$T/cpuerr" & TDS="$TDS $!"
 for f in h1err cpuerr; do
-	for _ in 1 2 3 4 5 6 7 8 9 10; do grep -q listening "$T/$f" && break; sleep 1; done
-	grep -q listening "$T/$f" || { echo "ABORT: no capture: $(head -1 "$T/$f")"; exit 1; }
+	cap_wait "$T/$f" || { echo "ABORT: no capture: $(head -1 "$T/$f")"; exit 1; }
 done
 
 new; ask

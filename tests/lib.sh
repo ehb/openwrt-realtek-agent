@@ -77,13 +77,27 @@ bond_ready() {
 	return 1
 }
 
-# route_wait <-4|-6> <prefix> [pattern] [max_s]: 0 once ip route matches pattern (default rt_offload), 0 under NOHW
+# route_wait <-4|-6> <prefix> [pattern] [max_s]: 0 once ip route matches pattern (default rt_offload), 0 under NOHW.
+# A driver may flag a route rt_trap first and rt_offload once it knows the gateway: wait for either only where the CPU may keep it
 route_wait() {
 	[ -n "${NOHW:-}" ] && return 0
 	local pat=${3:-rt_offload} n=$(( ${4:-3} * 5 ))
 	for _ in $(seq 1 "$n"); do
 		ip "$1" route show "$2" 2>/dev/null | grep -qE "$pat" && { sleep 0.15; return 0; }
 		sleep 0.2
+	done
+	return 1
+}
+
+# cpu_calm <device> ...: until the CPU has sent nothing through them for 1 s, 10 s at most. A device that has just come up reports its
+# groups, and a test that counts what the CPU sends would take that for routed frames
+cpu_calm() {
+	local now was= d
+	for _ in $(seq 1 10); do
+		now=
+		for d in "$@"; do now="$now $(cat "/sys/class/net/$d/statistics/tx_packets")"; done
+		[ "$now" = "$was" ] && return 0
+		was=$now; sleep 1
 	done
 	return 1
 }

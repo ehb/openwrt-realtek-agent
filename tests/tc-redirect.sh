@@ -87,7 +87,7 @@ try() {
 	fi
 	CASE="$1, $(tc filter show dev "$S1" ingress 2>/dev/null | grep -qw in_hw && echo "by the switch" || echo "in software")"
 	frame "$2" 1; frame "$2" 1; frame "$2" 1
-	sleep 0.2	# what was sent has to be through
+	sleep 0.5	# what was sent has to be through
 }
 isolated() { bridge link set dev "$S1" isolated "$1"; bridge link set dev "$S2" isolated "$1"; }
 us() { local t=$EPOCHREALTIME; echo "${t/[.,]/}"; }
@@ -107,7 +107,7 @@ slow() {
 		echo "NOTE: 8. bursts: left out, $S2 cannot be set to 10 Mbit/s"
 		return 1
 	fi
-	sleep 0.25
+	sleep 0.5
 	# No ABORT here: the verdicts of the cases before come from the capture, at the end
 	linked "$S1" "$S2" "tcr_1:$H1" "tcr_2:$H2" || { echo "NOTE: 8. bursts: left out, no link at 10 Mbit/s"; return 1; }
 	if [ "$(cat "/sys/class/net/$S2/speed")" != 10 ]; then echo "NOTE: 8. bursts: left out, $S2 is not at 10 Mbit/s"; return 1; fi
@@ -194,9 +194,9 @@ try "4d. a VLAN both have with a tag" 100
 if rule redirect; then
 	bridge vlan add dev "$S2" vid 100 untagged
 	try "4h. without a tag on the target since the rule was made" 100 keep
-	ip link set $BR type bridge vlan_filtering 0; sleep 0.4
+	ip link set $BR type bridge vlan_filtering 0; sleep 1
 	try "4i. no VLAN filtering any more" 100 keep
-	ip link set $BR type bridge vlan_filtering 1; sleep 0.4
+	ip link set $BR type bridge vlan_filtering 1; sleep 1
 fi
 bridge vlan add dev "$S2" vid 100 untagged
 try "4e. a VLAN the target has without a tag" 100
@@ -210,7 +210,7 @@ new_bridge 1; join "$S2"
 try "6. only the target is in a bridge" -
 new_bridge 0; join "$S1" "$S2"
 if rule redirect; then
-	ip link set "$S1" nomaster; sleep 0.5
+	ip link set "$S1" nomaster; sleep 1
 	try "7. the port left the bridge after the rule was made" - keep
 	join "$S1"
 	try "7a. and joined it again" - keep
@@ -222,7 +222,7 @@ if rule redirect && slow; then
 	isolated off
 fi
 
-sleep 0.4
+sleep 1.5	# a capture into a file holds the frames of the last second back
 kill "$TD"; wait "$TD" 2>/dev/null; TD=
 tcpdump -nn -xx -r "$T/cap" 2>/dev/null | awk '
 	/^[ \t]+0x/ { sub(/^[ \t]+0x[0-9a-f]+:/, ""); gsub(/[ \t]/, ""); h = h $0; next }

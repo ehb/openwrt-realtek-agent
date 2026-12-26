@@ -47,11 +47,7 @@ cleanup() {
 	trap "" INT TERM
 	for i in $TDS; do kill "$i" 2>/dev/null; done
 	for n in 1 2; do ip netns del hp_$n 2>/dev/null; done
-	for _ in 1 2 3 4 5 6 7 8 9 10; do	# until the ports are back from the namespaces
-		[ -d "/sys/class/net/$H1" ] && [ -d "/sys/class/net/$H2" ] && break
-		sleep 1
-	done
-	sleep 1	# sysfs shows them a moment before ip finds them
+	netns_wait "$H1" "$H2"
 	for p in "$S1" "$S2"; do ip link set "$p" nomaster 2>/dev/null; done
 	ip link del $BOND 2>/dev/null; ip link del $BR 2>/dev/null
 	rm -rf "${T:?}"
@@ -77,7 +73,7 @@ send() {
 		echo "$(printf %04x $ID);$CASE;$5;$6;$hex" >>"$T/expect"
 	done
 }
-settle() { sleep 1; }	# what was sent has to be through before something changes
+settle() { sleep 0.4; }	# what was sent has to be through before something changes
 flag() {	# <port> <flag> <on or off>
 	settle
 	bridge link set dev "$1" "$2" "$3" 2>"$T/err" && return
@@ -91,10 +87,18 @@ new_bridge() {	# <vlan_filtering>
 	ip link add $BR type bridge vlan_filtering "$1" mcast_snooping 0
 	ip link set $BR up
 }
+# <port>: until the bridge forwards on it (a LAG only once it uses its member), then time for the driver
+forwarding() {
+	for _ in $(seq 1 100); do
+		[ "$(cat "/sys/class/net/$1/brport/state" 2>/dev/null)" = 3 ] && break
+		sleep 0.1
+	done
+	sleep 0.5
+}
 join() {	# <port> ...
 	local p
 	for p in "$@"; do ip link set "$p" master $BR || { echo "ABORT: $p does not join the bridge"; exit 1; }; done
-	sleep 2	# forwarding
+	for p in "$@"; do forwarding "$p"; done
 }
 learn() { send 1 $ALL $A "$1" "$2" 1; send 1 $ALL $B "$1" "$2" 1; send 2 $ALL $C "$1" 1 0; settle; }	# <tag> <copies back>
 
@@ -139,7 +143,7 @@ suite() {	# <number and name> <vlan_filtering> <tag or ->
 	CASE="$1, off again"
 	send 1 $A $B "$3" 0 0; send 1 $ALL $B "$3" 0 1
 
-	must "$S1" hairpin on; ip link set "$S1" nomaster; sleep 1
+	must "$S1" hairpin on; ip link set "$S1" nomaster; sleep 0.5
 	CASE="$1, on, then out of the bridge"
 	send 1 $ALL $B "$3" 0 0; settle
 	join "$S1"
@@ -162,8 +166,7 @@ ip netns exec hp_1 tcpdump -U -i "$H1" -Q in -s 200 -w "$T/h1" 2>"$T/h1.err" & T
 ip netns exec hp_2 tcpdump -U -i "$H2" -Q in -s 200 -w "$T/h2" 2>"$T/h2.err" & TDS="$TDS $!"
 tcpdump -U -p -i "$S1" -Q out -s 200 -w "$T/cpu" 2>"$T/cpu.err" & TDS="$TDS $!"
 for n in h1 h2 cpu; do
-	for _ in $(seq 1 15); do grep -q listening "$T/$n.err" && break; sleep 1; done
-	grep -q listening "$T/$n.err" || { echo "ABORT: no capture: $(head -1 "$T/$n.err")"; exit 1; }
+	cap_wait "$T/$n.err" || { echo "ABORT: no capture: $(head -1 "$T/$n.err")"; exit 1; }
 done
 
 suite "1. no VLANs" 0 -
@@ -174,7 +177,7 @@ new_bridge 0; join "$S1" "$S2"
 CASE="4. a group with a member behind the same port"
 # Groups count only once a querier has been there for the time of a response
 if ip link set $BR type bridge mcast_query_response_interval 100 2>/dev/null &&
-	ip link set $BR type bridge mcast_snooping 1 mcast_querier 1 2>/dev/null && sleep 3 &&
+	ip link set $BR type bridge mcast_snooping 1 mcast_querier 1 2>/dev/null && sleep 1.5 &&
 	bridge mdb add dev $BR port "$S1" grp 239.1.2.3 permanent 2>/dev/null; then
 	send 1 $GROUP $B - 0 0
 	must "$S1" hairpin on
@@ -188,7 +191,8 @@ new_bridge 0; join "$S2"
 if ip link add $BOND type bond mode balance-xor miimon 100 2>/dev/null; then
 	ip link set $BOND up; ip link set "$S1" down; ip link set "$S1" master $BOND; ip link set "$S1" up
 	need_link "$S1" "hp_1:$H1"
-	join $BOND
+	# that the switch has made the LAG ready cannot be seen
+	join $BOND; sleep 1.5
 	if flag $BOND hairpin on; then
 		CASE="5a. a LAG, on"; n=1
 	else
@@ -198,7 +202,7 @@ if ip link add $BOND type bond mode balance-xor miimon 100 2>/dev/null; then
 	settle; ip link set "$S1" nomaster; sleep 1
 	if flag $BOND hairpin on; then
 		ip link set "$S1" down; ip link set "$S1" master $BOND; ip link set "$S1" up
-		need_link "$S1" "hp_1:$H1"; sleep 2
+		need_link "$S1" "hp_1:$H1"; sleep 2; forwarding $BOND
 		CASE="5b. a LAG that was on before the port joined"
 		learn - 1; send 1 $A $B - 1 0; send 1 $ALL $B - 1 1
 	else
@@ -208,7 +212,7 @@ else
 	echo "NOTE: no case 5, no bonding (kmod-bonding)"
 fi
 
-sleep 2
+sleep 1.5	# tcpdump -w holds frames back for a second, and loses them when it is ended before
 for i in $TDS; do kill "$i"; wait "$i" 2>/dev/null; done; TDS=
 for n in h1 h2 cpu; do
 	tcpdump -nn -xx -r "$T/$n" 2>/dev/null | awk '

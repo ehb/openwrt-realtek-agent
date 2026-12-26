@@ -84,17 +84,23 @@ send() {	# <frames> ..: each ROUNDS times. $W/seen: "<index> <times>" of what th
 	: >"$W/err"
 	ip netns exec many_gw tcpdump -nn -l -B 4096 -i "$P1" "ether dst $GWMAC and udp and dst net 203.0.96.0/20" >"$W/cap" 2>"$W/err" &
 	cap=$!
-	for _ in $(seq 1 50); do grep -q listening "$W/err" && break; sleep 0.1; done
+	cap_wait "$W/err"
 	for r in $(seq 1 $ROUNDS); do
 		for f in "$@"; do for f in "$W/$f".[0-9]*; do cat "$f"; sleep 0.1; done; done
 	done | ip netns exec many_cl socat -u -b 64 - "INTERFACE:$P2" 2>"$W/socat" ||
 		{ echo "ABORT: socat: $(tail -1 "$W/socat")"; exit 1; }
-	sleep 1
+	quiet=0; was=x	# until nothing has come for 0.6 s: the CPU may still have frames to route
+	for _ in $(seq 1 30); do
+		now=$(wc -l <"$W/cap")
+		[ "$now" = "$was" ] && quiet=$((quiet + 1)) || quiet=0
+		[ $quiet = 2 ] && break
+		was=$now; sleep 0.3
+	done
 	kill "$cap"; wait "$cap" 2>/dev/null
 	CPU=$(($(tx) - c0))
 	# What was never sent does not arrive either
 	want=0; for f in "$@"; do want=$((want + $(cat "$W/$f".[0-9]* | wc -c) / 64 * ROUNDS)); done
-	for _ in 1 2 3 4 5; do [ $(($(left) - s0)) -ge $want ] && break; sleep 1; done	# RTL931x reads its counters every 3 s
+	for _ in $(seq 1 25); do [ $(($(left) - s0)) -ge $want ] && break; sleep 0.2; done	# RTL931x reads its counters every 3 s
 	[ $(($(left) - s0)) -ge $want ] || { echo "ABORT: $P2 sent $(($(left) - s0)) of $want frames"; exit 1; }
 	awk '{ for (i = 1; i < NF; i++) if ($i == ">") { split($(i + 1), a, "."); n[(a[3] - 100) * 256 + a[4]]++ } }
 		END { for (i in n) print i, n[i] }' "$W/cap" >"$W/seen"
@@ -136,11 +142,7 @@ cleanup() {
 	[ -n "${FWD4:-}" ] && sysctl -qw net.ipv4.ip_forward="$FWD4"
 	ip route del 203.0.96.0/20 2>/dev/null || true
 	for ns in many_gw many_cl; do ip netns del "$ns" 2>/dev/null || true; done
-	for _ in 1 2 3 4 5 6 7 8 9 10; do	# until the ports are back from the namespaces
-		[ -d "/sys/class/net/$P1" ] && [ -d "/sys/class/net/$P2" ] && break
-		sleep 1
-	done
-	sleep 1	# sysfs shows them a moment before ip finds them
+	netns_wait "$P1" "$P2"	# until the ports are back from the namespaces
 	ip link set "$P1" address "$P1MAC" 2>/dev/null || true
 	ip link del $BR 2>/dev/null || true	# and its VLAN devices
 	for p in "$R1" "$R2"; do ip link set "$p" nomaster 2>/dev/null || true; done
@@ -185,15 +187,16 @@ uppers 1 "$VLANS"
 frames first 1 $HALF; frames second $((HALF + 1)) "$VLANS"; frames bridged 1001 1030
 
 need_link "$R1" "$R2" "many_gw:$P1" "many_cl:$P2"
-sleep 3
-ping -c 2 -W 1 198.51.100.2 >/dev/null || { echo "ABORT: the router does not reach the gateway on $P1"; exit 1; }
+sleep 0.5
+for _ in $(seq 1 10); do ping -c 1 -W 1 198.51.100.2 >/dev/null && break; sleep 0.2; done
+ping -c 1 -W 1 198.51.100.2 >/dev/null || { echo "ABORT: the router does not reach the gateway on $P1"; exit 1; }
 ip route replace 203.0.96.0/20 via 198.51.100.2 dev $BR.10
-sleep 3
 if [ -z "${NOHW:-}" ]; then
-	for _ in $(seq 1 10); do [ "$(state)" = rt_offload ] && break; sleep 1; done
+	for _ in $(seq 1 65); do [ "$(state)" = rt_offload ] && break; sleep 0.2; done
 	[ -n "$(state)" ] || { echo "SKIP: the driver offloads no routes (NOHW=1 tests the forwarding by the CPU)"; exit 0; }
 	[ "$(state)" = rt_offload ] || { echo "FAIL: 0. the route is not offloaded: $(state)"; exit 1; }
 fi
+sleep 1	# the flag does not tell about the VLANs: their entries may still be in the works of the driver
 
 send first second; share "$VLANS"
 check "1. every VLAN with a device is routed, each frame once" all 1 "$VLANS"
@@ -202,13 +205,13 @@ check "2. VLANs that are only bridged" none 1001 1020
 check "3. VLANs the bridge is in, without a device" none 1021 1030
 
 for ((i = 1; i <= HALF; i++)); do vid "$i"; echo "link del $BR.$VID"; done | ip -batch -
-sleep 3
+sleep 1	# nothing shows when the driver has taken their entries out
 send first second; share $((VLANS - HALF))
 check "4. the first half of the devices deleted" none 1 $HALF
 check "5. the second half is still routed" all $((HALF + 1)) "$VLANS"
 
 uppers 1 $HALF
-sleep 3
+sleep 1
 send first second; share "$VLANS"
 check "6. the first half is back" all 1 "$VLANS"
 send bridged

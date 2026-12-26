@@ -54,11 +54,7 @@ cleanup() {
 	nft delete table netdev tsb 2>/dev/null
 	for p in "$S1" "$S2"; do tc qdisc del dev "$p" clsact 2>/dev/null; done
 	for n in 1 2; do ip netns del tsb_$n 2>/dev/null; done
-	for _ in 1 2 3 4 5 6 7 8 9 10; do	# until the ports are back from the namespaces
-		[ -d "/sys/class/net/$H1" ] && [ -d "/sys/class/net/$H2" ] && break
-		sleep 1
-	done
-	sleep 1	# sysfs shows them a moment before ip finds them
+	netns_wait "$H1" "$H2"
 	for p in "$S1" "$S2"; do ip link set "$p" nomaster 2>/dev/null; done
 	ip link del $BR 2>/dev/null
 	rm -rf "${T:?}"
@@ -92,7 +88,7 @@ send() {
 	ip netns exec tsb_1 mausezahn "$H1" -q -c $N "$(frame $M2 $M1 ${MISS##*.})" >/dev/null 2>&1
 	ip netns exec tsb_2 mausezahn "$H2" -q -c $N "$(frame $M1 $M2 ${HIT##*.})" >/dev/null 2>&1
 	ip netns exec tsb_2 mausezahn "$H2" -q -c $N "$(frame $M1 $M2 ${MISS##*.})" >/dev/null 2>&1
-	sleep 2
+	sleep 1.5	# the captures still run: tcpdump gets what has arrived within a second
 	got="$(($(count 2 $HIT) - a)) $(($(count 2 $MISS) - b)) $(($(count 1 $HIT) - c)) $(($(count 1 $MISS) - d))"
 }
 # <name> <S1 drops: 0 or 1> <S2 drops: 0 or 1>
@@ -128,10 +124,10 @@ for x in "1 $H1 $M2" "2 $H2 $M1"; do
 	# shellcheck disable=SC2086
 	set -- $x
 	ip netns exec tsb_$1 tcpdump -l -nn -i "$2" -Q in "ether src $3 and udp" >"$T/cap$1" 2>"$T/caperr$1" & TDS="$TDS $!"
-	for _ in $(seq 1 15); do grep -q listening "$T/caperr$1" && break; sleep 1; done
+	cap_wait "$T/caperr$1"
 	grep -q listening "$T/caperr$1" || { echo "ABORT: no capture: $(head -1 "$T/caperr$1")"; exit 1; }
 done
-sleep 2
+sleep 0.5
 
 judge "0. no rule" 0 0
 [ "$FAIL" = 0 ] || { echo "ABORT: the frames do not get through without a rule"; exit 1; }

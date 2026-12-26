@@ -53,11 +53,7 @@ cleanup() {
 	[ -n "$TD" ] && kill "$TD" 2>/dev/null
 	"$NFT" delete table netdev nfo 2>/dev/null
 	for n in nfo_1 nfo_2; do ip netns del $n 2>/dev/null; done
-	for _ in 1 2 3 4 5 6 7 8 9 10; do	# until the ports are back from the namespaces
-		[ -d "/sys/class/net/$H1" ] && [ -d "/sys/class/net/$H2" ] && break
-		sleep 1
-	done
-	sleep 1	# sysfs shows them a moment before ip finds them
+	netns_wait "$H1" "$H2"
 	ip link set "$H1" address "$H1MAC" 2>/dev/null
 	for p in "$S1" "$S2"; do ip link set "$p" nomaster 2>/dev/null; done
 	ip link del $BR 2>/dev/null
@@ -84,7 +80,7 @@ commit() {	# the rules on stdin in one transaction, which nft takes as a whole o
 probe() {	# one frame to each address from H1. The numbers that arrive at H2 go to $T/got, one line per copy
 	: >"$T/caperr"	# the last one says "listening" as well
 	ip netns exec nfo_2 tcpdump -l -nn -i "$H2" -Q in "udp dst port 9 and ether src $M1" >"$T/cap" 2>"$T/caperr" & TD=$!
-	for _ in 1 2 3 4 5 6 7 8 9 10; do grep -q listening "$T/caperr" && break; sleep 1; done
+	cap_wait "$T/caperr"
 	ip netns exec nfo_1 bash -c 'for ((i = 0; i < $1; i++)); do echo >"/dev/udp/198.18.0.$i/9" || exit 1; done' - $N 2>"$T/err" ||
 		{ echo "ABORT: not sent: $(head -1 "$T/err")"; exit 1; }
 	sleep 2

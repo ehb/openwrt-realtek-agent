@@ -51,11 +51,7 @@ cleanup() {
 	trap "" INT TERM
 	[ -n "$TD" ] && kill "$TD" 2>/dev/null
 	ip netns del fdd_far 2>/dev/null
-	for _ in 1 2 3 4 5 6 7 8 9 10; do	# until the ports are back from the namespace
-		[ -d "/sys/class/net/$P1" ] && [ -d "/sys/class/net/$P2" ] && [ -d "/sys/class/net/$P3" ] && break
-		sleep 1
-	done
-	sleep 1	# sysfs shows them a moment before ip finds them
+	netns_wait "$P1" "$P2" "$P3"
 	ip link del fdd_bond 2>/dev/null
 	for p in "$R1" "$R2" "$R3"; do ip link set "$p" nomaster 2>/dev/null; done
 	ip link del $BR 2>/dev/null
@@ -95,12 +91,12 @@ static() {
 	bridge -batch "$T/batch" 2>"$T/err" || { echo "ABORT: static addresses: $(head -1 "$T/err")"; exit 1; }
 	[ "$1" = add ] || return 0
 	# DSA passes them on in the background and marks each one that the driver took
-	for _ in $(seq 1 "${5:-30}"); do
+	for _ in $(seq 1 $((5 * ${5:-30}))); do
 		bridge fdb show dev "$2" | awk -v pre="02:00:$3:" -v all="${NOHW:-}" -v dev="$2" \
 			'index($1, pre) == 1 && / master / && (all != "" || / offload( |$)/) {print $1, dev}' >"$T/want.$2"
 		n=$(wc -l <"$T/want.$2")
 		[ "$n" -ge "$4" ] && return 0
-		sleep 1
+		sleep 0.2
 	done
 	echo "      - the switch has $n of $4 static addresses on $2"
 }
@@ -109,10 +105,10 @@ learn() {
 	local n
 	: >"$T/caperr"	# the last one says "listening" as well
 	ip netns exec fdd_far tcpdump -e -l -nn -i "$1" -Q out "udp and ether dst $SINK" >"$T/cap" 2>"$T/caperr" & TD=$!
-	for _ in 1 2 3 4 5 6 7 8 9 10; do grep -q listening "$T/caperr" && break; sleep 1; done
+	cap_wait "$T/caperr"
 	ip netns exec fdd_far mausezahn "$1" -q -c "$3" -d 1m -a rand -b $SINK -A 192.0.2.1 -B 192.0.2.2 -t udp "sp=9,dp=9" >/dev/null 2>"$T/err" ||
 		{ echo "ABORT: not sent: $(head -1 "$T/err")"; exit 1; }
-	sleep 2
+	sleep 1.2	# tcpdump may hold frames back for a second
 	kill "$TD" 2>/dev/null; wait "$TD" 2>/dev/null; TD=
 	awk -v dev="$2" '$2 ~ /:/ {print $2, dev}' "$T/cap" >"$T/want.$2"
 	n=$(wc -l <"$T/want.$2")
@@ -145,7 +141,7 @@ ip netns add fdd_far
 ip netns exec fdd_far sysctl -qw net.ipv6.conf.all.disable_ipv6=1 net.ipv6.conf.default.disable_ipv6=1 2>/dev/null
 for p in "$P1" "$P2" "$P3"; do ip link set "$p" netns fdd_far; ip -n fdd_far link set "$p" up; done
 need_link "$R1" "$R2" "$R3" "fdd_far:$P1" "fdd_far:$P2" "fdd_far:$P3"
-sleep 2
+sleep 0.5
 bridge fdb add $SINK dev "$R3" master static
 times "few addresses"
 
@@ -158,11 +154,11 @@ list >"$T/got"; check "S3. static addresses, list of all ports" "$T/want"
 times "$(wc -l <"$T/want") static addresses"
 static del "$R1" 51 "$STATIC"
 static del "$R2" 52 300
-for _ in $(seq 1 30); do
+for _ in $(seq 1 150); do
 	list >"$T/got"
 	left=$(awk '$1 ~ /^02:00:5[12]:/' "$T/got" | wc -l)
 	[ "$left" = 0 ] && break
-	sleep 1
+	sleep 0.2
 done
 if [ "$left" = 0 ]; then
 	PASS=$((PASS + 1)); echo "PASS: S4. deleted: none is left"
@@ -182,7 +178,12 @@ if ip link add fdd_bond type bond mode balance-xor miimon 100 xmit_hash_policy l
 	ip link set fdd_bond master $BR
 	for p in "$R1" "$R2" fdd_bond; do ip link set "$p" up; done
 	need_link "$R1" "$R2" "$R3" "fdd_far:$P1" "fdd_far:$P2" "fdd_far:$P3"
-	sleep 3	# time for the bond to use them (miimon 100)
+	for _ in $(seq 1 100); do	# until the bond uses them (miimon 100) and the bridge forwards on it
+		[ "$(cat "/sys/class/net/$R1/bonding_slave/mii_status" "/sys/class/net/$R2/bonding_slave/mii_status" \
+			"/sys/class/net/fdd_bond/brport/state" 2>/dev/null | tr '\n' ' ')" = "up up 3 " ] && break
+		sleep 0.1
+	done
+	sleep 0.5
 	learn_both
 	list >"$T/got"; check "B1. learned behind a bond, list of all ports" "$T/want" any
 	static add fdd_bond 54 1 3 >/dev/null	# one first: DSA logs an error for each address the driver does not take

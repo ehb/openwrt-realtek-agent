@@ -66,11 +66,7 @@ cleanup() {
 	[ -n "${PP:-}" ] && kill "$PP" 2>/dev/null
 	ip route del 203.0.113.0/24 2>/dev/null; ip -6 route del 2001:db8:99::/64 2>/dev/null
 	for ns in idle_gw idle_cl; do ip netns del $ns 2>/dev/null; done
-	for _ in 1 2 3 4 5 6 7 8 9 10; do	# until the ports are back from the namespaces
-		[ -d "/sys/class/net/$P1" ] && [ -d "/sys/class/net/$P2" ] && break
-		sleep 1
-	done
-	sleep 1	# sysfs shows them a moment before ip finds them
+	netns_wait "$P1" "$P2"
 	ip link set "$P1" address "$P1MAC" 2>/dev/null
 	ip link set "$P2" address "$P2MAC" 2>/dev/null
 	for p in "$R1" "$R2"; do ip link set "$p" nomaster 2>/dev/null; done
@@ -118,9 +114,16 @@ for f in 4 6; do
 	echo 2 >"/proc/sys/net/ipv$f/neigh/$BR.10/delay_first_probe_time"
 done
 need_link "$R1" "$R2" "idle_gw:$P1" "idle_cl:$P2"
-sleep 3
-ping -c 3 -W 1 198.51.100.2 >/dev/null || { echo "ABORT: the router does not reach the gateway"; exit 1; }
-ping -6 -c 3 -W 1 2001:db8:10::2 >/dev/null || { echo "ABORT: the router does not reach the gateway over IPv6"; exit 1; }
+for _ in $(seq 1 30); do	# until DAD is done with the link-local address
+	ip -6 addr show dev $BR.10 scope link | grep inet6 | grep -qv "tentative\|dadfailed" && break
+	sleep 0.1
+done
+ping -c 1 -W 1 198.51.100.2 >/dev/null ||
+	ping -c 3 -W 1 198.51.100.2 >/dev/null ||
+	{ echo "ABORT: the router does not reach the gateway"; exit 1; }
+ping -6 -c 1 -W 1 2001:db8:10::2 >/dev/null ||
+	ping -6 -c 3 -W 1 2001:db8:10::2 >/dev/null ||
+	{ echo "ABORT: the router does not reach the gateway over IPv6"; exit 1; }
 ip -6 addr show dev $BR.10 scope link | grep inet6 | grep -qv "tentative\|dadfailed" ||
 	{ echo "ABORT: $BR.10 has no link-local address to ask for neighbours with"; exit 1; }
 ip route add 203.0.113.0/24 via 198.51.100.2 dev $BR.10
@@ -128,7 +131,7 @@ ip -6 route add 2001:db8:99::/64 via 2001:db8:10::2 dev $BR.10
 
 stream() {	# <4 or 6> <first case number> <prefix> <destination> <gateway>
 	local f=$1 n=$2 i s h0 g0 c0 sent got cpu ran=0
-	for i in $(seq 1 20); do [ -n "${NOHW:-}" ] || [ "$(state "$f" "$3")" = rt_offload ] && break; sleep 1; done
+	for i in $(seq 1 100); do [ -n "${NOHW:-}" ] || [ "$(state "$f" "$3")" = rt_offload ] && break; sleep 0.2; done
 	s=$(state "$f" "$3")
 	if [ -z "${NOHW:-}" ] && [ -z "$s" ]; then
 		echo "SKIP: the driver offloads no routes (NOHW=1 tests the forwarding by the CPU)"; exit 0

@@ -306,7 +306,7 @@ foreign() {
 		x=${m#*:}:${x// /}; [ "$f" = "02 00" ] || x="${x%%:*} without the two-step flag:${x#*:}"
 		all="$all$x|" n=$((n + 0x101))
 	done; done
-	sleep 1; kill "$PIDS"; wait 2>/dev/null; PIDS=
+	sleep 1.5; kill "$PIDS"; wait 2>/dev/null; PIDS=
 	got=$(tcpdump -nn -xx -r "$T/capa" 2>/dev/null | awk '/^[[:space:]]*0x/ {sub(/^[^:]*:/, ""); gsub(/ /, ""); z = z $0; next}
 		{if (z != "") print substr(z, 25); z = ""} END {if (z != "") print substr(z, 25)}')
 	while IFS=: read -r -d '|' m x; do

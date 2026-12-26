@@ -59,8 +59,22 @@ cleanup() {
 trap cleanup EXIT
 trap "exit 130" INT TERM
 
-# every port has a link again, then time for the bond to use it (miimon 100)
-wait_link() { linked "$R1" "$P1" "$R2" "$P2" "$R3" "$P3" && sleep 3; }
+# the bond uses every member it has (miimon 100), and the bridge forwards on both of its ports
+bond_ready() {
+	local p ok
+	for _ in $(seq 1 100); do
+		ok=1
+		for p in "$R1" "$R2"; do
+			[ ! -e "/sys/class/net/$p/bonding_slave" ] || [ "$(cat "/sys/class/net/$p/bonding_slave/mii_status")" = up ] || ok=0
+		done
+		for p in $BO "$R3"; do [ "$(cat "/sys/class/net/$p/brport/state")" = 3 ] || ok=0; done
+		[ $ok = 1 ] && return 0
+		sleep 0.1
+	done
+	return 1
+}
+# every port has a link again and the bond uses it, then time for the driver
+wait_link() { linked "$R1" "$P1" "$R2" "$P2" "$R3" "$P3" && bond_ready && sleep 0.5; }
 
 # send <n>: PER frames of each of the FLOWS senders into group 1 at P3; n of each should arrive. The senders of every run
 # are new, so that a late frame of the run before does not count. They share an IP address: with both counting up, the two
@@ -72,15 +86,18 @@ send() {
 	tcpdump -l -e -nn -i "$P1" -Q in "ether dst $M1" >"$T/1" 2>"$T/e1" & a=$!
 	tcpdump -l -e -nn -i "$P2" -Q in "ether dst $M1" >"$T/2" 2>"$T/e2" & b=$!
 	TDS="$a $b"
-	for i in $(seq 1 20); do
-		grep -q listening "$T/e1" && grep -q listening "$T/e2" && break
-		sleep 1
-	done
+	cap_wait "$T/e1"; cap_wait "$T/e2"
 	for i in $(seq 1 $FLOWS); do
 		mausezahn "$P3" -c $PER -d 5m -p 64 -a "$(printf "02:79:00:00:%02x:%02x" $RUN "$i")" -b $M1 \
 			-A 198.51.100.79 -B $G1 -t udp sp=2000,dp=7779 -q >/dev/null 2>&1
 	done
-	sleep 2
+	local now was=x quiet=0	# until nothing has come for 1.2 s: tcpdump may hold a frame back for one
+	for _ in $(seq 1 30); do
+		now=$(cat "$T/1" "$T/2" | wc -l)
+		[ "$now" = "$was" ] && quiet=$((quiet + 1)) || quiet=0
+		[ $quiet = 3 ] && break
+		was=$now; sleep 0.4
+	done
 	kill "$a" "$b" 2>/dev/null; wait "$a" "$b" 2>/dev/null
 	TDS=
 	i=$(printf "02:79:00:00:%02x:" $RUN)
@@ -104,9 +121,10 @@ expect() {
 
 mdb() {	# add|del <port> <group>
 	bridge mdb "$1" dev $BR port "$2" grp "$3" permanent || { echo "ABORT: bridge mdb $1 on $2 failed"; exit 1; }
-	sleep 1	# the bridge hands it to the driver from a work queue
+	sleep 0.5	# the bridge hands it to the driver from a work queue
 }
-leave() { ip link set "$1" nomaster; ip link set "$1" up; sleep 3; }
+# <member> <far end>: without its link again it could not show a frame the switch still sends there
+leave() { ip link set "$1" nomaster; ip link set "$1" up; linked "$1" "$2"; sleep 0.5; }
 join() { ip link set "$1" down; ip link set "$1" master $BO; wait_link; }
 
 echo "# lag-multicast on $R1-$P1 / $R2-$P2 / $R3-$P3 ($(uname -r), $(date '+%Y-%m-%d %H:%M:%S'))"
@@ -146,16 +164,18 @@ expect "3. another port joined the group and left it" $PER
 mdb add $BO $G2; mdb del $BO $G2
 expect "4. a second group came and went" $PER
 
-ip link set "$P1" down; sleep 3
+ip link set "$P1" down
+for _ in $(seq 1 100); do [ "$(cat "/sys/class/net/$R1/bonding_slave/mii_status")" = down ] && break; sleep 0.1; done
+sleep 0.5	# the driver takes it out of the LAG
 expect "5. no link on $R1" $PER "$P1"
 ip link set "$P1" up; wait_link
 expect "5b. the link is back" $PER
 
-leave "$R1"
+leave "$R1" "$P1"
 expect "6. $R1 left the bond" $PER "$P1"
 join "$R1"
 expect "6b. $R1 is back" $PER
-leave "$R2"
+leave "$R2" "$P2"
 expect "6c. $R2 left the bond" $PER "$P2"
 join "$R2"
 expect "6d. $R2 is back" $PER
@@ -164,7 +184,7 @@ mdb del $BO $G1
 expect "7. the group is deleted" 0
 
 mdb add $BO $G1
-leave "$R1"
+leave "$R1" "$P1"
 mdb del $BO $G1
 expect "8. deleted while $R1 was out" 0
 join "$R1"

@@ -100,7 +100,21 @@ over() {
 }
 big_seen() { ip netns exec l3m_gw tc -s filter show dev "$P1" ingress 2>/dev/null | awk '/Sent/{n += $4} END{print n + 0}'; }
 by() { [ "$cpu" -le $MAXCPU ] && echo "by the switch" || echo "by the CPU"; }
-routes() { ip route replace $NET4 via $GW4 dev $BR.10 ${1:-}; ip -6 route replace $NET6 via $GW6 dev $BR.10 ${2:-}; sleep 2; }
+flagged() {	# <-4|-6> <route> <pattern>: until the route shows it, or for 3 s; veth pairs have no flags
+	[ -n "${NOHW:-}" ] && { sleep 0.3; return; }
+	for _ in $(seq 1 15); do
+		ip "$1" route show "$2" | grep -q "$3" && break
+		sleep 0.2
+	done
+	sleep 0.3	# the flag may come before the entry is written
+}
+# A route with an MTU may well stay with the CPU: either flag will do there
+routes() {
+	local want=rt_offload
+	[ -z "${1:-}" ] || want="rt_offload\|rt_trap"
+	ip route replace $NET4 via $GW4 dev $BR.10 ${1:-}; ip -6 route replace $NET6 via $GW6 dev $BR.10 ${2:-}
+	flagged -4 $NET4 "$want"; flagged -6 $NET6 "$want"
+}
 
 # <name>: a way out with the small MTU, in four checks
 small_mtu() {
@@ -164,19 +178,22 @@ ip netns exec l3m_gw tc qdisc add dev "$P1" clsact || { echo "ABORT: no clsact (
 over $SMALL || { echo "ABORT: no basic filter with cmp (kmod-sched, em_cmp)"; exit 1; }
 
 need_link "$R1" "$R2" "l3m_gw:$P1" "l3m_cl:$P2"
-sleep 3
+sleep 0.5
 for d in $GW4 $GW6 192.0.20.2 2001:db8:20::2; do
-	ping -c 2 -W 1 $d >/dev/null || { echo "ABORT: the router cannot reach $d"; exit 1; }
+	for _ in $(seq 1 10); do ping -c 1 -W 1 $d >/dev/null && break; sleep 0.2; done
+	ping -c 1 -W 1 $d >/dev/null || { echo "ABORT: the router cannot reach $d"; exit 1; }
 done
 routes
 [ -n "${NOHW:-}" ] || ip route show $NET4 | grep -q "rt_offload\|rt_trap" ||
 	{ echo "SKIP: the driver offloads no routes (NOHW=1 tests the forwarding by the CPU)"; exit 0; }
 
+cpu_calm $BR.10 $BR.20 || true
 full_mtu 1 "the same MTU everywhere"
-ip link set $BR.10 mtu $SMALL; sleep 2
+ip link set $BR.10 mtu $SMALL; sleep 0.5	# nothing shows when the driver has followed
 small_mtu 2 "device with MTU $SMALL"
 # Nobody touches the routes here: the driver has to notice by itself
-ip link set $BR.10 mtu 1500; sleep 2
+ip link set $BR.10 mtu 1500; sleep 0.5
+flagged -4 $NET4 rt_offload; flagged -6 $NET6 rt_offload
 full_mtu 3 "the device back at 1500"
 routes "mtu $SMALL" "mtu lock $SMALL"
 small_mtu 4 "route with MTU $SMALL"
@@ -184,7 +201,7 @@ routes
 full_mtu 5 "the route without an MTU again"
 
 # A direct host route to the gateway itself, with the small MTU locked
-ip -6 route replace $GW6/128 dev $BR.10 mtu lock $SMALL; sleep 2
+ip -6 route replace $GW6/128 dev $BR.10 mtu lock $SMALL; flagged -6 $GW6/128 "rt_offload\|rt_trap"
 flag=$(ip -6 route show $GW6/128 | grep -o "rt_[a-z_]*" | tr "\n" " " | sed "s/ $//")
 pings $GW6 1500 probe
 [ "$rx" = 0 ] && [ "$big" = 0 ] && [ "$told" -ge 1 ] && ok=1 || ok=0
@@ -195,12 +212,12 @@ check "7b. direct IPv6 host route, MTU lock $SMALL: what fits arrives" "$ok" "an
 ip -6 route del $GW6/128 dev $BR.10 2>/dev/null
 
 # The IPv6 MTU of the device alone: IPv4 does not care
-mtu6() { echo "$1" >"/proc/sys/net/ipv6/conf/$BR.10/mtu"; sleep 2; }
-again() { ip -6 route del $NET6; ip -6 route add $NET6 via $GW6 dev $BR.10; sleep 2; }
+mtu6() { echo "$1" >"/proc/sys/net/ipv6/conf/$BR.10/mtu"; sleep 0.5; }
+again() { ip -6 route del $NET6; ip -6 route add $NET6 via $GW6 dev $BR.10; flagged -6 $NET6 "$1"; }
 if mtu6 $SMALL 2>/dev/null; then
 	pings $DST6 1500 probe
 	[ "$big" = 0 ] || echo "NOTE: 8. the route does not follow the IPv6 MTU of the device until something else changes ($big too large)"
-	again
+	again "rt_offload\|rt_trap"
 	pings $DST6 1500 probe
 	[ "$rx" = 0 ] && [ "$big" = 0 ] && [ "$told" -ge 1 ] && ok=1 || ok=0
 	check "8a. device with IPv6 MTU $SMALL: IPv6 is refused" "$ok" "answers $rx, too large at the gateway $big, told $told times"
@@ -210,7 +227,7 @@ if mtu6 $SMALL 2>/dev/null; then
 	pings $DST4 1500 probe
 	[ "$rx" = $N ] && { [ -n "${NOHW:-}" ] || [ "$cpu" -le $MAXCPU ]; } && ok=1 || ok=0
 	check "8c. device with IPv6 MTU $SMALL: IPv4 as before" "$ok" "answers $rx/$N, $(by)"
-	mtu6 1500; again
+	mtu6 1500; again rt_offload
 	pings $DST6 1500 probe
 	[ "$rx" = $N ] && { [ -n "${NOHW:-}" ] || [ "$cpu" -le $MAXCPU ]; } && ok=1 || ok=0
 	check "8d. the IPv6 MTU back at 1500: IPv6" "$ok" "answers $rx/$N, $(by)"
@@ -221,8 +238,10 @@ fi
 # The usual place for this: jumbo frames in one network, 1500 in the other
 if ip link set "$R2" mtu $JUMBO 2>/dev/null && ip link set $BR mtu $JUMBO 2>/dev/null && ip link set $BR.20 mtu $JUMBO 2>/dev/null &&
    ip -n l3m_cl link set "$P2" mtu $JUMBO 2>/dev/null; then
+	# What the client was told in case 4 would have it fragment by itself in 6c, and the router had nothing to do
+	ip -n l3m_cl route flush cache; ip -n l3m_cl -6 route flush cache
 	ip link set $BR.10 mtu 1500; over 1500
-	linked "$R2" "l3m_cl:$P2"; sleep 3
+	linked "$R2" "l3m_cl:$P2"; sleep 1	# the driver may need a retry of 1 s for the new MTUs
 	pings 192.0.20.1 4000 probe 1500
 	if [ "$rx" != $N ]; then
 		echo "NOTE: 6. jumbo frames do not get as far as the router ($rx/$N), see bridge-jumbo"

@@ -71,7 +71,7 @@ mtu() {	# <bytes>: everywhere, 1 if a port does not take it. Ports first, the br
 	ip -n jb_1 link set "$H1" mtu "$1" 2>/dev/null && ip -n jb_2 link set "$H2" mtu "$1" 2>/dev/null || return 1
 	# A port may lose its link over this
 	linked "$S1" "$S2" "jb_1:$H1" "jb_2:$H2"
-	sleep 2
+	sleep 0.5
 }
 # <namespace or -> <destination> <packet sizes>: ping with DF, every size N times. Sets bad: what went wrong, by size
 pings() {
@@ -97,7 +97,8 @@ for n in 1 2; do
 	ip -n jb_$n link set "$h" up; ip -n jb_$n addr add 192.0.2.$n/24 dev "$h"
 done
 mtu 1500 || { echo "ABORT: no MTU of 1500"; exit 1; }
-ping -c 2 -W 2 192.0.2.1 >/dev/null; ping -c 2 -W 2 192.0.2.2 >/dev/null || { echo "ABORT: no host on $S2"; exit 1; }
+answers() { for _ in 1 2 3 4 5 6; do ping -c 1 -W 1 "$1" >/dev/null 2>&1 && return; sleep 0.1; done; return 1; }	# <host>
+answers 192.0.2.1; answers 192.0.2.2 || { echo "ABORT: no host on $S2"; exit 1; }
 
 # Around the cuts (1600 in rteth, 2048 and 4096 in general), and the largest
 SIZES="1501 1518 1536 1586 1600 1601 2000 2048 3000 3200 4096 4800 6400 8192 $((MTU - 1)) $MTU"

@@ -82,6 +82,10 @@ send() {	# <client namespace> <address>: sets G1 and G2. The gateways do not ans
 	for a in nh_gw1 nh_gw2; do ip netns exec $a sh -c "echo 0 > /proc/sys/net/ipv4/icmp_echo_ignore_all"; done
 }
 hw() { ip route show "$1" | grep -q -w rt_offload; }	# <prefix>: done by the switch? Any other state is the CPU.
+await() {	# <command>: until it holds, or for 3 s; then the driver may still have to write the entry
+	for _ in $(seq 1 15); do "$@" && break; sleep 0.2; done
+	sleep 0.3
+}
 
 cleanup() {
 	trap "" INT TERM
@@ -155,9 +159,9 @@ for n in nh_gw1 nh_gw2; do ip -n $n addr add 203.0.113.1/32 dev lo; ip -n $n add
 ip link add link "$R2" name "$R2.10" type vlan id 10
 ip addr add 198.51.101.1/24 dev "$R2.10"; ip link set "$R2.10" up
 ip route add 203.0.113.0/24 via 198.51.100.2 dev "$R1.10"
-ping -c 3 -W 1 198.51.100.2 >/dev/null
-ip netns exec nh_cl1 ping -c 3 -W 1 192.0.2.1 >/dev/null
-sleep 2
+ping -c 1 -W 1 198.51.100.2 >/dev/null || ping -c 3 -W 1 198.51.100.2 >/dev/null
+ip netns exec nh_cl1 ping -c 1 -W 1 192.0.2.1 >/dev/null || ip netns exec nh_cl1 ping -c 3 -W 1 192.0.2.1 >/dev/null
+await hw 203.0.113.0/24
 
 ip route show 203.0.113.0/24 | grep -q "rt_offload\|rt_trap" || { echo "SKIP: the driver offloads no routes"; exit 0; }
 hw 203.0.113.0/24 && ok=1 || ok=0
@@ -188,7 +192,7 @@ ip link set br_nh0.10 up; ip link set br_nh0.20 up
 sleep 2
 
 bridge fdb add "$MG" dev "$R2" master static vlan 10
-sleep 2
+await eval "! hw 203.0.113.0/24"
 ! hw 203.0.113.0/24 && ok=1 || ok=0
 check "2a. static bridge FDB on R2 sends standalone X to the CPU" "$ok" "$(ip route show 203.0.113.0/24)"
 
@@ -207,11 +211,11 @@ sleep 2
 # --- Case 3a: Standalone X first, then bridge route Y (same MAC+VID) ---
 ip route del 203.0.113.0/24; sleep 1
 ip route add 203.0.113.0/24 via 198.51.100.2 dev "$R1.10"
-ping -c 3 -W 1 198.51.100.2 >/dev/null
-sleep 2
+ping -c 1 -W 1 198.51.100.2 >/dev/null || ping -c 3 -W 1 198.51.100.2 >/dev/null
+await hw 203.0.113.0/24
 ip neigh replace 198.51.101.2 lladdr "$MG" dev br_nh0.10 nud permanent
 ip route add 203.0.114.0/24 via 198.51.101.2 dev br_nh0.10
-ip netns exec nh_cl2 ping -c 3 -W 1 192.0.3.1 >/dev/null
+ip netns exec nh_cl2 ping -c 1 -W 1 192.0.3.1 >/dev/null || ip netns exec nh_cl2 ping -c 3 -W 1 192.0.3.1 >/dev/null
 sleep 2
 
 hw 203.0.113.0/24 && ! hw 203.0.114.0/24 && ok=1 || ok=0
@@ -224,11 +228,11 @@ check "3b. Y traffic reaches gw2, 0 leak to gw1" "$ok" "gw2=$G2/$N gw1=$G1"
 # --- Case 3c: Bridge route Y first (learnt on R2), then standalone X ---
 ip route del 203.0.113.0/24; ip route del 203.0.114.0/24; ip neigh del 198.51.101.2 dev br_nh0.10
 sleep 2
-ping -c 3 -W 1 198.51.101.2 >/dev/null
+ping -c 1 -W 1 198.51.101.2 >/dev/null || ping -c 3 -W 1 198.51.101.2 >/dev/null
 ip route add 203.0.114.0/24 via 198.51.101.2 dev br_nh0.10
-sleep 2
+await hw 203.0.114.0/24
 ip route add 203.0.113.0/24 via 198.51.100.2 dev "$R1.10"
-ping -c 3 -W 1 198.51.100.2 >/dev/null
+ping -c 1 -W 1 198.51.100.2 >/dev/null || ping -c 3 -W 1 198.51.100.2 >/dev/null
 sleep 2
 hw 203.0.114.0/24 && ! hw 203.0.113.0/24 && ok=1 || ok=0
 check "3c. standalone X traps when bridge route Y holds learnt entry" "$ok"

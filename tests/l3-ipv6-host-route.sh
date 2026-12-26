@@ -143,6 +143,7 @@ fi
 ip -6 route del 2001:db8:113::/64 via $A dev $BR.10
 
 # 1. The control: who forwards without host routes
+cpu_calm $BR.10 $BR.20 || true
 measure $A
 [ "$rx" -ge "$N" ] && ok=1 || ok=0
 check "1. without host routes: all arrive" "$ok" "rx=$rx/$N cpu_tx=$toA/$toB"
@@ -155,7 +156,7 @@ fi
 
 # 2. A host route for each host. One direction may work without the other.
 ip -6 route add $A/128 dev $BR.10 $LOW; ip -6 route add $B/128 dev $BR.20 $LOW
-route_wait -6 $A/128 "rt_" 3 || true; route_wait -6 $B/128 "rt_" 3 || true
+route_wait -6 $A/128 || true; route_wait -6 $B/128 || true
 fA=$(ip -6 route show $A/128 | grep -o "rt_[a-z_]*"); fB=$(ip -6 route show $B/128 | grep -o "rt_[a-z_]*")
 measure $A
 [ "$rx" -ge "$N" ] && cpu_ok "$toA" && [ "$hopA" = 63 ] && ok=1 || ok=0
@@ -164,7 +165,7 @@ check "2a. host route to A: the switch forwards" "$ok" "rx=$rx/$N cpu_tx=$toA hl
 check "2b. host route to B: the switch forwards" "$ok" "rx=$rx/$N cpu_tx=$toB hlim=${hopB:-none} ${fB:-no flag}"
 
 # 3. A prefix through the same host, which is a gateway then
-ip -6 route add 2001:db8:113::/64 via $A dev $BR.10; route_wait -6 2001:db8:113::/64 "rt_" 3 || true
+ip -6 route add 2001:db8:113::/64 via $A dev $BR.10; route_wait -6 2001:db8:113::/64 || true
 measure $BEHIND; by_switch "3. a prefix through host A as well"
 ip -6 route del 2001:db8:113::/64 via $A dev $BR.10
 
@@ -175,7 +176,8 @@ measure $A; by_switch "4. a worse route to A came and went"
 
 # 5. The neighbour goes and is resolved again by the first packets
 ip -6 neigh del $A dev $BR.10; sleep 0.4
-ip netns exec l3h_b ping -6 -c 3 -W 1 $A >/dev/null 2>&1; route_wait -6 $A/128 "rt_" 3 || true
+ip netns exec l3h_b ping -6 -c 3 -W 1 $A >/dev/null 2>&1
+sleep 1; route_wait -6 $A/128 || true	# the driver follows the neighbour in a work, which it may retry after 1 s
 measure $A; by_switch "5. neighbour A deleted and resolved again"
 
 # 6. Host routes on a device without a port of the switch stay in software, and must leave nothing in its tables:
@@ -187,14 +189,14 @@ done >"$T/batch"
 ip -6 route del $B/128 dev $BR.20 $LOW
 ip -6 -batch "$T/batch" >/dev/null 2>"$T/err" || { echo "ABORT: $(head -1 "$T/err")"; exit 1; }
 sleep 2
-ip -6 route add $B/128 dev $BR.20 $LOW; route_wait -6 $B/128 "rt_" 3 || true
+ip -6 route add $B/128 dev $BR.20 $LOW; route_wait -6 $B/128 rt_offload 8 || true	# it may still work through the 2400 changes
 fB2=$(ip -6 route show $B/128 | grep -o "rt_[a-z_]*")
 measure $A
 [ "$rx" -ge "$N" ] && [ "$fB2" = "$fB" ] && { [ "$toB" -le "$MAXCPU" ] || [ "$fB" != rt_offload ]; } && ok=1 || ok=0
 check "6. 1200 routes elsewhere came and went" "$ok" "rx=$rx/$N cpu_tx=$toA/$toB ${fB:-no flag} before, ${fB2:-no flag} after"
 
 # 7. Without the routes the CPU forwards again, if it did in the beginning: nothing is left in the tables
-ip -6 route del $A/128 dev $BR.10 $LOW; ip -6 route del $B/128 dev $BR.20 $LOW; sleep 0.5
+ip -6 route del $A/128 dev $BR.10 $LOW; ip -6 route del $B/128 dev $BR.20 $LOW; sleep 1
 measure $A
 [ "$rx" -ge "$N" ] && { [ "$BYCPU" = 0 ] || { [ "$toA" -ge "$N" ] && [ "$toB" -ge "$N" ]; }; } && ok=1 || ok=0
 check "7. host routes deleted: forwarded as in the beginning" "$ok" "rx=$rx/$N cpu_tx=$toA/$toB"
@@ -215,7 +217,7 @@ for i in $(seq 1 70); do
 	printf "link set l3h_f%s addrgenmode none\nlink set l3h_f%s up\naddr add 2001:db8:f0%s::1/64 dev l3h_f%s nodad\n" "$i" "$i" "$x" "$i"
 done >"$T/batch"
 ip -batch "$T/batch" 2>"$T/err" || { echo "ABORT: $(head -1 "$T/err")"; exit 1; }
-sleep 2
+sleep 5	# nothing shows when the driver has taken their MAC addresses
 ip link add link $BR name $BR.30 address 02:00:00:00:f1:30 type vlan id 30; ip link set $BR.30 up
 ip -6 addr add 2001:db8:30::1/64 dev $BR.30 nodad
 full() {	# <name> [via <gateway>]

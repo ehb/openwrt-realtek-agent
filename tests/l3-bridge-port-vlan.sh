@@ -51,11 +51,7 @@ cleanup() {
 	[ -n "$TD" ] && kill "$TD" 2>/dev/null
 	ip route del 203.0.113.0/24 2>/dev/null
 	for ns in bpv_gw bpv_cl bpv_h1 bpv_h2; do ip netns del $ns 2>/dev/null; done
-	for _ in 1 2 3 4 5 6 7 8 9 10; do	# until the ports are back from the namespaces
-		[ -d "/sys/class/net/$H1" ] && [ -d "/sys/class/net/$H2" ] && break
-		sleep 1
-	done
-	sleep 1	# sysfs shows them a moment before ip finds them
+	netns_wait "$H1" "$H2"
 	for v in 10 20; do ip link del "$S1.$v" 2>/dev/null; done
 	for p in "$S1" "$S2"; do ip link set "$p" nomaster 2>/dev/null; done
 	ip link del $BR 2>/dev/null
@@ -80,10 +76,10 @@ cross() {
 	[ "$1" = - ] || tag="81:00 00:$(printf %02x "$1") "
 	: >"$T/err"	# the last one says "listening" as well
 	ip netns exec bpv_h2 tcpdump -l -nn -e -i "$H2" -Q in >"$T/cap" 2>"$T/err" & TD=$!
-	for _ in $(seq 1 15); do grep -q listening "$T/err" && break; sleep 1; done
+	cap_wait "$T/err"
 	ip netns exec bpv_h1 mausezahn "$H1" -q -c 3 "ff:ff:ff:ff:ff:ff 02:00:00:00:b1:01 ${tag}88:b5 $(printf '42:%.0s' $(seq 1 63))42" >/dev/null 2>&1 ||
 		{ echo "ABORT: mausezahn failed"; exit 1; }
-	sleep 1; kill "$TD"; wait "$TD" 2>/dev/null; TD=
+	sleep 0.5; kill "$TD"; wait "$TD" 2>/dev/null; TD=
 	RX=$(grep -c "02:00:00:00:b1:01 > ff" "$T/cap")
 }
 run() {	# <vlan_filtering> <name>
@@ -139,7 +135,7 @@ ip -n bpv_gw link set "$H1.10" up; ip -n bpv_gw addr add 198.51.100.2/24 dev "$H
 ip -n bpv_gw route add default via 198.51.100.1
 ip -n bpv_cl link set "$H1.20" up; ip -n bpv_cl addr add 192.0.20.2/24 dev "$H1.20"; ip -n bpv_cl route add default via 192.0.20.1
 need_link "$S1" "$S2" "bpv_h1:$H1" "bpv_h2:$H2"
-sleep 2
+sleep 0.5
 ip route add 203.0.113.0/24 via 198.51.100.2 dev "$S1.10"
 
 run 1 "1. VLAN-aware bridge:"

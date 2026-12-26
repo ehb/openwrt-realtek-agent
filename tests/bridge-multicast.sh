@@ -54,11 +54,7 @@ cleanup() {
 	trap "" INT TERM
 	for i in $TDS; do kill "$i" 2>/dev/null; done
 	for ns in mc_h1 mc_h2; do ip netns del "$ns" 2>/dev/null || true; done
-	for _ in 1 2 3 4 5 6 7 8 9 10; do	# until the ports are back from the namespaces
-		[ -d "/sys/class/net/$H1" ] && [ -d "/sys/class/net/$H2" ] && break
-		sleep 1
-	done
-	sleep 1	# sysfs shows them a moment before ip finds them
+	netns_wait "$H1" "$H2"
 	ip link set "$H1" address "$OLD1" 2>/dev/null || true
 	ip link set "$H2" address "$OLD2" 2>/dev/null || true
 	for p in "$S1" "$S2"; do ip link set "$p" nomaster 2>/dev/null || true; done
@@ -142,14 +138,16 @@ host 1 "$H1"; host 2 "$H2"
 need_link "$S1" "$S2" "mc_h1:$H1" "mc_h2:$H2"
 # The hosts' own addresses and the bridge's (02:00:...) for reports and queries, 02:0a:... for the frames of send()
 F="ether[6:2] = 0x020a or ether[6:2] = 0x0200"
-ip netns exec mc_h1 tcpdump -l -n -e -i "$H1" -Q in "$F" >"$T/h1" 2>/dev/null & TDS=$!
-ip netns exec mc_h2 tcpdump -l -n -e -i "$H2" -Q in "$F" >"$T/h2" 2>/dev/null & TDS="$TDS $!"
+: >"$T/e0"; : >"$T/e1"; : >"$T/e2"
+ip netns exec mc_h1 tcpdump -l -n -e -i "$H1" -Q in "$F" >"$T/h1" 2>"$T/e1" & TDS=$!
+ip netns exec mc_h2 tcpdump -l -n -e -i "$H2" -Q in "$F" >"$T/h2" 2>"$T/e2" & TDS="$TDS $!"
 # -p: only what the bridge passes up to the CPU's own network stack
-tcpdump -p -l -n -e -i $BR -Q in "$F" >"$T/h0" 2>/dev/null & TDS="$TDS $!"
+tcpdump -p -l -n -e -i $BR -Q in "$F" >"$T/h0" 2>"$T/e0" & TDS="$TDS $!"
+for n in 0 1 2; do cap_wait "$T/e$n" || { echo "ABORT: no capture: $(head -1 "$T/e$n")"; exit 1; }; done
 # nodad: without a valid link-local address the first MLD query fails, and the next one comes after 31 s
 ip -6 addr add fe80::1/64 dev $BR nodad
 ip link set $BR type bridge mcast_querier 1
-sleep 3
+sleep 2	# one response interval, and the driver
 
 CASE="M1. entries by hand"
 for g in 239.1.1.1 ff0e::1111:1101 01:02:03:04:05:06; do
@@ -235,7 +233,8 @@ g=239.1.4.1
 hold add $g; mdb add "$S2" $g; fwd "before" $g
 ip link set "$S2" down; sleep 1; ip link set "$S2" up
 linked "$S2" "mc_h2:$H2"
-sleep 2
+for _ in $(seq 1 50); do bridge link show dev "$S2" | grep -q "state forwarding" && break; sleep 0.1; done
+sleep 0.5
 if entry "$S2" $g; then fwd "afterwards" $g; else is "entry still there" 0; fi
 mdb del "$S2" $g; blk "deleted" $g; hold del $g
 
@@ -251,7 +250,7 @@ if ip link set $BR type bridge mcast_vlan_snooping 1 2>/dev/null &&
 	sleep 1
 	for i in 1 2; do eval "i$i=$(queries $i "igmp query")"; eval "m$i=$(queries $i "multicast listener query")"; done
 	bridge vlan global set vid 10 dev $BR mcast_querier 1	# the first one goes out at once, the next after 31 s
-	sleep 3
+	sleep 1.5	# the captures go on running, and tcpdump may hold a frame back for a second
 	i1=$(($(queries 1 "igmp query") - i1)); i2=$(($(queries 2 "igmp query") - i2))
 	m1=$(($(queries 1 "multicast listener query") - m1)); m2=$(($(queries 2 "multicast listener query") - m2))
 	is "IGMP, once per port (got $i1 and $i2)" "$([ $i1 = 1 ] && [ $i2 = 1 ] && echo 1 || echo 0)"
@@ -261,7 +260,7 @@ else
 fi
 
 # --- the end: what arrived, compared with what should have ---
-sleep 1
+sleep 1.2
 for i in $TDS; do kill "$i" 2>/dev/null; wait "$i" 2>/dev/null; done
 TDS=
 for n in 0 1 2; do

@@ -56,11 +56,7 @@ cleanup() {
 	trap "" INT TERM
 	for i in $TDS; do kill "$i" 2>/dev/null; done
 	for ns in bvu_1 bvu_2; do ip netns del $ns 2>/dev/null; done
-	for _ in 1 2 3 4 5 6 7 8 9 10; do	# until the ports are back from the namespaces
-		[ -d "/sys/class/net/$H1" ] && [ -d "/sys/class/net/$H2" ] && break
-		sleep 1
-	done
-	sleep 1	# sysfs shows them a moment before ip finds them
+	netns_wait "$H1" "$H2"
 	tc qdisc del dev "$S1" clsact 2>/dev/null
 	for p in "$S1" "$S2"; do ip link del "$p.10" 2>/dev/null; ip link set "$p" nomaster 2>/dev/null; done
 	ip link del $BR 2>/dev/null
@@ -87,8 +83,7 @@ listen() {	# captures on S1.10 if it is up, H1 and H2 until quiet
 	ip netns exec bvu_1 tcpdump -l -nn -e -i "$H1" -Q in >"$T/h1" 2>"$T/h1.err" & TDS="$TDS $!"
 	ip netns exec bvu_2 tcpdump -l -nn -e -i "$H2" -Q in >"$T/h2" 2>"$T/h2.err" & TDS="$TDS $!"
 	for f in $w h1.err h2.err; do
-		for _ in $(seq 1 30); do grep -q listening "$T/$f" && continue 2; sleep 0.5; done
-		echo "ABORT: tcpdump does not start: $(cat "$T/$f")"; exit 1
+		cap_wait "$T/$f" || { echo "ABORT: tcpdump does not start: $(cat "$T/$f")"; exit 1; }
 	done
 }
 quiet() { for i in $TDS; do kill "$i" 2>/dev/null; wait "$i" 2>/dev/null; done; TDS=; }
@@ -133,12 +128,17 @@ ruled() {	# <case> <name> <at H2> <action ...>: all frames from H1 meet a tc rul
 	tc qdisc del dev "$S1" clsact 2>/dev/null
 }
 join() { OUT=$(ip link set "$S1" master $BR 2>&1); }
+# until the bridge forwards on S1, then time for the driver
+forwarding() {
+	for _ in $(seq 1 50); do bridge link show dev "$S1" | grep -q "state forwarding" && break; sleep 0.1; done
+	sleep 0.5
+}
 gone() { ip link del "$S1.10" 2>/dev/null; ip link set "$S1" nomaster 2>/dev/null; }
 
 both_ways() {	# <case>
 	local up
 	up=$(cat "/sys/class/net/$S1.10/address")
-	sleep 2; listen
+	forwarding; listen
 	frames bvu_1 "$H1" ff:ff:ff:ff:ff:ff 10
 	expect "$1a. tagged broadcast stays with the VLAN device" $N 0 0
 	frames bvu_1 "$H1" "$up" 10
@@ -189,7 +189,7 @@ if add_upper; then
 	ip addr add 198.51.100.1/24 dev "$S1.10"
 	ip -n bvu_1 link add link "$H1" name "$H1.10" address 02:00:00:00:b1:01 type vlan id 10
 	ip -n bvu_1 link set "$H1.10" up; ip -n bvu_1 addr add 198.51.100.2/24 dev "$H1.10"
-	sleep 2
+	sleep 0.5
 	r=$(ip netns exec bvu_1 ping -c 5 -i 0.3 -W 1 198.51.100.1 2>&1 | awk -F', ' '/received/ {print $2 + 0; f = 1} END {if (!f) print 0}')
 	[ "$r" -ge 4 ] && ok=1 || ok=0
 	check "3. a VLAN device with its own MAC address answers" $ok "$r of 5 pings"
@@ -217,7 +217,7 @@ if add_upper; then
 	quiet
 
 	: >"$T/s1.err"; tcpdump -l -nn -e -i "$S1" -Q in >"$T/s1" 2>"$T/s1.err" & TDS=$!
-	for _ in $(seq 1 30); do grep -q listening "$T/s1.err" && break; sleep 0.5; done
+	cap_wait "$T/s1.err"
 	PCP=a0 frames bvu_1 "$H1" ff:ff:ff:ff:ff:ff 10
 	n=$(got s1 "vlan 10, p 5"); [ "$n" = $N ] && ok=1 || ok=0
 	check "3e. the priority in the tag arrives" $ok "$n of $N at $S1 with VLAN 10 and priority 5"
@@ -251,7 +251,7 @@ if add_upper; then
 else
 	check "2. a VLAN device on a port of a bridge" 1 "refused: $OUT"
 fi
-sleep 2; listen
+sleep 0.5; listen
 frames bvu_1 "$H1" ff:ff:ff:ff:ff:ff 10
 expect "6. without the VLAN device its frames cross the bridge" 0 0 $N "vlan 10,"
 quiet

@@ -68,24 +68,27 @@ tx_pkts() { cat "/sys/class/net/$1/statistics/tx_packets"; }
 # The TTL or hop limit the requests arrive with at the gateway. The one of the replies says nothing about the
 # hardware: the way back to the client is an on-link route, which the CPU routes.
 CAP=$(mktemp); TD=
-cap_start() { ip netns exec l3c_gw tcpdump -l -n -v -Q in -i "${2:-$P1}" "$1" >"$CAP" 2>/dev/null & TD=$!; sleep 2; }
-cap_ttl() { sleep 1; kill "$TD" 2>/dev/null; wait "$TD" 2>/dev/null; sed -n "s/.*$1 \([0-9]*\).*/\1/p" "$CAP" | sort -u | tr "\n" " " | sed "s/ $//"; }
+cap_start() {
+	: >"$CAP.err"	# the last one says "listening" as well
+	ip netns exec l3c_gw tcpdump -l -n -v -Q in -i "${2:-$P1}" "$1" >"$CAP" 2>"$CAP.err" & TD=$!
+	cap_wait "$CAP.err" || { echo "ABORT: no capture at the gateway: $(head -1 "$CAP.err")"; exit 1; }
+}
+cap_ttl() {
+	sleep 0.5; kill "$TD" 2>/dev/null; wait "$TD" 2>/dev/null
+	sed -n "s/.*$1 \([0-9]*\).*/\1/p" "$CAP" | sort -u | tr "\n" " " | sed "s/ $//"
+}
 
 cleanup() {
 	trap "" INT TERM
 	[ -n "${FWD4:-}" ] && sysctl -qw net.ipv4.ip_forward="$FWD4"
 	[ -n "${FWD6:-}" ] && sysctl -qw net.ipv6.conf.all.forwarding="$FWD6"
 	[ -n "$TD" ] && kill "$TD" 2>/dev/null
-	rm -f "$CAP"
+	rm -f "$CAP" "$CAP.err"
 	ip -4 route del 203.0.113.0/24 2>/dev/null || true
 	ip -4 route del 203.0.113.0/28 2>/dev/null || true
 	ip -6 route del 2001:db8:113::/64 2>/dev/null || true
 	for ns in l3c_gw l3c_cl; do ip netns del "$ns" 2>/dev/null || true; done
-	for _ in 1 2 3 4 5 6 7 8 9 10; do	# until the ports are back from the namespaces
-		[ -d "/sys/class/net/$P1" ] && [ -d "/sys/class/net/$P2" ] && break
-		sleep 1
-	done
-	sleep 1	# sysfs shows them a moment before ip finds them
+	netns_wait "$P1" "$P2"
 	ip link set "$P1" address "$P1MAC" 2>/dev/null || true
 	ip link set "$P2" address "$P2MAC" 2>/dev/null || true
 	ip link del $BR 2>/dev/null || true
@@ -150,19 +153,39 @@ ip -n l3c_cl route add default via 192.0.20.1
 ip -n l3c_cl -6 route add default via 2001:db8:20::1
 
 need_link "$R1" "$R2" "l3c_gw:$P1" "l3c_cl:$P2"
-sleep 3
 
+for d in $BR.10 $BR.20; do	# until DAD is done with the link-local addresses
+	for _ in $(seq 1 30); do
+		ip -6 addr show dev $d scope link | grep inet6 | grep -qv "tentative\|dadfailed" && break
+		sleep 0.1
+	done
+done
 for d in $BR.10 $BR.20; do
 	ip -6 addr show dev $d dadfailed 2>/dev/null | grep -q inet6 && { echo "ABORT: $d lost its IPv6 link-local address to a duplicate"; exit 1; }
 done
-ping -c 2 -W 1 198.51.100.2 >/dev/null || { echo "ABORT: router cannot reach IPv4 gw"; exit 1; }
-ping -6 -c 2 -W 1 2001:db8:10::2 >/dev/null || { echo "ABORT: router cannot reach IPv6 gw"; exit 1; }
-ip netns exec l3c_cl ping -c 2 -W 1 192.0.20.1 >/dev/null || { echo "ABORT: client cannot reach IPv4 router"; exit 1; }
-ip netns exec l3c_cl ping -6 -c 2 -W 1 2001:db8:20::1 >/dev/null || { echo "ABORT: client cannot reach IPv6 router"; exit 1; }
+ping -c 1 -W 1 198.51.100.2 >/dev/null ||
+	ping -c 2 -W 1 198.51.100.2 >/dev/null ||
+	{ echo "ABORT: router cannot reach IPv4 gw"; exit 1; }
+ping -6 -c 1 -W 1 2001:db8:10::2 >/dev/null ||
+	ping -6 -c 2 -W 1 2001:db8:10::2 >/dev/null ||
+	{ echo "ABORT: router cannot reach IPv6 gw"; exit 1; }
+ip netns exec l3c_cl ping -c 1 -W 1 192.0.20.1 >/dev/null ||
+	ip netns exec l3c_cl ping -c 2 -W 1 192.0.20.1 >/dev/null ||
+	{ echo "ABORT: client cannot reach IPv4 router"; exit 1; }
+ip netns exec l3c_cl ping -6 -c 1 -W 1 2001:db8:20::1 >/dev/null ||
+	ip netns exec l3c_cl ping -6 -c 2 -W 1 2001:db8:20::1 >/dev/null || { echo "ABORT: client cannot reach IPv6 router"; exit 1; }
 
 ip route add 203.0.113.0/24 via 198.51.100.2 dev $BR.10
 ip -6 route add 2001:db8:113::/64 via 2001:db8:10::2 dev $BR.10
-sleep 3
+offloaded() {	# until both routes are in the switch, or for 3 s
+	[ -n "${NOHW:-}" ] && { sleep 0.3; return; }
+	for _ in $(seq 1 15); do
+		ip route show 203.0.113.0/24 | grep -qw rt_offload && ip -6 route show 2001:db8:113::/64 | grep -qw rt_offload && break
+		sleep 0.2
+	done
+	sleep 0.3	# the flag may come before the entry is written
+}
+offloaded
 
 [ -n "${NOHW:-}" ] || ip route show 203.0.113.0/24 | grep -q "rt_offload\|rt_trap" ||
 	{ echo "SKIP: the driver offloads no routes (NOHW=1 tests the forwarding by the CPU)"; exit 0; }
@@ -211,8 +234,9 @@ ip -n l3c_gw route add 192.0.20.2/32 dev "$P1.20"
 ip -n l3c_gw neigh replace 192.0.20.2 lladdr 02:00:00:00:20:02 dev "$P1.20" nud permanent
 # The leg itself first, with an address no route covers
 ip -n l3c_gw addr add 192.0.21.3/24 dev "$P1.20"; ip -n l3c_cl addr add 192.0.21.2/24 dev "$P2"
-sleep 2
-leg=1; ip netns exec l3c_cl ping -c 3 -W 1 192.0.21.3 >/dev/null 2>&1 || leg=0
+sleep 0.5
+leg=1; ip netns exec l3c_cl ping -c 1 -W 1 192.0.21.3 >/dev/null 2>&1 ||
+	ip netns exec l3c_cl ping -c 3 -W 1 192.0.21.3 >/dev/null 2>&1 || leg=0
 ip -n l3c_cl addr del 192.0.21.2/24 dev "$P2"
 # Bridged means that the requests arrive in VLAN 20, with the TTL they were sent with. The replies say nothing about
 # it: the gateway sends them with a TTL of its own.
@@ -232,15 +256,20 @@ bridge vlan del dev "$R1" vid 20 2>/dev/null || true
 
 # 6. LPM order: more specific /28 blackhole overrides /24, then deleting /28 restores /24
 ip route add blackhole 203.0.113.0/28
-sleep 2
+for _ in $(seq 1 15); do	# until the driver has said something about it, or for 3 s
+	[ -n "${NOHW:-}" ] || ip route show 203.0.113.0/28 | grep -q "rt_offload\|rt_trap" && break
+	sleep 0.2
+done
+sleep 0.3
 s0=$(ip netns exec l3c_cl cat "/sys/class/net/$P2/statistics/tx_packets")
 rx_bh=$(ip netns exec l3c_cl ping -c 5 -i 0.05 -W 1 203.0.113.1 2>/dev/null | awk -F', ' '/received/{gsub(/[^0-9]/,"",$2); print $2}')
 rx_bh=${rx_bh:-0}; a=$s0
-for _ in 1 2 3 4 5; do	# RTL931x reads its counters every 3 s
-	s0=$(($(ip netns exec l3c_cl cat "/sys/class/net/$P2/statistics/tx_packets") - a)); [ "$s0" -ge 5 ] && break; sleep 1
+for _ in $(seq 1 20); do	# RTL931x reads its counters every 3 s
+	s0=$(($(ip netns exec l3c_cl cat "/sys/class/net/$P2/statistics/tx_packets") - a)); [ "$s0" -ge 5 ] && break; sleep 0.25
 done
 ip route del blackhole 203.0.113.0/28
-sleep 2
+sleep 0.5
+offloaded
 t0=$(tx_pkts $BR.10)
 rx_ok=$(ip netns exec l3c_cl ping -c "$N" -i 0.05 -W 1 203.0.113.1 2>/dev/null | awk -F', ' '/received/{gsub(/[^0-9]/,"",$2); print $2}')
 t1=$(tx_pkts $BR.10)
@@ -250,12 +279,13 @@ check "6. LPM: /28 blackhole beats /24, delete restores HW /24" "$ok" "bh=$rx_bh
 
 # 7. MAC change on egress VLAN upper: traffic still works and follows MAC change cleanly
 ip link set $BR.10 address 02:00:00:00:99:10
-sleep 2
+sleep 0.5
 cap_start "ether src 02:00:00:00:99:10 and icmp[icmptype] = icmp-echo and dst 203.0.113.1"
 rx_chg=$(ip netns exec l3c_cl ping -c 10 -i 0.05 -W 1 203.0.113.1 2>/dev/null | awk -F', ' '/received/{gsub(/[^0-9]/,"",$2); print $2}')
 rx_chg=${rx_chg:-0}; cap_ttl "ttl" >/dev/null; new=$(grep -c "ttl 63" "$CAP")
 ip link set $BR.10 address "$RMAC"
-sleep 3
+sleep 1.2	# a retry of the driver after 1 s
+offloaded
 t0=$(tx_pkts $BR.10)
 rx_back=$(ip netns exec l3c_cl ping -c "$N" -i 0.05 -W 1 203.0.113.1 2>/dev/null | awk -F', ' '/received/{gsub(/[^0-9]/,"",$2); print $2}')
 t1=$(tx_pkts $BR.10)

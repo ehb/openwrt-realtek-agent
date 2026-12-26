@@ -60,18 +60,14 @@ check() {	# <name> <ok> <detail>
 cleanup() {
 	trap "" INT TERM
 	for ns in l46_a l46_b; do ip netns del $ns 2>/dev/null; done
-	for _ in 1 2 3 4 5 6 7 8 9 10; do	# until the ports are back from the namespaces
-		[ -d "/sys/class/net/$P1" ] && [ -d "/sys/class/net/$P2" ] && break
-		sleep 1
-	done
-	sleep 1	# sysfs shows them a moment before ip finds them
+	netns_wait "$P1" "$P2"
 	ip link set "$P1" address "$MAC1" 2>/dev/null
 	ip link set "$P2" address "$MAC2" 2>/dev/null
 	ip link del l46_other 2>/dev/null
 	for p in "$R1" "$R2"; do ip link set "$p" nomaster 2>/dev/null; done
 	# A driver that missed the end of a route still holds its device, and this command never returns
 	ip link del $BR 2>/dev/null & DEL=$!
-	for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do kill -0 $DEL 2>/dev/null || break; sleep 1; done
+	for _ in $(seq 1 60); do kill -0 $DEL 2>/dev/null || break; sleep 0.2; done
 	kill -0 $DEL 2>/dev/null && echo "NOTE: $BR cannot be deleted, the driver still holds a route through it. Reboot before the next test"
 	[ -n "${FWD4:-}" ] && sysctl -qw net.ipv4.ip_forward="$FWD4"
 	rm -rf "${T:?}"
@@ -85,9 +81,17 @@ rx() {
 	ip netns exec l46_b ping -c $N -i 0.05 -W 1 $BEHIND 2>/dev/null |
 		awk -F', ' '/received/{gsub(/[^0-9]/, "", $2); n = $2} END {print n + 0}'
 }
+decided() {	# <prefix>: until the driver has said something about its route, or for 3 s
+	[ -n "${NOHW:-}" ] && { sleep 0.3; return; }
+	for _ in $(seq 1 15); do
+		ip route show "$1" | grep -q "rt_offload\|rt_trap" && break
+		sleep 0.2
+	done
+	sleep 0.5	# the flag may come before the entry is written
+}
 judge() {	# <name> <answers wanted>
 	local r ok=0
-	sleep 3
+	decided $NET
 	r=$(rx)
 	[ "$r" = "$2" ] && ok=1
 	check "$1" $ok "rx=$r/$N$([ "$2" = 0 ] && echo ", none wanted") $(flags $NET)"
@@ -120,8 +124,14 @@ need_link "$R1" "$R2" "l46_a:$P1" "l46_b:$P2"
 bridge fdb replace $NOMAC dev "$R1" master static vlan 10
 ip neigh replace $NOWHERE lladdr $NOMAC dev $BR.10 nud permanent
 OTHER=; ip link add l46_other type dummy 2>/dev/null && ip link set l46_other up && OTHER=1
-sleep 3
-for d in $A4 192.0.2.2 $A6; do ping -c 3 -W 1 $d >/dev/null || { echo "ABORT: the router cannot reach $d"; exit 1; }; done
+for _ in $(seq 1 30); do	# until DAD is done with the link-local address
+	ip -6 addr show dev $BR.10 scope link | grep inet6 | grep -qv "tentative\|dadfailed" && break
+	sleep 0.1
+done
+for d in $A4 192.0.2.2 $A6; do
+	ping -c 1 -W 1 $d >/dev/null || ping -c 3 -W 1 $d >/dev/null ||
+		{ echo "ABORT: the router cannot reach $d"; exit 1; }
+done
 
 ip route add $NET via $A4 dev $BR.10 || { echo "ABORT: no route at all"; exit 1; }
 judge "1. an IPv4 gateway (control)" $N
@@ -142,7 +152,7 @@ else
 fi
 
 if [ -n "$(ip route show $NET)" ]; then
-	ip route add $WIDE via $NOWHERE dev $BR.10; sleep 1
+	ip route add $WIDE via $NOWHERE dev $BR.10; decided $WIDE
 	[ -z "${NOHW:-}" ] && echo "NOTE: 4. the shorter route: $(flags $WIDE)"
 	judge "4. a shorter route in the switch leads nowhere" $N
 	ip route del $WIDE
@@ -154,7 +164,7 @@ fi
 # The kernel does not tell drivers of the worse route, only that it takes over
 ip route add $NET via $NOWHERE dev $BR.10 metric 10
 if ip route add $NET via inet6 $A6 dev $BR.10 metric 20 2>"$T/err"; then
-	sleep 3
+	decided $NET
 	r=$(rx)
 	[ "$r" = 0 ] || echo "NOTE: 5. $r answers while the better route leads nowhere"
 	ip route del $NET via $NOWHERE dev $BR.10 metric 10

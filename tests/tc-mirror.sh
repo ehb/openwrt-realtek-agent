@@ -39,11 +39,7 @@ cleanup() {
 	for i in $TDS; do kill "$i" 2>/dev/null; done
 	for p in "$S1" "$S2"; do tc qdisc del dev "$p" clsact 2>/dev/null; done
 	for n in 1 2 3; do ip netns del tcmi_$n 2>/dev/null; done
-	for _ in 1 2 3 4 5 6 7 8 9 10; do	# until the ports are back from the namespaces
-		[ -d "/sys/class/net/$H1" ] && [ -d "/sys/class/net/$H2" ] && [ -d "/sys/class/net/$H3" ] && break
-		sleep 1
-	done
-	sleep 1	# sysfs shows them a moment before ip finds them
+	netns_wait "$H1" "$H2" "$H3"
 	for p in "$S1" "$S2"; do ip link set "$p" nomaster 2>/dev/null; done
 	ip link del $BR 2>/dev/null
 	echo "$V6" >"/proc/sys/net/ipv6/conf/$S3/disable_ipv6" 2>/dev/null
@@ -79,7 +75,7 @@ mirror() {	# <port> <ingress|egress>: 1 if the driver refuses it
 	echo "SKIP: $CASE: not offloaded: $(grep -v '^We have an error' "$T/err" | head -1 | cut -c1-90)"
 	return 1
 }
-unmirror() { sleep 1; tc filter del dev "$1" "$2" pref 1 2>/dev/null; }	# what was sent has to be through
+unmirror() { sleep 0.4; tc filter del dev "$1" "$2" pref 1 2>/dev/null; }	# what was sent has to be through
 
 echo "# tc-mirror on $H1-$S1 / $S2-$H2 / $S3-$H3 ($(uname -r), $(date '+%F %T'))"
 echo 1 >"/proc/sys/net/ipv6/conf/$S3/disable_ipv6" 2>/dev/null
@@ -101,7 +97,7 @@ for x in "1 $H1" "2 $H2" "3 $H3"; do
 	ip netns exec tcmi_$n tcpdump -i "${x#* }" -Q in -s 200 -w "$T/cap$n" 2>"$T/err$n" & TDS="$TDS $!"
 done
 for n in 1 2 3; do
-	for _ in $(seq 1 15); do grep -q listening "$T/err$n" && break; sleep 1; done
+	cap_wait "$T/err$n"
 	grep -q listening "$T/err$n" || { echo "ABORT: no capture at host $n: $(head -1 "$T/err$n")"; exit 1; }
 done
 
@@ -180,7 +176,7 @@ for x in "13:pass:1" "14:drop:0"; do
 	tc filter del dev "$S1" ingress pref 2 2>/dev/null
 done
 
-sleep 2
+sleep 1.5	# tcpdump loses what arrived in its last second when it is ended
 # shellcheck disable=SC2086
 kill $TDS; wait $TDS 2>/dev/null; TDS=
 # One line per frame, "<host> <the whole frame in hex>"

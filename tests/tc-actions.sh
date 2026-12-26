@@ -56,11 +56,7 @@ cleanup() {
 	tc qdisc del dev "$S2" root 2>/dev/null
 	ip link del tca_own 2>/dev/null
 	for n in tca_1 tca_2; do ip netns del $n 2>/dev/null; done
-	for _ in 1 2 3 4 5 6 7 8 9 10; do	# until the ports are back from the namespaces
-		[ -d "/sys/class/net/$H1" ] && [ -d "/sys/class/net/$H2" ] && break
-		sleep 1
-	done
-	sleep 1	# sysfs shows them a moment before ip finds them
+	netns_wait "$H1" "$H2"
 	link_restore "$H1" "$S1" "$S2" "$H2"
 	for p in "$S1" "$S2"; do ip link set "$p" nomaster 2>/dev/null; done
 	ip link del $BR 2>/dev/null
@@ -163,7 +159,7 @@ tc qdisc add dev "$S1" clsact || { echo "ABORT: no clsact (kmod-sched-core)"; ex
 # --- DSCP
 : >"$T/caperr"
 ip netns exec tca_2 tcpdump -i "$H2" -Q in -s 200 -w "$T/cap" "ether src 02:00:00:00:0a:01" 2>"$T/caperr" & TD=$!
-for _ in $(seq 1 15); do grep -q listening "$T/caperr" && break; sleep 1; done
+cap_wait "$T/caperr"
 grep -q listening "$T/caperr" || { echo "ABORT: no capture: $(head -1 "$T/caperr")"; exit 1; }
 
 # DSCP 10 with ECN 2 (ECT) is 2a, 46 with it ba
@@ -177,34 +173,34 @@ else
 	frame "2b. IPv4: DSCP 63 to 46, no ECN" ip4 fc b8
 	frame "2c. IPv4: already 46" ip4 b9 b9
 	frame "3. another address stays as it is" ip4-other 2a 2a
-	sleep 1; unrule
+	sleep 0.5; unrule
 	frame "4. the rule deleted" ip4 2a 2a
 	rule ip dst_ip 192.0.2.2 action pedit ex munge ip tos set 0 retain 0xfc pipe action csum ip4h pipe action ok &&
 		frame "5a. IPv4: to 0, with \"ok\" at the end" ip4 bb 03
-	sleep 1
+	sleep 0.5
 	# shellcheck disable=SC2086
 	if rule 802.1q vlan_id 100 vlan_ethtype ip dst_ip 192.0.2.2 $EF; then
 		frame "5b. IPv4 with a VLAN tag" ip4-tag 2a ba
 	else
 		echo "SKIP: 5b. a match behind the tag: $(why)"
 	fi
-	sleep 1
+	sleep 0.5
 	if rule ipv6 dst_ip 2001:db8::2 action pedit ex munge ip6 traffic_class set 0xb8 retain 0xfc; then
 		frame "6. IPv6: DSCP 10 to 46, ECN kept" ip6 2a ba
 	else
 		echo "SKIP: 6. IPv6: $(why)"
 	fi
-	sleep 1
+	sleep 0.5
 	# All eight bits: the ECN goes as well. A switch that knows only the DSCP has to refuse this
 	if rule ip dst_ip 192.0.2.2 action pedit ex munge ip tos set 0xb8 pipe action csum ip4h; then
 		frame "7. the whole byte, ECN included" ip4 2b b8
 	else
 		pass "7. the whole byte, ECN included: refused" "$(why)"
 	fi
-	sleep 1
+	sleep 0.5
 fi
 unrule
-sleep 1; kill "$TD"; wait "$TD" 2>/dev/null; TD=
+sleep 1.5; kill "$TD"; wait "$TD" 2>/dev/null; TD=
 tcpdump -nn -xx -r "$T/cap" 2>/dev/null | awk '
 	/^[ \t]+0x/ { sub(/^[ \t]+0x[0-9a-f]+:/, ""); gsub(/[ \t]/, ""); h = h $0; next }
 	{ if (h != "") print h; h = "" }
@@ -234,7 +230,7 @@ both() {	# <name>: 20 frames, each has to arrive once at the station and once at
 	local a b
 	a=$(ip netns exec tca_2 cat /sys/class/net/tca_a/statistics/rx_packets); b=$(cat /sys/class/net/tca_own/statistics/rx_packets)
 	ip netns exec tca_1 mausezahn "$H1" -q -c 20 -d 2msec "$(echo "${MA//:/}${SRC}0800$(ip4 2 00 40)" | sed 's/../&:/g; s/:$//')" >/dev/null 2>&1
-	sleep 1
+	sleep 0.6	# for a second copy as well
 	a=$(($(ip netns exec tca_2 cat /sys/class/net/tca_a/statistics/rx_packets) - a)); b=$(($(cat /sys/class/net/tca_own/statistics/rx_packets) - b))
 	GOT="$a at the station, $b at the macvlan, of 20"
 	[ "$a $b" = "20 20" ]
@@ -289,7 +285,7 @@ else
 		[ "$(cat "/sys/class/net/$S2/speed" 2>/dev/null)" = 10 ] ||
 			{ echo "SKIP: 10. to 16. $S2 does not run at 10 Mbit/s, so nothing is contended"; finish; }
 	fi
-	sleep 2
+	sleep 0.5
 	share "" ""
 	judge "10. no rule: the streams share the port (control)" 25 75
 	[ "$RATE" -ge 8000 ] || { echo "ABORT: only $RATE kbit/s arrive, the port is not full"; exit 1; }

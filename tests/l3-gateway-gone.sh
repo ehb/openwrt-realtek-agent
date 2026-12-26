@@ -63,11 +63,7 @@ cleanup() {
 	trap "" INT TERM
 	ip route del 203.0.113.0/24 2>/dev/null
 	for ns in gone_gw gone_cl; do ip netns del $ns 2>/dev/null; done
-	for _ in 1 2 3 4 5 6 7 8 9 10; do	# until the ports are back from the namespaces
-		[ -d "/sys/class/net/$P1" ] && [ -d "/sys/class/net/$P2" ] && break
-		sleep 1
-	done
-	sleep 1	# sysfs shows them a moment before ip finds them
+	netns_wait "$P1" "$P2"
 	ip link set "$P1" address "$P1MAC" 2>/dev/null
 	ip link set "$P2" address "$P2MAC" 2>/dev/null
 	for p in "$R1" "$R2"; do ip link set "$p" nomaster 2>/dev/null; done
@@ -122,10 +118,14 @@ ip -n gone_gw addr add $GW/24 dev "$P1"; ip -n gone_gw addr add 203.0.113.1/32 d
 ip -n gone_gw route add default via 198.51.100.1
 ip -n gone_cl addr add 192.0.2.2/24 dev "$P2"; ip -n gone_cl route add default via 192.0.2.1
 need_link "$R1" "$R2" "gone_gw:$P1" "gone_cl:$P2"
-sleep 2
-ping -c 3 -W 1 $GW >/dev/null || { echo "ABORT: the router does not reach the gateway"; exit 1; }
+sleep 0.3
+ping -c 1 -W 1 $GW >/dev/null || ping -c 3 -W 1 $GW >/dev/null || { echo "ABORT: the router does not reach the gateway"; exit 1; }
 ip route add 203.0.113.0/24 via $GW dev $BR.10
-sleep 2
+for _ in $(seq 1 15); do	# until the driver has said something about it, or for 3 s
+	[ -n "${NOHW:-}" ] || [ -n "$(state)" ] && break
+	sleep 0.2
+done
+sleep 0.3
 if [ -z "${NOHW:-}" ] && [ -z "$(state)" ]; then
 	echo "SKIP: the driver offloads no routes (NOHW=1 tests the forwarding by the CPU)"; exit 0
 fi
@@ -135,7 +135,9 @@ check "1. the switch routes" $ok "gw=$GOT/$N cpu=$CPU"
 
 # 2: the kernel takes another address for the gateway, which the switch has not learnt: the route waits. Once the switch
 # learns it, the route goes back into hardware without any event from the kernel
-ip neigh replace $GW lladdr $HOST2 dev $BR.10 nud permanent; sleep 1
+ip neigh replace $GW lladdr $HOST2 dev $BR.10 nud permanent
+for _ in $(seq 1 15); do [ -n "${NOHW:-}" ] || [ "$(state)" = rt_trap ] && break; sleep 0.2; done
+sleep 0.3
 s=$(state); speaks $HOST2
 for i in $(seq 1 20); do [ "$(state)" = rt_offload ] && break; sleep 1; done
 { [ -n "${NOHW:-}" ] || { [ "$s" = rt_trap ] && [ "$(state)" = rt_offload ]; }; } && ok=1 || ok=0
@@ -143,7 +145,7 @@ check "2. a route waits until the switch learns its gateway" $ok "before=${s:-no
 
 # 3: the same, but the neighbour goes while the route waits. What the other host says then must not count. The route may
 # be in hardware again by now, if the kernel has resolved the gateway anew: what counts is who gets the frames
-ip neigh replace $GW lladdr $GWMAC dev $BR.10 nud reachable; sleep 1; wait_hw 10
+ip neigh replace $GW lladdr $GWMAC dev $BR.10 nud reachable; sleep 0.3; wait_hw 10
 ip neigh replace $GW lladdr $HOST3 dev $BR.10 nud reachable; sleep 0.5
 s=$(state)
 ip neigh del $GW dev $BR.10

@@ -72,7 +72,7 @@ state() { ip route show 203.0.113.0/24 | grep -o "rt_offload_failed\|rt_offload\
 # flag on them; any other flag than rt_offload means that it does offload routes, but not this one.
 need_offload() {
 	[ -n "${NOHW:-}" ] && return
-	for i in $(seq 1 10); do [ "$(state)" = rt_offload ] && return; sleep 1; done
+	for i in $(seq 1 50); do [ "$(state)" = rt_offload ] && return; sleep 0.2; done
 	[ -n "$(state)" ] || { echo "SKIP: the driver offloads no routes (NOHW=1 tests the forwarding by the CPU)"; exit 0; }
 	echo "FAIL: 0. the route is not offloaded: $(state)"
 	exit 1
@@ -117,18 +117,22 @@ ip -n sv_cl route add default via 192.0.2.1
 ip -n sv_gw link set lo up; ip -n sv_gw addr add $DST/32 dev lo
 ip -n sv_gw addr add 198.51.100.2/24 dev "$P.10"; ip -n sv_gw link set "$P.10" up
 ip -n sv_gw route add default via 198.51.100.1
-sleep 2
-ping -c 3 -W 1 198.51.100.2 >/dev/null || { echo "ABORT: the router does not reach the gateway on $P.10: standalone ports that filter by VLAN drop its tagged frames (dot1dTpPortInDiscards)"; exit 1; }
-ip netns exec sv_cl ping -c 3 -W 1 192.0.2.1 >/dev/null || { echo "ABORT: the client on $P.20 does not reach the router"; exit 1; }
+sleep 0.3
+ping -c 1 -W 1 198.51.100.2 >/dev/null ||
+	ping -c 3 -W 1 198.51.100.2 >/dev/null ||
+	{ echo "ABORT: the router does not reach the gateway on $P.10: standalone ports that filter by VLAN drop its tagged frames (dot1dTpPortInDiscards)"; exit 1; }
+ip netns exec sv_cl ping -c 1 -W 1 192.0.2.1 >/dev/null ||
+	ip netns exec sv_cl ping -c 3 -W 1 192.0.2.1 >/dev/null ||
+	{ echo "ABORT: the client on $P.20 does not reach the router"; exit 1; }
 ip route add 203.0.113.0/24 via 198.51.100.2 dev "$R.10"
 need_offload
-sleep 3
+sleep 0.5	# the flag may come before the entry is written
 
 measure() {	# sets GOT, CPU and STATE
 	local e0 c0
 	e0=$(echos); c0=$(cat "/sys/class/net/$R.10/statistics/tx_packets")
 	ip netns exec sv_cl ping -c "$N" -i 0.05 -W 1 -q $DST >/dev/null 2>&1 || true
-	sleep 1
+	sleep 0.3
 	GOT=$(($(echos) - e0)); CPU=$(($(cat "/sys/class/net/$R.10/statistics/tx_packets") - c0))
 	STATE=$(state)
 }
@@ -145,7 +149,8 @@ if [ -n "$O" ]; then
 	bridge vlan add dev "$O" vid 10 && bridge fdb add $GWMAC dev "$O" master static vlan 10 || { echo "ABORT: no static entry on $O"; exit 1; }
 	ip neigh replace 198.51.100.2 lladdr $GWMAC nud permanent dev "$R.10"
 	ip route add 203.0.113.0/24 via 198.51.100.2 dev "$R.10"
-	sleep 2; first=$(state)
+	for _ in $(seq 1 15); do [ -n "${NOHW:-}" ] || [ -n "$(state)" ] && break; sleep 0.2; done
+	sleep 0.5; first=$(state)
 	bridge fdb del $GWMAC dev "$O" master static vlan 10
 	for t in $(seq 1 20); do [ -n "${NOHW:-}" ] || [ "$(state)" = rt_offload ] && break; sleep 1; done
 	measure

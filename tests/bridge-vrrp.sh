@@ -63,11 +63,7 @@ apart() {
 	[ -n "$ADV" ] && { kill "$ADV" 2>/dev/null; wait "$ADV" 2>/dev/null; }; ADV=
 	ip -n vr_client link set "$P1" netns 1 2>/dev/null; ip -n vr_other link set "$P2" netns 1 2>/dev/null	# veth would go with it
 	for ns in vr_us vr_other vr_client; do ip netns del $ns 2>/dev/null || true; done
-	for _ in 1 2 3 4 5 6 7 8 9 10; do	# until the ports are back from the namespaces
-		[ -d "/sys/class/net/$P1" ] && [ -d "/sys/class/net/$P2" ] && break
-		sleep 1
-	done
-	sleep 1	# sysfs shows them a moment before ip finds them
+	netns_wait "$P1" "$P2"
 	ip link del vr_own 2>/dev/null || true
 	tc qdisc del dev "$R1" clsact 2>/dev/null || true
 	for p in "$R1" "$R2"; do ip link set "$p" nomaster 2>/dev/null || true; done
@@ -117,9 +113,10 @@ ruled() {	# <bridge> <name> <action ...>: both routers get every ping once
 	if ! tc filter add dev "$R1" ingress pref 1 protocol all flower $SW action "$@" 2>"$T/tc"; then
 		echo "NOTE: 6. $w: tc $a refused: $(head -1 "$T/tc")"; tc qdisc del dev "$R1" clsact 2>/dev/null; return
 	fi
-	ip netns exec vr_other tcpdump -l -n -e -i "$P2" -Q in "ether src $CMAC and ether dst $VMAC and icmp" >"$T/twice" 2>/dev/null & TD=$!
-	sleep 2; rx=$(answered)
-	sleep 1; kill "$TD" 2>/dev/null; wait "$TD" 2>/dev/null; TD=
+	: >"$T/e"
+	ip netns exec vr_other tcpdump -l -n -e -i "$P2" -Q in "ether src $CMAC and ether dst $VMAC and icmp" >"$T/twice" 2>"$T/e" & TD=$!
+	cap_wait "$T/e"; rx=$(answered)
+	sleep 1.2; kill "$TD" 2>/dev/null; wait "$TD" 2>/dev/null; TD=	# tcpdump may hold a frame back for a second
 	n=$(grep -c "$CMAC > $VMAC" "$T/twice")
 	[ "$rx" = "$N" ] && [ "$n" = "$N" ] && ok=1
 	check "6. $w: as 3, tc $a on the port" $ok "$rx/$N answered, $n of $N at the other router"
@@ -146,7 +143,10 @@ setup() {	# <vlan_filtering>
 	ip link add link $BR name vr_own address $VMAC type macvlan mode private; ip link set vr_own netns vr_us
 	quiet vr_us vr_own; ip -n vr_us link set vr_own up
 	need_link "$R1" "$R2" "vr_client:$P1" "vr_other:$P2"
-	sleep 2
+	for p in "$R1" "$R2"; do	# forwarding
+		for _ in $(seq 1 50); do [ "$(cat "/sys/class/net/$p/brport/state")" = 3 ] && break; sleep 0.1; done
+	done
+	sleep 0.5
 }
 
 echo "# bridge-vrrp on $R1-$P1 / $R2-$P2 ($(uname -r), $(date '+%F %T'))"
@@ -159,10 +159,11 @@ for f in 0 1; do
 	setup $f
 	we; sleep 1
 	# The other port should not see what is for us alone
-	ip netns exec vr_other tcpdump -l -n -e -i "$P2" -Q in "ether src $CMAC and ether dst $VMAC and icmp" >"$T/flood" 2>/dev/null & TD=$!
-	sleep 2
+	: >"$T/e"
+	ip netns exec vr_other tcpdump -l -n -e -i "$P2" -Q in "ether src $CMAC and ether dst $VMAC and icmp" >"$T/flood" 2>"$T/e" & TD=$!
+	cap_wait "$T/e"
 	case_ "1. $w: we are master, the other is silent"
-	sleep 1; kill "$TD" 2>/dev/null; wait "$TD" 2>/dev/null; TD=
+	sleep 1.2; kill "$TD" 2>/dev/null; wait "$TD" 2>/dev/null; TD=
 	n=$(grep -c "$CMAC > $VMAC" "$T/flood")
 	[ "$n" -gt 0 ] && echo "NOTE: 1. $w: $n of $N pings went to the other port as well"
 	case_ "2. $w: the other takes over" other

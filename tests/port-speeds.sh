@@ -46,11 +46,7 @@ cleanup() {
 	trap "" INT TERM
 	for i in $TDS; do kill "$i" 2>/dev/null; done
 	for n in 1 2; do ip netns del psp_$n 2>/dev/null; done
-	for _ in 1 2 3 4 5 6 7 8 9 10; do	# until the ports are back from the namespaces
-		[ -d "/sys/class/net/$H1" ] && [ -d "/sys/class/net/$H2" ] && break
-		sleep 1
-	done
-	sleep 1	# sysfs shows them a moment before ip finds them
+	netns_wait "$H1" "$H2"
 	for p in "$S1" "$S2"; do ip link set "$p" nomaster 2>/dev/null; done
 	ip link del $BR 2>/dev/null
 	link_restore "$H1" "$S1" "$S2" "$H2"
@@ -74,7 +70,7 @@ got() { tcpdump -nn -xx -r "$T/$1" 2>/dev/null | grep -c "0x0010:  f10e 6c6c $(p
 verdict() {	# <name> <host that gets them> <frames sent of each> <what>=<number> ...
 	local name=$1 host=$2 want=$3 x g ok=1 s=
 	shift 3
-	sleep 2
+	sleep 1.5	# the capture still runs: tcpdump gets what has arrived within a second
 	for x in "$@"; do
 		g=$(got "$host" "${x#*=}"); s="$s ${x%=*}:$g"
 		[ "$g" -eq "$want" ] || ok=0
@@ -132,10 +128,10 @@ bridge fdb replace $M1 dev "$S1" master static && bridge fdb replace $M2 dev "$S
 for x in "1 $H1" "2 $H2"; do
 	n=${x%% *}; d=${x#* }
 	ip netns exec psp_$n tcpdump -U -i "$d" -Q in -s 64 -w "$T/h$n" "ether proto 0x88b5" 2>"$T/h$n.err" & TDS="$TDS $!"
-	for _ in $(seq 1 15); do grep -q listening "$T/h$n.err" && break; sleep 1; done
+	cap_wait "$T/h$n.err"
 	grep -q listening "$T/h$n.err" || { echo "ABORT: no capture: $(head -1 "$T/h$n.err")"; exit 1; }
 done
-sleep 2
+sleep 0.5
 
 s=$(cat "/sys/class/net/$S2/speed" 2>/dev/null)
 round 1 "$s Mbit/s (control)"

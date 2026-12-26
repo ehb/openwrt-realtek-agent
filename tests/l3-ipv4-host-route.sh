@@ -137,6 +137,7 @@ if [ -z "${NOHW:-}" ] && [ -z "$(flag 203.0.113.0/24)" ]; then
 fi
 ip route del 203.0.113.0/24
 
+cpu_calm $BR.10 $BR.20 || true
 measure $A
 [ "$rx" -ge "$N" ] && ok=1 || ok=0
 check "1. without host routes: all arrive" "$ok" "rx=$rx/$N cpu_tx=$toA/$toB"
@@ -148,7 +149,7 @@ if [ "$toA" -lt "$N" ] || [ "$toB" -lt "$N" ]; then
 fi
 
 ip route add $A/32 dev $BR.10; ip route add $B/32 dev $BR.20
-route_wait -4 $A/32 "rt_" 3 || true; route_wait -4 $B/32 "rt_" 3 || true
+route_wait -4 $A/32 || true; route_wait -4 $B/32 || true
 fA=$(flag $A/32); fB=$(flag $B/32)
 measure $A
 [ "$rx" -ge "$N" ] && cpu_ok "$toA" && [ "$ttlA" = 63 ] && ok=1 || ok=0
@@ -156,7 +157,7 @@ check "2a. host route to A: the switch forwards" "$ok" "rx=$rx/$N cpu_tx=$toA tt
 [ "$rx" -ge "$N" ] && cpu_ok "$toB" && [ "$ttlB" = 63 ] && ok=1 || ok=0
 check "2b. host route to B: the switch forwards" "$ok" "rx=$rx/$N cpu_tx=$toB ttl=${ttlB:-none} ${fB:-no flag}"
 
-ip route add 203.0.113.0/24 via $A dev $BR.10; route_wait -4 203.0.113.0/24 "rt_" 3 || true
+ip route add 203.0.113.0/24 via $A dev $BR.10; route_wait -4 203.0.113.0/24 || true
 measure $BEHIND; by_switch "3. a prefix through host A as well"
 ip route del 203.0.113.0/24 via $A dev $BR.10
 
@@ -165,15 +166,17 @@ ip route del $A/32 dev $BR.20 metric 500; sleep 0.4
 measure $A; by_switch "4. a worse route to A came and went"
 
 ip neigh del $A dev $BR.10; sleep 0.4
-ip netns exec l4h_b ping -c 3 -W 1 $A >/dev/null 2>&1; route_wait -4 $A/32 "rt_" 3 || true
+ip netns exec l4h_b ping -c 3 -W 1 $A >/dev/null 2>&1
+sleep 1; route_wait -4 $A/32 || true	# the driver follows the neighbour in a work, which it may retry after 1 s
 measure $A; by_switch "5. neighbour A deleted and resolved again"
 
 # The destination is the next hop on either device: a late delete for the old one must not take out the new route
 ip route replace $A/32 dev $BR.20; sleep 0.4
-ip route replace $A/32 dev $BR.10; route_wait -4 $A/32 "rt_" 3 || true
+ip route replace $A/32 dev $BR.10; route_wait -4 $A/32 || true
+sleep 0.7	# a late delete for the old device has to have run
 measure $A; by_switch "6. the route to A was on another device before"
 
-ip route del $A/32 dev $BR.10; ip route del $B/32 dev $BR.20; sleep 0.5
+ip route del $A/32 dev $BR.10; ip route del $B/32 dev $BR.20; sleep 1
 measure $A
 [ "$rx" -ge "$N" ] && { [ "$BYCPU" = 0 ] || { [ "$toA" -ge "$N" ] && [ "$toB" -ge "$N" ]; }; } && ok=1 || ok=0
 check "7. host routes deleted: forwarded as in the beginning" "$ok" "rx=$rx/$N cpu_tx=$toA/$toB"

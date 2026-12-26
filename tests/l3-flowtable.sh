@@ -148,7 +148,7 @@ cap() {	# <file> <port> <filter> [<namespace>]: frames that come in, raw. The po
 	for _ in 1 2 3 4 5 6 7 8 9 10; do grep -q listening "$T/$1.err" && break; sleep 1; done
 }
 stop() {
-	sleep 1
+	sleep 1.5	# a capture into a file holds the frames of the last second back
 	# shellcheck disable=SC2086
 	kill $TDS; wait $TDS 2>/dev/null; TDS=
 }

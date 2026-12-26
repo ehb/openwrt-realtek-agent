@@ -133,6 +133,7 @@ settle() {
 	ping -6 -c 2 -i 0.1 -W 2 2001:db8:10::2 >/dev/null 2>&1
 	route_wait -4 203.0.113.0/24 rt_offload 2 || true
 	route_wait -6 2001:db8:113::/64 rt_offload 2 || true
+	sleep 1	# for a member of the bond the driver may need a retry of 1 s
 }
 wait_link() { linked "$R1" "$R2" "$R3" "ll_pe:$P1" "ll_pe:$P2" "ll_c3:$P3" && bond_ready ll_sw ll_pe:bond_far; }
 
@@ -224,14 +225,17 @@ check "3. VLAN 20 of the bond to its untagged gateway" $ok \
 # The switch knows that gateway on the bond: for a frame from the bond the other member is no way there. Ports outside a
 # bridge look up tagged frames in VID 0 as well. The broadcasts show that the counters work.
 PAD=$(printf '42:%.0s' $(seq 1 63))42
+# Nothing else may be on the way: the router asks its neighbours again some seconds after it used them
+was=x
+for _ in $(seq 1 10); do n=$(far_all packets); [ "$n" = "$was" ] && break; was=$n; sleep 1; done
 n=$(far_all packets)
-mausezahn ll_sw -q -c 10 "ff:ff:ff:ff:ff:ff 02:00:00:00:1a:98 88:b5 $PAD" >/dev/null 2>&1; sleep 0.3
+mausezahn ll_sw -q -c 10 "ff:ff:ff:ff:ff:ff 02:00:00:00:1a:98 88:b5 $PAD" >/dev/null 2>&1; sleep 1
 control=$(($(far_all packets) - n)); n=$(far_all packets)
 for p in "$P1" "$P2"; do
 	pe mausezahn "$p" -q -c 10 "$UMAC 02:00:00:00:1a:99 81:00 00:0a 88:b5 $PAD" >/dev/null 2>&1
 	pe mausezahn "$p" -q -c 10 "$UMAC 02:00:00:00:1a:99 88:b5 $PAD" >/dev/null 2>&1
 done
-sleep 0.3; back=$(($(far_all packets) - n))
+sleep 1; back=$(($(far_all packets) - n))
 [ $control -ge 10 ] && [ $control -le 14 ] && [ $back -le 4 ] && ok=1 || ok=0
 check "3a. a frame for that gateway does not come back" $ok "$back of 40 came back, control $control of 10"
 # As long as $R3 receives that address, the switch has it for the CPU and the route has to stay there. Nothing reports the end
@@ -286,8 +290,8 @@ once && hard && [ "$M1" -gt 0 ] && [ "$M2" -gt 0 ] && ok=1 || ok=0
 check "10. $R1 joins again" $ok "$(D)"
 
 ip link add $BR type bridge vlan_filtering 0 mcast_snooping 0; ip link set $BR up
-ip link set ll_sw master $BR; sleep 0.5
-ip link set ll_sw nomaster; sleep 0.5; settle; stick
+ip link set ll_sw master $BR; sleep 1
+ip link set ll_sw nomaster; sleep 1; settle; stick
 once && hard && ok=1 || ok=0
 check "11. the bond was in a bridge and left it" $ok "$(D)"
 ip link del $BR

@@ -45,11 +45,7 @@ cleanup() {
 	trap "" INT TERM
 	for i in $TDS; do kill "$i" 2>/dev/null; done
 	for ns in for_1 for_2; do ip netns del $ns 2>/dev/null; done
-	for _ in 1 2 3 4 5 6 7 8 9 10; do	# until the ports are back from the namespaces
-		[ -d "/sys/class/net/$H1" ] && [ -d "/sys/class/net/$H2" ] && break
-		sleep 1
-	done
-	sleep 1	# sysfs shows them a moment before ip finds them
+	netns_wait "$H1" "$H2"
 	for p in "$S1" "$S2"; do ip link set "$p" nomaster 2>/dev/null; done
 	ip link del $BR 2>/dev/null
 	ip link del $DEV 2>/dev/null
@@ -77,12 +73,13 @@ flood() {	# <name> <destination, or "new"> <copies on the dummy device> [<VLAN t
 	ID=$((ID + 1)); BAD=
 	printf -v SRC '02:0f:00:00:%02x:' $ID
 	[ "$dst" = new ] && printf -v dst '02:0f:00:01:%02x:01' $ID
-	sleep 1	# a driver may follow the bridge a moment later
+	# A driver may follow the bridge a moment later. Longer where nothing may arrive: that only counts once it has followed
+	if [ "$3" = 0 ]; then sleep 1; else sleep 0.5; fi
 	for i in $(seq 1 $N); do
 		ip netns exec for_1 mausezahn "$H1" -q -c 1 "$dst ${SRC}0$i ${4:-}88:b5 46:4f:52" >/dev/null 2>"$T/err" ||
 			{ echo "ABORT: not sent: $(head -1 "$T/err")"; exit 1; }
 	done
-	sleep 2
+	sleep 1.3	# the captures go on running, and tcpdump may hold a frame back for a second
 	want "$H2" h2 1
 	want $DEV dev "$3"
 	if [ -z "$BAD" ]; then
@@ -110,7 +107,7 @@ ip netns exec for_2 tcpdump -l -nn -e -i "$H2" -Q in "ether[6:2] = 0x020f" >"$T/
 tcpdump -p -l -nn -e -i $DEV -Q out "ether[6:2] = 0x020f" >"$T/dev" 2>"$T/deverr" & TDS="$TDS $!"
 tcpdump -p -l -nn -e -i "$S1" -Q in "ether[6:2] = 0x020f" >"$T/cpu" 2>"$T/cpuerr" & TDS="$TDS $!"
 for f in h2err deverr cpuerr; do
-	for _ in 1 2 3 4 5 6 7 8 9 10; do grep -q listening "$T/$f" && break; sleep 1; done
+	cap_wait "$T/$f"
 done
 
 for vf in 0 1; do

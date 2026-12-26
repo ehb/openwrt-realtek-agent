@@ -176,26 +176,25 @@ ping -c 2 -W 1 198.51.100.2 >/dev/null || { echo "ABORT: the router does not rea
 # Requests are counted where they arrive. Replies would only make the CPU send: in case 8 it has no route to the client
 ip netns exec sep_gw sysctl -qw net.ipv4.icmp_echo_ignore_all=1
 ip netns exec sep_cl ping -c 2 -W 1 -I "$P2" 192.0.20.1 >/dev/null || { echo "ABORT: the client on $P2 does not reach $BR.20"; exit 1; }
-route; route_wait -4 203.0.113.0/24 rt_offload 3 || true
-need_offload
+route; need_offload; cpu_calm $BR.10 || true
 
 via 192.0.20.1 "$P2"; send "$P2"
 check "1. VLAN 20, $BR.20 up, untagged on the port" hw
 
-bridge vlan add dev "$R2" vid 30 pvid untagged; sleep 0.5
+bridge vlan add dev "$R2" vid 30 pvid untagged; sleep 1
 via 192.0.30.1 "$P2"; send "$P2"
 check "2. VLAN 30 only bridged, untagged on the port" none
 via 192.0.40.1 "$P2.40"; send "$P2.40"
 check "3. VLAN 40 only bridged, tagged" none
 
-ip link add link $BR name $BR.30 type vlan id 30; ip addr add 192.0.30.1/24 dev $BR.30; ip link set $BR.30 up; sleep 0.5
+ip link add link $BR name $BR.30 type vlan id 30; ip addr add 192.0.30.1/24 dev $BR.30; ip link set $BR.30 up; sleep 1
 via 192.0.30.1 "$P2"; send "$P2"
 check "4. $BR.30 up, but $BR no member of VLAN 30" none
 bridge vlan add dev $BR vid 30 self; sleep 0.5; send "$P2"
 check "5. $BR joins VLAN 30" hw
 bridge vlan del dev $BR vid 30 self; sleep 0.5; send "$P2"
 check "6. $BR leaves VLAN 30" none
-bridge vlan add dev $BR vid 30 self; ip link set $BR.30 down; sleep 0.5; send "$P2"
+bridge vlan add dev $BR vid 30 self; ip link set $BR.30 down; sleep 2; send "$P2"
 check "7. $BR in VLAN 30, $BR.30 down" none
 # Only flags change: DSA passes such a change of the bridge's own VLANs on to no driver
 bridge vlan add dev $BR vid 30 pvid untagged self; sleep 0.5; send "$P2"
@@ -205,15 +204,15 @@ check "8. VLAN 30 becomes the untagged PVID of $BR" hw
 ip link set $BR down; sleep 0.5; send "$P2"
 check "8b. $BR down" none
 ip link set $BR up; ip link set $BR.30 down; sleep 0.8
-ping -c 2 -W 1 198.51.100.2 >/dev/null; route; route_wait -4 203.0.113.0/24 rt_offload 3 || true; send "$P2"
+ping -c 2 -W 1 198.51.100.2 >/dev/null; route; route_wait -4 203.0.113.0/24 rt_offload 3 || true; cpu_calm $BR.10 || true; send "$P2"
 check "8c. $BR up again, its untagged PVID back in hardware" hw
-bridge vlan add dev $BR vid 30 self; sleep 0.5; send "$P2"
+bridge vlan add dev $BR vid 30 self; sleep 2; send "$P2"
 check "9. VLAN 30 tagged on $BR again, $BR.30 down" none
 
 # Standalone port: only the tags of its VLAN uppers are Linux's
 ip link set "$R2" nomaster; ip link add link "$R2" name "$R2.20" type vlan id 20
 ip addr add 192.0.99.1/24 dev "$R2"; ip addr add 192.0.21.1/24 dev "$R2.20"; ip link set "$R2.20" up
-sleep 0.8
+sleep 2	# the port leaves the bridge: the driver may need a retry of 1 s
 via 192.0.99.1 "$P2.99"; send "$P2.99"
 check "10. standalone $R2, tag 99 without $R2.99" none
 via 192.0.21.1 "$P2.20"; send "$P2.20"

@@ -73,8 +73,9 @@ state() { ip route show 203.0.113.0/24 | grep -o "rt_offload_failed\|rt_offload\
 # The switch has to do the routing, or the test says nothing about it. A driver that offloads no routes leaves no
 # flag on them; any other flag than rt_offload means that it does offload routes, but not this one.
 need_offload() {
-	[ -n "${NOHW:-}" ] && return
-	for i in $(seq 1 10); do [ "$(state)" = rt_offload ] && return; sleep 1; done
+	[ -n "${NOHW:-}" ] && { sleep 0.3; return; }
+	# the flag may come before the entry is written
+	for i in $(seq 1 50); do [ "$(state)" = rt_offload ] && { sleep 0.3; return; }; sleep 0.2; done
 	[ -n "$(state)" ] || { echo "SKIP: the driver offloads no routes (NOHW=1 tests the forwarding by the CPU)"; exit 0; }
 	echo "FAIL: 0. the route is not offloaded: $(state)"
 	exit 1
@@ -84,7 +85,7 @@ send() {	# N echo requests from the host, sets GOT and CPU
 	local e0 c0
 	e0=$(echos); c0=$(cat "/sys/class/net/$BR.30/statistics/tx_packets")
 	ip netns exec mv_host ping -c "$N" -i 0.05 -W 1 -q $DST >/dev/null 2>&1 || true
-	sleep 1
+	sleep 0.3
 	GOT=$(($(echos) - e0)); CPU=$(($(cat "/sys/class/net/$BR.30/statistics/tx_packets") - c0))
 }
 
@@ -94,11 +95,7 @@ cleanup() {
 	[ -n "${FWD4:-}" ] && sysctl -qw net.ipv4.ip_forward="$FWD4"
 	ip route del 203.0.113.0/24 2>/dev/null || true
 	for ns in mv_host mv_gw; do ip netns del "$ns" 2>/dev/null || true; done
-	for _ in 1 2 3 4 5 6 7 8 9 10; do	# until the ports are back from the namespaces
-		[ -d "/sys/class/net/$P1" ] && [ -d "/sys/class/net/$P2" ] && [ -d "/sys/class/net/$P3" ] && break
-		sleep 1
-	done
-	sleep 1	# sysfs shows them a moment before ip finds them
+	netns_wait "$P1" "$P2" "$P3"
 	ip link set "$P1" address "$P1MAC" 2>/dev/null || true
 	ip link set "$P2" address "$P2MAC" 2>/dev/null || true
 	ip link set "$P3" address "$P3MAC" 2>/dev/null || true
@@ -149,11 +146,13 @@ ip -n mv_host addr add 192.0.2.2/24 dev "$P1"; ip -n mv_host route add default v
 ip -n mv_gw addr add $DST/32 dev lo; ip -n mv_gw addr add 198.51.100.2/24 dev "$P2"
 ip -n mv_gw route add default via 198.51.100.1
 need_link "$R1" "$R2" "$R3" "mv_host:$P1" "mv_gw:$P2" "mv_gw:$P3"
-sleep 2
+sleep 0.3
 ip route add 203.0.113.0/24 via 198.51.100.2 dev $BR.30
-ip netns exec mv_host ping -c 3 -W 1 192.0.2.1 >/dev/null || { echo "ABORT: the host on $P1 does not reach the router"; exit 1; }
-ip netns exec mv_gw ping -c 3 -W 1 198.51.100.1 >/dev/null || { echo "ABORT: the gateway on $P2 does not reach the router"; exit 1; }
-sleep 2
+ip netns exec mv_host ping -c 1 -W 1 192.0.2.1 >/dev/null ||
+	ip netns exec mv_host ping -c 3 -W 1 192.0.2.1 >/dev/null ||
+	{ echo "ABORT: the host on $P1 does not reach the router"; exit 1; }
+ip netns exec mv_gw ping -c 1 -W 1 198.51.100.1 >/dev/null || ip netns exec mv_gw ping -c 3 -W 1 198.51.100.1 >/dev/null ||
+	{ echo "ABORT: the gateway on $P2 does not reach the router"; exit 1; }
 
 need_offload
 send
