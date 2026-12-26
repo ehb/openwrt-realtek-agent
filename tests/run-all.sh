@@ -276,7 +276,8 @@ list() {
 	echo "lag-static-fdb 3 $R1 $P1 $R2 $P2 $R3 $P3"
 	echo "tc-flower-lag 3 $R1 $P1 $R2 $P2 $R3 $P3"
 	echo "lag-multicast 3 $R1 $P1 $R2 $P2 $R3 $P3"
-	# A driver with the bugs these two look for keeps a rule or a route, which spoils every test after them
+	# A driver with the bugs these three look for keeps a rule or a route, which spoils every test after them
+	echo "l3-zero-prefix 0"
 	echo "l3-ipv4-via-ipv6 2 $R1 $P1 $R2 $P2"
 	echo "tc-offload-off 2 $P1 $R1 $R2 $P2"
 }
