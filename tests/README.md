@@ -59,6 +59,17 @@ Source `lib.sh` and call `need_link <port> <namespace>:<port> ...` with **all** 
 namespaces. A switch port shows its old link for up to a second after the far end moved, so its own `carrier` is not enough.
 A test that changes the speed or the flow control of a port calls `link_save` before and `link_restore` in its cleanup.
 
+What `lib.sh` waits for. All but `need_link` return 1 when it takes too long:
+
+| Helper | Until |
+|---|---|
+| `need_link <end> ...` | all ends have a steady link, or the test ends with ABORT; `linked` only tells |
+| `cap_wait <errfile>` | tcpdump listens |
+| `netns_wait <port> ...` | the ports are back from a deleted namespace |
+| `bond_ready [<namespace>:]<bond> ...` | the members of the bond are up |
+| `route_wait <-4 or -6> <prefix> [<flags>] [<seconds>]` | the route shows `rt_offload`, or the flags you name |
+| `cpu_calm <device> ...` | the CPU has sent nothing there for a second |
+
 A verdict has to rest on something that was seen:
 
 - "Nothing arrived" and "the CPU saw nothing" need a capture that runs: wait for `listening`, ABORT without it, and let a

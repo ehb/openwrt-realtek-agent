@@ -60,7 +60,7 @@ trap cleanup EXIT
 trap "exit 130" INT TERM
 
 # the bond uses every member it has (miimon 100), and the bridge forwards on both of its ports
-bond_ready() {
+all_forward() {	# the members of the bond are up and the bridge forwards on both of its ports
 	local p ok
 	for _ in $(seq 1 100); do
 		ok=1
@@ -74,7 +74,7 @@ bond_ready() {
 	return 1
 }
 # every port has a link again and the bond uses it, then time for the driver
-wait_link() { linked "$R1" "$P1" "$R2" "$P2" "$R3" "$P3" && bond_ready && sleep 0.5; }
+wait_link() { linked "$R1" "$P1" "$R2" "$P2" "$R3" "$P3" && all_forward && sleep 0.5; }
 
 # send <n>: PER frames of each of the FLOWS senders into group 1 at P3; n of each should arrive. The senders of every run
 # are new, so that a late frame of the run before does not count. They share an IP address: with both counting up, the two
