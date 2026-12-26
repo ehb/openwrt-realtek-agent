@@ -19,18 +19,18 @@ should be, by 1052fed55.
 | Test | Passed | Red cases | Reason |
 |---|---|---|---|
 | `l3-vlan-separation` | 7/13 | 2, 3, 4, 6, 7, 9 | the router MAC address counts in every VLAN, so the switch also routes from VLANs that are only bridged. mensi has a fix |
-| `l3-standalone-vlan-routing`, `l3-isolation` | 1/3, 3/4 | 2; 3 | a trap for moved static addresses also takes the frames of the CPU's own (ee34bf3d0). mensi has a fix |
-| `port-speeds` | 8/15 | 2d, 2e, 3 | at 10 Mbit/s frames of 300 bytes pass and those of 700 do not, whoever sends them; at 100 Mbit/s three of five long frames in a burst are lost. 2.5 Gbit/s is fine. Not understood yet. The PHY is an RTL8224; openwrt#27787 is about one at 10 Mbit/s as well |
-| `port-congestion`, `qos-prio`, `qos-red`, `tc-redirect` | 1/3, abort | 1, 3; 8 | they set a port to 10 Mbit/s, see `port-speeds` |
-| `l3-gateway-idle` | 4/6 | 3, 6 | a third to a half of the stream is lost, where RTL838x hands it to the CPU. Perhaps openwrt#27753 |
-| `l3-ipv4-host-route` | 2/8 | 2 to 6 | the routes trap, the driver leaves direct host routes to RTL83xx. mensi has a fix |
+| `l3-standalone-vlan-routing`, `l3-isolation` | 1/3, 3/4 | 2; 3 | a trap for moved static addresses also took the frames of the CPU's own (ee34bf3d0). Both cases pass on main since 4384724f0 (mensi) |
+| `port-speeds` | 8/15 | 2d, 2e, 3 | the alignment markers on the 10G-QXGMII link to the RTL8224 come every 0.1 ms, and a frame to a slow port that spans two of them stops the link for about 5 ms. BryanZero found it (openwrt#27787). With the period of the SDK, 0x5078 on both ends, all 15 pass, also at 2.5 Gbit/s (mensi, 2026-12-25). Not on main yet |
+| `port-congestion`, `qos-prio`, `qos-red`, `tc-redirect` | 1/3, abort | 1, 3; 8 | they set a port to 10 Mbit/s, see `port-speeds`. With the longer period `qos-prio` 5, `qos-red` 8 and `tc-redirect` 8, 8a pass. `port-congestion` 3 still loses a fifth: the drop thresholds of the queues stay as after reset. mensi has a fix, 3 of 3 with it |
+| `l3-gateway-idle` | 4/6 | 3, 6 | the L2 entry of the gateway ages out, the switch then learns its address on the port of the client, and that sends every frame twice. The test takes the second ones for lost, the gateway gets all. Seen by bloqaudio on an RTL9303 (XikeStor SKS8310-8X), where openwrt#27753 passes 6/6 |
+| `l3-ipv4-host-route` | 2/8 | 2 to 6 | the routes trap, the driver leaves direct host routes to RTL83xx. openwrt#27968 (mensi), 8/8 with it |
 | `l3-ipv6-host-route` | 8/10 | 8 | without a free router MAC address the shorter route takes the packets, to the wrong router |
-| `lag-hw` | 14/16 | 11b; 11c | with layer3+4 nothing arrives; with layer2 all stations use one member. 11c passes with a patch (mensi tested it). 11b is open: with openwrt#27818 in addition the frames reach the CPU, but they do not leave the bond |
-| `tc-mirror` | 5/13 | 2, 5, 7 to 10 | the copy of an untagged frame carries a tag with VLAN 1, as on RTL931x. A patch fixes it, 11/13 (mensi tested it) |
+| `lag-hw` | 14/16 | 11b; 11c | with layer3+4 nothing arrives; with layer2 all stations use one member. 11c passes with openwrt#27885 (mensi). 11b is open: with openwrt#27818 in addition the frames reach the CPU, but they do not leave the bond |
+| `tc-mirror` | 5/13 | 2, 5, 7 to 10 | the copy of an untagged frame carries a VLAN tag, as on RTL931x. On main since 171a771d4, 11/13 with it (mensi) |
 | `tc-flower` | 54/70 | A2 | a trapped frame does not reach the other ports, openwrt#27863 |
 | `tc-flower` | | K `ip_proto` | a rule for a protocol leaves out the later fragments. Not looked at yet |
 | `tc-flower-many` | 7/10 | X1 | the fourth rule of a port is refused. Not looked at yet |
-| `host-delivery` | 16/38 | 3d to 8d | PTP does not reach a bridge port. Not looked at yet |
+| `host-delivery` | 16/38 | 3d to 8d | PTP does not reach a bridge port: the flood mask for reserved addresses leaves out the CPU. openwrt#27969 (mensi), 22/38 with it |
 
 **Faults of the tests, changed since:** `qos-ets-qtbf` aborted because it sent its first ping while the links were still down, and `tc-sample` was
 skipped because `tc-offload-off` had left a rule on the port. `port-congestion` 2 passed although nothing arrived at all.

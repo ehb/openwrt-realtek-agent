@@ -28,7 +28,7 @@ as a pass. They are skipped since.
 | `lag-hw` | 14/16 | 11b; 11c | with layer3+4 nothing arrives; with layer2 all 16 stations use one member. Patches exist, not tested on this family |
 | `lag-static-fdb` | 4/14 | 1 to 9, 11 | as on RTL838x: static entries on a bond are not offloaded |
 | `port-congestion` | 2/3 | 3 | while another port is full, 4.7 % of bursts to a free one are lost. Not looked at yet |
-| `tc-mirror` | 5/14 | 2, 5, 7 to 10, 12 | the copy of an untagged frame carries a tag with VLAN 1 |
+| `tc-mirror` | 5/14 | 2, 5, 7 to 10, 12 | the copy of an untagged frame carries a tag with VLAN 1. Changed on main since 171a771d4, not tested on this family |
 | `two-bridges` | 4/11 | 3, 4, 7 to 11 | as on RTL838x: one FDB per VID |
 
 Red through a fault of the test: `l3-gateway-idle` and `l3-lag` should be skipped without route offload, `tc-mirror` 13 and 14 without
