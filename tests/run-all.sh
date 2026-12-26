@@ -2,12 +2,14 @@
 # SPDX-License-Identifier: GPL-2.0-only
 # Runs the tests of this directory one after the other on the switch and prints one table.
 #
-# Usage: bash run-all.sh [-p] [-o <dir>] [-b <dir>] [-l <seconds>] [-s] [-t "<test> ..."] [-f <free port>] <r1> <p1> [<r2> <p2> [<r3> <p3>]]
+# Usage: bash run-all.sh [-p] [-o <dir>] [-b <dir>] [-l <seconds>] [-s] [-t "<test> ..."] [-r] [-f <free port>] <r1> <p1> [<r2> <p2> [<r3> <p3>]]
 #   <r> <p>   the two ends of a cable loop; one to three loops. Tests that need more are skipped.
 #   -p        prepare the switch until the next reboot: stop the firewall, take the ports out of their bridges
 #   -f <port> one more switch port, for the cases that need another bridge port; no cable needed (default: <r3>)
-#   -t        only these tests (names without .sh)
+#   -t        only these tests (names without .sh, or patterns: "l3-* tc-rate")
 #   -o        where the logs go (default /tmp/realtek-tests)
+#   -r        go on with the run whose logs are in -o, after a Ctrl-C, a reboot, or with changed tests: what was ok there is
+#             not run again, unless the test, lib.sh or the ports have changed. After a reboot copy <dir>/results back first
 #   -b <dir>  the logs of an earlier run, say without your patch: list every case and every single check that changed
 #   -l        time limit for one test (default 900)
 #   -s        a skipped test counts as a failure: for a platform where everything is known to run
@@ -26,24 +28,25 @@
 set -u
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 
-OUT=/tmp/realtek-tests; ONLY=; FREE=; BASE=; LIMIT=900; ALL=; PREP=
-while getopts "o:b:l:t:f:sp" o; do
+OUT=/tmp/realtek-tests; ONLY=; FREE=; BASE=; LIMIT=900; ALL=; PREP=; GOON=
+while getopts "o:b:l:t:f:spr" o; do
 	case $o in
 	p) PREP=1 ;;
+	r) GOON=1 ;;
 	o) OUT=$OPTARG ;;
 	b) BASE=$OPTARG ;;
 	l) LIMIT=$OPTARG ;;
 	t) ONLY=$OPTARG ;;
 	f) FREE=$OPTARG ;;
 	s) ALL=1 ;;
-	*) sed -n '5,14s/^# \{0,1\}//p' "$0"; exit 2 ;;
+	*) sed -n '5,16s/^# \{0,1\}//p' "$0"; exit 2 ;;
 	esac
 done
 shift $((OPTIND - 1))
 mkdir -p "$OUT" || exit 1
 rm -f "$OUT/DONE"
 trap 'echo "rc=$? $(date "+%F %T") up $(cut -d" " -f1 /proc/uptime) s" >"$OUT/DONE"' EXIT
-if [ $# -lt 2 ] || [ $(($# % 2)) -ne 0 ] || [ $# -gt 6 ]; then sed -n '5,14s/^# \{0,1\}//p' "$0"; exit 2; fi
+if [ $# -lt 2 ] || [ $(($# % 2)) -ne 0 ] || [ $# -gt 6 ]; then sed -n '5,16s/^# \{0,1\}//p' "$0"; exit 2; fi
 LOOPS=$(($# / 2))
 R1=$1; P1=$2; R2=${3:-}; P2=${4:-}; R3=${5:-}; P3=${6:-}
 FREE=${FREE:-$R3}
@@ -309,9 +312,22 @@ printf "%-28s %5s %5s %5s %5s %7s %5s %5s  %s\n" test PASS FAIL SKIP NOTE kernel
 # Lockdep checks nothing more after its first report. 1: it is active, 0: it has switched itself off, empty: not built in
 lockdep() { awk '/debug_locks:/ {print $2}' /proc/lockdep_stats 2>/dev/null; }
 ld=$(lockdep); [ "$ld" = 0 ] && echo "NOTE: lockdep is off since an earlier report: reboot if you want it to check locking"
-bad=0; good=0; aborted=0; skipped=
+bad=0; good=0; aborted=0; skipped=; kept=0
 list >"$OUT/list"
-for t in $ONLY; do grep -q "^$t " "$OUT/list" || { echo "ABORT: no test $t"; exit 2; }; done
+# In a shell of its own without file names: the patterns are for the names of tests
+wanted() { [ -z "$ONLY" ] || ( set -f; for o in $ONLY; do case $1 in $o) exit 0 ;; esac; done; exit 1 ); }
+( set -f; for o in $ONLY; do
+	while read -r t _; do case $t in $o) continue 2 ;; esac; done <"$OUT/list"
+	echo "ABORT: no test $o"; exit 1
+done ) || exit 2
+# One line per finished test: <name> <checksum of the test, lib.sh and its ports> <kernel> <the row of the table>
+KID=$(md5sum </sys/kernel/notes 2>/dev/null | cut -c1-8); KID=${KID:-unknown}
+[ -n "$GOON" ] || rm -f "$OUT/results"
+touch "$OUT/results"
+if [ -n "$GOON" ]; then
+	[ -s "$OUT/results" ] || echo "NOTE: $OUT/results is missing or empty, so all tests run"
+	awk -v k="$KID" '$3 != k {n++} END {if (n) print "NOTE: " n " result(s) there are of another kernel. What was ok with it is not run again"}' "$OUT/results"
+fi
 # Ctrl-C: the test runs in the background, which makes it deaf to the key; it cleans up when told to end
 pid=; wpid=
 # Each test is a process group of its own, and ends as one: its pings and captures outlive its shell otherwise
@@ -320,13 +336,20 @@ end() { if [ -n "$SETSID" ]; then kill -TERM -- "-$1"; else kill -TERM "$1"; fi 
 trap '[ -n "$wpid" ] && kill "$wpid" 2>/dev/null; [ -n "$pid" ] && { end "$pid"; wait "$pid"; } 2>/dev/null; echo; echo "interrupted"; exit 130' INT TERM
 recheck_links=0
 while read -r t need args <&3; do
-	if [ -n "$ONLY" ]; then case " $ONLY " in *" $t "*) ;; *) continue ;; esac; fi
+	wanted "$t" || continue
 	if [ "$need" -gt "$LOOPS" ] || [ ! -f "$DIR/$t.sh" ]; then
 		[ -f "$DIR/$t.sh" ] && why="needs $need loops" || why="no $t.sh here"
 		printf "%-28s %5s %5s %5s %5s %7s %5s %5s  %s\n" "$t" - - - - - - - "SKIP ($why)"
 		skipped="$skipped $t"
 		continue
 	fi
+	sum=$({ cat "$DIR/$t.sh" "$DIR/lib.sh"; echo "$args"; } | md5sum | cut -c1-8)
+	if row=$(awk -v t="$t" -v m="$sum" '$1 == t && $2 == m && $NF == "ok" {sub(/^[^ ]+ [^ ]+ [^ ]+ /, ""); print; f = 1} END {exit !f}' "$OUT/results"); then
+		echo "$row, from before"
+		good=$((good + 1)); kept=$((kept + 1))
+		continue
+	fi
+	awk -v t="$t" '$1 != t' "$OUT/results" >"$OUT/results.new"; mv "$OUT/results.new" "$OUT/results"
 	if [ "$recheck_links" = 1 ]; then
 		if ! links; then
 			printf "%-28s %5s %5s %5s %5s %7s %5s %5s  %s\n" "$t" - - - - - - - "ABORT (no link on$nolink)"
@@ -369,7 +392,8 @@ while read -r t need args <&3; do
 		*ABORT*) aborted=$((aborted + 1)) ;; *) bad=$((bad + 1)) ;; esac
 	case $res in ABORT*|TIME*|*LEFT*) recheck_links=1 ;; esac
 	[ "$ld" = 1 ] && [ "$(lockdep)" = 0 ] && { ld=0; res="$res, lockdep off from here on"; }
-	printf "%-28s %5s %5s %5s %5s %7s %5s %5s  %s\n" "$t" "$pass" "$fail" "$skip" "$note" "$k" "$l" "$s" "$res"
+	row=$(printf "%-28s %5s %5s %5s %5s %7s %5s %5s  %s" "$t" "$pass" "$fail" "$skip" "$note" "$k" "$l" "$s" "$res")
+	echo "$row"; echo "$t $sum $KID $row" >>"$OUT/results"
 done 3<"$OUT/list"
 
 echo
@@ -400,6 +424,7 @@ if [ -n "$BASE" ]; then
 fi
 rm -f "${OUT:?}/list" "${OUT:?}/before" "${OUT:?}/after"
 echo "logs: $OUT"
+[ "$kept" = 0 ] || echo "$kept of the tests that are ok were not run again, their logs are the old ones"
 echo "$good test(s) ok, $bad not ok, $aborted aborted (set-up, not the driver), $(echo $skipped | wc -w) skipped${skipped:+:$skipped}"
 [ "$bad" -eq 0 ] || [ -n "${NOHW:-}" ] || cat <<-EOF
 

@@ -19,7 +19,9 @@ from in `VERSION` and a checksum compared on both sides. Then run them there:
 
     bash run-all.sh -p <r1> <p1> <r2> <p2> <r3> <p3>   one to three loops, right after a cold boot
       -p                 stop the firewall and take the ports out of their bridges, until the next reboot
-      -t "<test> ..."    only these          -f <port>    one more free port (default: the third loop)
+      -t "<test> ..."    only these, also as patterns such as "l3-*"
+      -r                 go on with an interrupted run, or run again what was not ok: the rest is taken over from -o
+      -f <port>          one more free port (default: the third loop)
       -o <dir>           where the logs go   -b <logs>    compare with an earlier run: every case and check that changed
 
 Before the first test it checks what the tests need and lists what is missing, refuses a port that carries the ssh
