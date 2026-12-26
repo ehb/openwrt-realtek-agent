@@ -12,7 +12,8 @@ All green: `bridge-basics` 18, `bridge-jumbo` 6, `bridge-leave-vlan-crash` 1, `b
 `nexthop-conflicts` 9, `port-pause` 6, `port-separation` 10, `tc-actions` 1, `tc-rate` 4.
 
 **Fixed on main since,** and green there on this device: `bridge-vlan-leave`, `conduit-frames`, `fdb-dump`. `tc-lastused` 2, 3 and `tc-flower` A4b
-should be, by 1052fed55.
+should be, by 1052fed55. `l3-vrf` passes 22 of 22 since openwrt#27774 (main at 1e7005674, three runs, mensi, 2026-12-26). RTL930x routes between
+separate bridges, which RTL83xx does not do, so a leak out of a VRF would show in cases 9 and 11 here.
 
 **Red here, not on RTL838x:**
 
@@ -20,7 +21,7 @@ should be, by 1052fed55.
 |---|---|---|---|
 | `l3-vlan-separation` | 7/13 | 2, 3, 4, 6, 7, 9 | the router MAC address counts in every VLAN, so the switch also routes from VLANs that are only bridged. mensi has a fix |
 | `l3-standalone-vlan-routing`, `l3-isolation` | 1/3, 3/4 | 2; 3 | a trap for moved static addresses also took the frames of the CPU's own (ee34bf3d0). Both cases pass on main since 4384724f0 (mensi) |
-| `port-speeds` | 8/15 | 2d, 2e, 3 | the alignment markers on the 10G-QXGMII link to the RTL8224 come every 0.1 ms, and a frame to a slow port that spans two of them stops the link for about 5 ms. BryanZero found it (openwrt#27787). With the period of the SDK, 0x5078 on both ends, all 15 pass, also at 2.5 Gbit/s (mensi, 2026-12-25). Not on main yet |
+| `port-speeds` | 8/15 | 2d, 2e, 3 | the alignment markers on the 10G-QXGMII link to the RTL8224 come every 0.1 ms, and a frame to a slow port that spans two of them stops the link for about 5 ms. BryanZero found it (openwrt#27787). With the period of the SDK, 0x5078 on both ends, all 15 pass, also at 2.5 Gbit/s (mensi, 2026-12-25). openwrt#27984 (BryanZero) |
 | `port-congestion`, `qos-prio`, `qos-red`, `tc-redirect` | 1/3, abort | 1, 3; 8 | they set a port to 10 Mbit/s, see `port-speeds`. With the longer period `qos-prio` 5, `qos-red` 8 and `tc-redirect` 8, 8a pass. `port-congestion` 3 still loses a fifth: the drop thresholds of the queues stay as after reset. mensi has a fix, 3 of 3 with it |
 | `l3-gateway-idle` | 4/6 | 3, 6 | the L2 entry of the gateway ages out, the switch then learns its address on the port of the client, and that sends every frame twice. The test takes the second ones for lost, the gateway gets all. Seen by bloqaudio on an RTL9303 (XikeStor SKS8310-8X), where openwrt#27753 passes 6/6 |
 | `l3-ipv4-host-route` | 2/8 | 2 to 6 | the routes trap, the driver leaves direct host routes to RTL83xx. openwrt#27968 (mensi), 8/8 with it |
@@ -39,7 +40,7 @@ skipped because `tc-offload-off` had left a rule on the port. `port-congestion` 
 
 **Red as on [RTL838x](rtl838x.md), for the reasons given there:** `bridge-ageing` 2, 3, `bridge-ageing-range` 2, `bridge-fdb-flush` 1, 2,
 `bridge-foreign-port` 1, 2, `bridge-multicast` M2, `bridge-port-vlan-upper` 1 to 5, `bridge-vrrp` 1, 3, 5, `host-delivery` a, b, e,
-`l3-gateway-late` 2, `l3-ipv4-via-ipv6` 2, 3, 5, `l3-lag`, `l3-mtu` 2, 4, 6, 8a, `l3-standalone-vlan-routing` 3, `l3-vrf`, `lag-static-fdb` 1 to
+`l3-gateway-late` 2, `l3-ipv4-via-ipv6` 2, 3, 5, `l3-lag`, `l3-mtu` 2, 4, 6, 8a, `l3-standalone-vlan-routing` 3, `lag-static-fdb` 1 to
 9, 11, `nft-order` 4, `tc-flower` A6 and K, `tc-flower-lag`, `tc-flower-many` O1, O2, `tc-mirror` 12, 14, `tc-offload-off` 3, 4, `tc-redirect` 1,
 3 to 7, `tc-shared-block` 1, 7, 9, `tc-vs-l3` 9, 10, `two-bridges` 3, 4, 7 to 11.
 
