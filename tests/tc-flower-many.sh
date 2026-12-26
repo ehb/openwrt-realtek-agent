@@ -134,6 +134,14 @@ n=$((MAX + 96))	# all that F uses
 probe 1 $n; seq 1 $n | sed 's/$/ 1/' >"$T/want"
 compare "control: no rules" "$n addresses"
 [ $FAIL = 0 ] || { echo "SUMMARY: PASS=$PASS FAIL=$FAIL"; exit 1; }
+# Where a trapped frame is lost on its way through the CPU (RTL93xx without openwrt#27863), the cases that let frames through
+# with a trap say nothing about the order of the rules
+LOST=
+if tc filter add dev "$S1" ingress pref 1 protocol ip flower $SW dst_ip "$(addr 0)/29" action $THROUGH 2>/dev/null; then
+	probe 1 7; [ -s "$T/got" ] || LOST=1
+	tc filter del dev "$S1" ingress pref 1
+fi
+untold() { [ -n "$LOST" ] && echo "SKIP: $1. a frame that a rule sends to the CPU does not reach the other port, see tc-flower A2"; }
 
 # --- F: address i has the rule with pref 5000 - i, so that every new rule goes before the others. With both addresses, as
 # on some chips such a rule fits half of the blocks only, and one with a single address all of them ---
@@ -224,12 +232,12 @@ model() {	# what tc says about each address, and for how many it matters that pr
 }
 : >"$T/rules"
 add_random 60; model; probe $B $((B + 63))
-compare "O1. overlapping rules in random order" "$what"
+untold O1 || compare "O1. overlapping rules in random order" "$what"
 
 awk -v d="$S1" 'NR % 3 == 0 {print "filter del dev " d " ingress pref " $1}' "$T/taken" >"$T/batch"; batch
 taken >"$T/taken"; awk 'FILENAME == ARGV[1] {hw[$1] = 1; next} $1 in hw' "$T/taken" "$T/rules" >"$T/r2"; mv "$T/r2" "$T/rules"
 add_random 30; model; probe $B $((B + 63))
-compare "O2. some deleted, others added" "$what"
+untold O2 || compare "O2. some deleted, others added" "$what"
 
 tc filter del dev "$S1" ingress; : >"$T/rules"; model; probe $B $((B + 63))
 compare "O3. all deleted" "64 addresses"
@@ -244,7 +252,7 @@ EOF
 batch; have=$(taken | wc -l)
 if [ "$have" = 4 ]; then
 	probe 1 32; seq 1 32 | awk '{print $1, $1 == 1 ? 0 : 1}' >"$T/want"
-	compare "X1. IPv4, IPv6, all frames, IPv4" "all 4 rules taken"
+	untold X1 || compare "X1. IPv4, IPv6, all frames, IPv4" "all 4 rules taken"
 	tc filter del dev "$S1" ingress pref 30
 	probe 1 32; seq 1 32 | awk '{print $1, $1 <= 2 ? 0 : 1}' >"$T/want"
 	compare "X2. the one for all frames deleted" "32 addresses"
@@ -285,10 +293,10 @@ split() {	# <case> <name>: the pairs of which the driver took both
 		echo "SKIP: $1. the driver takes $(wc -l <"$T/taken") of these rules and no such pair: $why"
 	fi
 }
-split S1 "the first lets through, a later one drops"
+untold S1 || split S1 "the first lets through, a later one drops"
 split S2 "the first drops, a later one traps, redirects or copies"
-split S3 "the first lets through, a later one redirects or copies"
-split S4 "as S1 and S2, the later one with the destination only"
+untold S3 || split S3 "the first lets through, a later one redirects or copies"
+untold S4 || split S4 "as S1 and S2, the later one with the destination only"
 # How many of the first and of the later rules have counted, and the addresses of the latter
 read -r a b l < <(tc -s filter show dev "$S1" ingress | awk '
 	/ handle / {p = 0; for (i = 1; i < NF; i++) if ($i == "pref") p = $(i + 1)}
