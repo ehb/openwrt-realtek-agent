@@ -98,19 +98,7 @@ trap "exit 130" INT TERM
 
 cl() { ip netns exec lag_cl "$@"; }
 pe() { ip netns exec lag_pe "$@"; }
-# every port has a link again, then wait for both bonds to show no down member (miimon 100)
-bond_ready() {
-	for _ in $(seq 1 30); do
-		! grep -qE "MII Status: (down|going)" /proc/net/bonding/lag_sw 2>/dev/null &&
-			grep -q "MII Status: up" /proc/net/bonding/lag_sw 2>/dev/null &&
-			! pe grep -qE "MII Status: (down|going)" /proc/net/bonding/bond_pe 2>/dev/null &&
-			pe grep -q "MII Status: up" /proc/net/bonding/bond_pe 2>/dev/null &&
-			{ sleep 0.2; return 0; }
-		sleep 0.1
-	done
-	return 1
-}
-wait_link() { linked "$R1" "$R2" "$R3" "lag_pe:$P1" "lag_pe:$P2" "lag_cl:$P3" && bond_ready; }
+wait_link() { linked "$R1" "$R2" "$R3" "lag_pe:$P1" "lag_pe:$P2" "lag_cl:$P3" && bond_ready lag_sw lag_pe:bond_pe; }
 
 # Count echo requests per far port, and those the CPU gets on R3 (no promiscuous mode there). No pe() or cl() here:
 # $! would be the shell around the function, and tcpdump would outlive the kill.

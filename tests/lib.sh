@@ -56,6 +56,38 @@ netns_wait() {
 	return 1
 }
 
+# bond_ready [<ns>:]<bond> ...: 0 once every bond shows at least one member up and none down or going (miimon 100)
+bond_ready() {
+	local b ns d ok
+	for _ in $(seq 1 30); do
+		ok=1
+		for b in "$@"; do
+			case $b in
+			*:*) ns=${b%%:*}; d="/proc/net/bonding/${b#*:}"
+				! ip netns exec "$ns" grep -qE "MII Status: (down|going)" "$d" 2>/dev/null &&
+					ip netns exec "$ns" grep -q "MII Status: up" "$d" 2>/dev/null || { ok=0; break; } ;;
+			*) d="/proc/net/bonding/$b"
+				! grep -qE "MII Status: (down|going)" "$d" 2>/dev/null &&
+					grep -q "MII Status: up" "$d" 2>/dev/null || { ok=0; break; } ;;
+			esac
+		done
+		[ "$ok" = 1 ] && { sleep 0.2; return 0; }
+		sleep 0.1
+	done
+	return 1
+}
+
+# route_wait <-4|-6> <prefix> [pattern] [max_s]: 0 once ip route matches pattern (default rt_offload), 0 under NOHW
+route_wait() {
+	[ -n "${NOHW:-}" ] && return 0
+	local pat=${3:-rt_offload} n=$(( ${4:-3} * 5 ))
+	for _ in $(seq 1 "$n"); do
+		ip "$1" route show "$2" 2>/dev/null | grep -qE "$pat" && { sleep 0.15; return 0; }
+		sleep 0.2
+	done
+	return 1
+}
+
 # link_save <port> ...: remember autonegotiation and flow control, for link_restore <port> ... in the cleanup.
 # A test that leaves flow control off changes what the next one measures. Until somebody sets it, a port offers flow control
 # while "ethtool -a" shows rx and tx off, and writing those back ends the offer: with autoneg take them from what it offers.
