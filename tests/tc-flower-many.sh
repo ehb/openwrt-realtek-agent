@@ -55,11 +55,7 @@ cleanup() {
 	for i in $TD $MZ; do kill "$i" 2>/dev/null; done
 	tc qdisc del dev "$S1" clsact 2>/dev/null
 	for n in tcm_1 tcm_2; do ip netns del $n 2>/dev/null; done
-	for _ in 1 2 3 4 5 6 7 8 9 10; do	# until the ports are back from the namespaces
-		[ -d "/sys/class/net/$H1" ] && [ -d "/sys/class/net/$H2" ] && break
-		sleep 1
-	done
-	sleep 1	# sysfs shows them a moment before ip finds them
+	netns_wait "$H1" "$H2"
 	ip link set "$H1" address "$H1MAC" 2>/dev/null
 	for p in "$S1" "$S2"; do ip link set "$p" nomaster 2>/dev/null; done
 	ip link del $BR 2>/dev/null
@@ -73,12 +69,12 @@ addr() { echo "198.18.$(($1 / 256)).$(($1 % 256))"; }	# <number>
 probe() {
 	: >"$T/caperr"	# the last one says "listening" as well
 	ip netns exec tcm_2 tcpdump -l -nn -i "$H2" -Q in "udp dst port 9 and ether src $M1" >"$T/cap" 2>"$T/caperr" & TD=$!
-	for _ in 1 2 3 4 5 6 7 8 9 10; do grep -q listening "$T/caperr" && break; sleep 1; done
+	cap_wait "$T/caperr" || true
 	# not with mausezahn: on big-endian CPUs it sends the addresses of a range with their bytes reversed
 	ip netns exec tcm_1 bash -c 'for ((i = $1; i <= $2; i++)); do
 			echo >"/dev/udp/198.18.$((i / 256)).$((i % 256))/9" || exit 1
 		done' - "$1" "$2" 2>"$T/err" || { echo "ABORT: not sent: $(head -1 "$T/err")"; exit 1; }
-	sleep 2
+	sleep 0.5
 	kill "$TD" 2>/dev/null; wait "$TD" 2>/dev/null; TD=
 	awk '{for (i = 1; i < NF; i++) if ($i == ">") {split($(i + 1), a, "."); if (a[1] == 198) print a[3] * 256 + a[4]}}' "$T/cap" | sort -n >"$T/got"
 }
@@ -116,7 +112,7 @@ ip -n tcm_1 addr add 192.0.2.1/24 dev "$H1"
 ip -n tcm_1 neigh add 192.0.2.254 lladdr $M2 dev "$H1" nud permanent
 ip -n tcm_1 route add 198.18.0.0/15 via 192.0.2.254 || { echo "ABORT: no route in the namespace"; exit 1; }
 need_link "$S1" "$S2" "tcm_1:$H1" "tcm_2:$H2"
-sleep 2
+sleep 0.5
 bridge fdb add $M2 dev "$S2" master static vlan 1
 tc qdisc add dev "$S1" clsact || { echo "ABORT: no clsact (kmod-sched)"; exit 1; }
 # shellcheck disable=SC2086
@@ -173,12 +169,12 @@ sent() { ip netns exec tcm_1 cat "/sys/class/net/$H1/statistics/tx_packets"; }
 taken | awk -v d="$S1" '$1 != 4999 {print "filter del dev " d " ingress pref " $1}' >"$T/batch"
 : >"$T/caperr"	# the last one says "listening" as well
 ip netns exec tcm_2 tcpdump -l -nn -i "$H2" -Q in "udp dst port 9 and dst 198.18.0.1" >"$T/cap" 2>"$T/caperr" & TD=$!
-for _ in 1 2 3 4 5 6 7 8 9 10; do grep -q listening "$T/caperr" && break; sleep 1; done
+cap_wait "$T/caperr" || true
 ip netns exec tcm_1 mausezahn "$H1" -q -c 0 -p 1000 -a $M1 -b $M2 -A 192.0.2.1 -B 198.18.0.1 -t udp "sp=2000,dp=9" >/dev/null 2>&1 & MZ=$!
-sleep 2; s0=$(sent); batch
-for _ in 1 2 3 4 5; do s=$(($(sent) - s0)); [ "$s" -gt 0 ] && break; sleep 1; done	# RTL931x reads its counters every 3 s
+sleep 0.5; s0=$(sent); batch
+for _ in $(seq 1 25); do s=$(($(sent) - s0)); [ "$s" -gt 0 ] && break; sleep 0.2; done	# RTL931x reads its counters every 3 s
 kill "$MZ" 2>/dev/null; wait "$MZ" 2>/dev/null; MZ=
-sleep 1; kill "$TD" 2>/dev/null; wait "$TD" 2>/dev/null; TD=
+sleep 0.25; kill "$TD" 2>/dev/null; wait "$TD" 2>/dev/null; TD=
 got=$(grep -c "> 198.18.0.1.9" "$T/cap"); left=$(taken | wc -l)
 what="$got of $s frames got through while $(wc -l <"$T/batch") rules went"
 if [ "$got" = 0 ] && [ "$s" -gt 0 ] && [ "$left" = 1 ]; then

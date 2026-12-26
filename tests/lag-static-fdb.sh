@@ -53,11 +53,7 @@ cleanup() {
 	trap "" INT TERM
 	for i in $TDS; do kill "$i" 2>/dev/null; done
 	for ns in lsf_pe lsf_cl; do ip netns del $ns 2>/dev/null; done
-	for _ in 1 2 3 4 5 6 7 8 9 10; do	# until the ports are back from the namespaces
-		[ -d "/sys/class/net/$P1" ] && [ -d "/sys/class/net/$P2" ] && [ -d "/sys/class/net/$P3" ] && break
-		sleep 1
-	done
-	sleep 1	# sysfs shows them a moment before ip finds them
+	netns_wait "$P1" "$P2" "$P3"
 	ip link del lsf_bond 2>/dev/null
 	ip link set "$R3" nomaster 2>/dev/null
 	ip link del $BR 2>/dev/null
@@ -72,10 +68,10 @@ frames() {	# the client sends N frames to the station; sets A and B, what arrive
 	ip netns exec lsf_pe tcpdump -l -nn -i "$P1" -Q in "udp and ether dst $STATION" >"$T/c1" 2>"$T/e1" & TDS=$!
 	ip netns exec lsf_pe tcpdump -l -nn -i "$P2" -Q in "udp and ether dst $STATION" >"$T/c2" 2>"$T/e2" & TDS="$TDS $!"
 	# without a link there is nothing to listen to
-	for f in e1 e2; do for _ in $(seq 1 15); do grep -q "listening\|not up" "$T/$f" && break; sleep 1; done; done
+	for f in e1 e2; do cap_wait "$T/$f" "listening\|not up" || true; done
 	ip netns exec lsf_cl mausezahn "$P3" -q -c 2 -a 02:00:00:00:5f:03 -b $STATION -A 192.0.2.3 -B 192.0.2.2 -t udp "sp=2000-2015,dp=9" >/dev/null 2>"$T/err" ||
 		{ echo "ABORT: not sent: $(head -1 "$T/err")"; exit 1; }
-	sleep 1
+	sleep 0.25
 	# shellcheck disable=SC2086
 	kill $TDS 2>/dev/null; wait $TDS 2>/dev/null; TDS=
 	A=$(grep -c UDP "$T/c1"); B=$(grep -c UDP "$T/c2")
@@ -90,8 +86,7 @@ round() {	# <name> <frames wanted in all> <at P1, or - for any> <at P2>
 		FAIL=$((FAIL + 1)); printf "FAIL: %-54s %s\n" "$1" "$P1=$A $P2=$B of $N, want $2"
 	fi
 }
-# every port has a link, then time for the bond to use it (miimon 100)
-wait_link() { need_link "$R1" "$R2" "$R3" "lsf_pe:$P1" "lsf_pe:$P2" "lsf_cl:$P3"; sleep 3; }
+wait_link() { need_link "$R1" "$R2" "$R3" "lsf_pe:$P1" "lsf_pe:$P2" "lsf_cl:$P3"; bond_ready lsf_bond; }
 rejoin() { ip link set "$1" master lsf_bond || { echo "ABORT: $1 does not join the bond again"; exit 1; }; ip link set "$1" up; wait_link; }
 
 echo "# lag-static-fdb on $R1-$P1 / $R2-$P2 / $R3-$P3 ($(uname -r), $(date '+%F %T'))"
@@ -115,41 +110,45 @@ for p in "$P1" "$P2"; do ip link set "$p" netns lsf_pe; ip -n lsf_pe link set "$
 ip link set "$P3" netns lsf_cl; ip -n lsf_cl link set "$P3" up
 wait_link
 bridge link set dev lsf_bond flood off 2>/dev/null || { echo "SKIP: the driver refuses \"flood off\" on a bond"; exit 0; }
-sleep 1
+sleep 0.4
 
 frames
 [ $((A + B)) = 0 ] || { echo "SKIP: frames to unknown addresses arrive in spite of \"flood off\", $((A + B)) of $N"; exit 0; }
 PASS=$((PASS + 1)); echo "PASS: 0. no entry (control): nothing arrives"
 bridge fdb add $STATION dev lsf_bond master static || { echo "ABORT: no static entry on the bond"; exit 1; }
-sleep 1	# DSA passes it on in the background
+sleep 0.4	# DSA passes it on in the background
 
 round "1. a static entry on the bond" $N - -
-ip link set "$R1" down; sleep 3
+ip link set "$R1" down
+for _ in $(seq 1 30); do [ "$(grep -c "MII Status: up" /proc/net/bonding/lsf_bond)" -le 2 ] && break; sleep 0.1; done; sleep 0.2
 round "2. $R1 down: everything through $R2" $N 0 $N
 ip link set "$R1" up; wait_link
 round "3. $R1 up again" $N - -
-ip -n lsf_pe link set "$P2" down; sleep 3
+ip -n lsf_pe link set "$P2" down
+for _ in $(seq 1 30); do [ "$(grep -c "MII Status: up" /proc/net/bonding/lsf_bond)" -le 2 ] && break; sleep 0.1; done; sleep 0.2
 round "4. $R2 has no link: everything through $R1" $N $N 0
 ip -n lsf_pe link set "$P2" up; wait_link
 round "5. $R2 has a link again" $N - -
-ip link set "$R1" nomaster; ip link set "$R1" down; sleep 3
+ip link set "$R1" nomaster; ip link set "$R1" down
+for _ in $(seq 1 30); do [ "$(grep -c "MII Status: up" /proc/net/bonding/lsf_bond)" -le 2 ] && break; sleep 0.1; done; sleep 0.2
 round "6. $R1 left the bond: everything through $R2" $N 0 $N
 rejoin "$R1"
 round "7. $R1 joined again" $N - -
-ip link set "$R2" nomaster; ip link set "$R2" down; sleep 3
+ip link set "$R2" nomaster; ip link set "$R2" down
+for _ in $(seq 1 30); do [ "$(grep -c "MII Status: up" /proc/net/bonding/lsf_bond)" -le 2 ] && break; sleep 0.1; done; sleep 0.2
 round "8. $R2 left the bond: everything through $R1" $N $N 0
 rejoin "$R2"
 round "9. $R2 joined again" $N - -
-bridge fdb replace $STATION dev "$R3" master static; sleep 1
+bridge fdb replace $STATION dev "$R3" master static; sleep 0.4
 round "10. the entry moved to $R3: nothing arrives" 0 0 0
-bridge fdb replace $STATION dev lsf_bond master static; sleep 1
+bridge fdb replace $STATION dev lsf_bond master static; sleep 0.4
 round "11. and back to the bond" $N - -
-bridge fdb del $STATION dev lsf_bond master static; sleep 1
+bridge fdb del $STATION dev lsf_bond master static; sleep 0.4
 round "12. the entry deleted: nothing arrives" 0 0 0
 
 warnings() { dmesg | grep -c "WARNING:.*net/dsa/"; }
 W=$(warnings)
-ip link del lsf_bond; sleep 1
+ip link del lsf_bond; sleep 0.4
 W=$(($(warnings) - W))
 if [ $W = 0 ]; then
 	PASS=$((PASS + 1)); echo "PASS: 13. the bond removed: no warning in the kernel log"

@@ -85,17 +85,17 @@ send() {	# <client device>: N echo requests through it, sets SENT, GOT and CPU (
 	e0=$(echos); c0=$(tx); s0=$(left "$1")
 	# -S: with its own small buffer ping stops when the driver does not free what it has sent (eth-tx-reclaim.sh)
 	ip netns exec sep_cl ping -S 200000 -c "$N" -i 0.05 -W 1 -q -I "$1" $DST >/dev/null 2>&1 || true
-	sleep 1
+	sleep 0.2
 	e1=$(echos)
 	GOT=$((e1 - e0)); CPU=$(($(tx) - c0))
-	for _ in 1 2 3 4 5; do SENT=$(($(left "$1") - s0)); [ "$SENT" -ge "$N" ] && break; sleep 1; done	# RTL931x reads its counters every 3 s
+	for _ in $(seq 1 25); do SENT=$(($(left "$1") - s0)); [ "$SENT" -ge "$N" ] && break; sleep 0.2; done	# RTL931x reads its counters every 3 s
 }
 
 # The switch has to do the routing, or the test says nothing about it. A driver that offloads no routes leaves no
 # flag on them; any other flag than rt_offload means that it does offload routes, but not this one.
 need_offload() {
 	[ -n "${NOHW:-}" ] && return
-	for i in $(seq 1 10); do [ "$(state)" = rt_offload ] && return; sleep 1; done
+	route_wait -4 203.0.113.0/24 rt_offload 10 && return
 	[ -n "$(state)" ] || { echo "SKIP: the driver offloads no routes (NOHW=1 tests the forwarding by the CPU)"; exit 0; }
 	echo "FAIL: 0. the route is not offloaded: $(state)"
 	exit 1
@@ -112,11 +112,7 @@ cleanup() {
 	[ -n "${FWD4:-}" ] && sysctl -qw net.ipv4.ip_forward="$FWD4"
 	ip route del 203.0.113.0/24 2>/dev/null || true
 	for ns in sep_gw sep_cl; do ip netns del "$ns" 2>/dev/null || true; done
-	for _ in 1 2 3 4 5 6 7 8 9 10; do	# until the ports are back from the namespaces
-		[ -d "/sys/class/net/$P1" ] && [ -d "/sys/class/net/$P2" ] && break
-		sleep 1
-	done
-	sleep 1	# sysfs shows them a moment before ip finds them
+	netns_wait "$P1" "$P2"
 	ip link set "$P1" address "$P1MAC" 2>/dev/null || true
 	ip link set "$P2" address "$P2MAC" 2>/dev/null || true
 	ip link del $BR 2>/dev/null || true
@@ -175,49 +171,49 @@ ip -n sep_cl neigh replace 192.0.40.1 lladdr "$RMAC" dev "$P2.40" nud permanent
 ip -n sep_cl neigh replace 192.0.99.1 lladdr "$RMAC2" dev "$P2.99" nud permanent
 
 need_link "$R1" "$R2" "sep_gw:$P1" "sep_cl:$P2"
-sleep 3
+sleep 0.5
 ping -c 2 -W 1 198.51.100.2 >/dev/null || { echo "ABORT: the router does not reach the gateway on $P1"; exit 1; }
 # Requests are counted where they arrive. Replies would only make the CPU send: in case 8 it has no route to the client
 ip netns exec sep_gw sysctl -qw net.ipv4.icmp_echo_ignore_all=1
 ip netns exec sep_cl ping -c 2 -W 1 -I "$P2" 192.0.20.1 >/dev/null || { echo "ABORT: the client on $P2 does not reach $BR.20"; exit 1; }
-route; sleep 3
+route; route_wait -4 203.0.113.0/24 rt_offload 3 || true
 need_offload
 
 via 192.0.20.1 "$P2"; send "$P2"
 check "1. VLAN 20, $BR.20 up, untagged on the port" hw
 
-bridge vlan add dev "$R2" vid 30 pvid untagged; sleep 1
+bridge vlan add dev "$R2" vid 30 pvid untagged; sleep 0.5
 via 192.0.30.1 "$P2"; send "$P2"
 check "2. VLAN 30 only bridged, untagged on the port" none
 via 192.0.40.1 "$P2.40"; send "$P2.40"
 check "3. VLAN 40 only bridged, tagged" none
 
-ip link add link $BR name $BR.30 type vlan id 30; ip addr add 192.0.30.1/24 dev $BR.30; ip link set $BR.30 up; sleep 1
+ip link add link $BR name $BR.30 type vlan id 30; ip addr add 192.0.30.1/24 dev $BR.30; ip link set $BR.30 up; sleep 0.5
 via 192.0.30.1 "$P2"; send "$P2"
 check "4. $BR.30 up, but $BR no member of VLAN 30" none
-bridge vlan add dev $BR vid 30 self; sleep 2; send "$P2"
+bridge vlan add dev $BR vid 30 self; sleep 0.5; send "$P2"
 check "5. $BR joins VLAN 30" hw
-bridge vlan del dev $BR vid 30 self; sleep 2; send "$P2"
+bridge vlan del dev $BR vid 30 self; sleep 0.5; send "$P2"
 check "6. $BR leaves VLAN 30" none
-bridge vlan add dev $BR vid 30 self; ip link set $BR.30 down; sleep 2; send "$P2"
+bridge vlan add dev $BR vid 30 self; ip link set $BR.30 down; sleep 0.5; send "$P2"
 check "7. $BR in VLAN 30, $BR.30 down" none
 # Only flags change: DSA passes such a change of the bridge's own VLANs on to no driver
-bridge vlan add dev $BR vid 30 pvid untagged self; sleep 2; send "$P2"
+bridge vlan add dev $BR vid 30 pvid untagged self; sleep 0.5; send "$P2"
 check "8. VLAN 30 becomes the untagged PVID of $BR" hw
 # Bridge down and up: the kernel takes the routes out with it, and brings up every VLAN device of the bridge
 # with it, the one case 7 took down included
-ip link set $BR down; sleep 2; send "$P2"
+ip link set $BR down; sleep 0.5; send "$P2"
 check "8b. $BR down" none
-ip link set $BR up; ip link set $BR.30 down; sleep 3
-ping -c 2 -W 1 198.51.100.2 >/dev/null; route; sleep 3; send "$P2"
+ip link set $BR up; ip link set $BR.30 down; sleep 0.8
+ping -c 2 -W 1 198.51.100.2 >/dev/null; route; route_wait -4 203.0.113.0/24 rt_offload 3 || true; send "$P2"
 check "8c. $BR up again, its untagged PVID back in hardware" hw
-bridge vlan add dev $BR vid 30 self; sleep 2; send "$P2"
+bridge vlan add dev $BR vid 30 self; sleep 0.5; send "$P2"
 check "9. VLAN 30 tagged on $BR again, $BR.30 down" none
 
 # Standalone port: only the tags of its VLAN uppers are Linux's
 ip link set "$R2" nomaster; ip link add link "$R2" name "$R2.20" type vlan id 20
 ip addr add 192.0.99.1/24 dev "$R2"; ip addr add 192.0.21.1/24 dev "$R2.20"; ip link set "$R2.20" up
-sleep 4
+sleep 0.8
 via 192.0.99.1 "$P2.99"; send "$P2.99"
 check "10. standalone $R2, tag 99 without $R2.99" none
 via 192.0.21.1 "$P2.20"; send "$P2.20"

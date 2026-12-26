@@ -54,11 +54,7 @@ cleanup() {
 	[ -n "$TD" ] && kill "$TD" 2>/dev/null
 	for p in "$R1" "$R2" $BOND; do tc qdisc del dev "$p" clsact 2>/dev/null; done
 	for n in tcl_tx tcl_rx; do ip netns del $n 2>/dev/null; done
-	for _ in 1 2 3 4 5 6 7 8 9 10; do	# until the ports are back from the namespaces
-		[ -d "/sys/class/net/$P1" ] && [ -d "/sys/class/net/$P2" ] && [ -d "/sys/class/net/$P3" ] && break
-		sleep 1
-	done
-	sleep 1	# sysfs shows them a moment before ip finds them
+	netns_wait "$P1" "$P2" "$P3"
 	for p in "$R1" "$R2" "$R3"; do ip link set "$p" nomaster 2>/dev/null; done
 	ip link del $BOND 2>/dev/null; ip link del $BR 2>/dev/null
 	for p in "$R1" "$R2"; do ip link set "$p" up 2>/dev/null; done	# a bond leaves its members down
@@ -67,15 +63,14 @@ cleanup() {
 trap cleanup EXIT
 trap "exit 130" INT TERM
 
-# every port has a link again, then time for the bond to use it (miimon 100)
-wait_link() { need_link "$R1" "$R2" "$R3" "tcl_tx:$P1" "tcl_tx:$P2" "tcl_rx:$P3"; sleep 3; }
+wait_link() { need_link "$R1" "$R2" "$R3" "tcl_tx:$P1" "tcl_tx:$P2" "tcl_rx:$P3"; bond_ready $BOND; }
 # <name> <want>: N frames to each of X, Y and Z into both members. <want> and what is found: the copies of each at P3,
 # those into R1 first
 probe() {
 	local got i d
 	: >"$T/caperr"	# the last one says "listening" as well
 	ip netns exec tcl_rx tcpdump -l -nn -i "$P3" -Q in "udp and dst port 9" >"$T/cap" 2>"$T/caperr" & TD=$!
-	for _ in 1 2 3 4 5 6 7 8 9 10; do grep -q listening "$T/caperr" && break; sleep 1; done
+	cap_wait "$T/caperr" || true
 	for i in 1 2; do
 		d=$P1; [ $i = 2 ] && d=$P2
 		for a in $X $Y $Z; do
@@ -83,7 +78,7 @@ probe() {
 				-t udp "sp=2000,dp=9" >/dev/null 2>&1 || { echo "ABORT: mausezahn failed on $d"; exit 1; }
 		done
 	done
-	sleep 1
+	sleep 0.25
 	kill "$TD" 2>/dev/null; wait "$TD" 2>/dev/null; TD=
 	got=$(for i in 1 2; do for a in $X $Y $Z; do grep -c "192.0.2.$i.2000 > $a.9:" "$T/cap"; done; done | tr '\n' ' ')
 	got=$(echo "$got" | awk '{print $1, $2, $3, "/", $4, $5, $6}')
@@ -127,7 +122,9 @@ if drop "$R1" $X; then
 	drop "$R2" $Y || echo "NOTE: 3. no rule on $R2: $(head -1 "$T/err" | cut -c1-90)"
 	probe "3. and Y dropped on $R2" "0 $N $N / $INTO2"
 
-	ip -n tcl_tx link set "$P1" down; sleep 3; ip -n tcl_tx link set "$P1" up; wait_link
+	ip -n tcl_tx link set "$P1" down
+	for _ in $(seq 1 30); do [ "$(grep -c "MII Status: up" /proc/net/bonding/$BOND)" -le 2 ] && break; sleep 0.1; done; sleep 0.2
+	ip -n tcl_tx link set "$P1" up; wait_link
 	probe "4. $R1 lost its link and has it back" "0 $N $N / $INTO2"
 else
 	echo "NOTE: 2. to 4. no rule on a member of a bond: $(grep -v '^We have an error' "$T/err" | head -1 | cut -c1-90)"

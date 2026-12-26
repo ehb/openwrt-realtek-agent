@@ -63,11 +63,7 @@ cleanup() {
 	for i in $TDS; do kill "$i" 2>/dev/null; done
 	ip -n l3h_c link del l3h_c30 2>/dev/null || true
 	for ns in l3h_c l3h_a l3h_b; do ip netns del $ns 2>/dev/null || true; done
-	for _ in 1 2 3 4 5 6 7 8 9 10; do	# until the ports are back from the namespaces
-		[ -d "/sys/class/net/$P1" ] && [ -d "/sys/class/net/$P2" ] && break
-		sleep 1
-	done
-	sleep 1	# sysfs shows them a moment before ip finds them
+	netns_wait "$P1" "$P2"
 	ip link set "$P1" address "$MAC1" 2>/dev/null || true
 	ip link set "$P2" address "$MAC2" 2>/dev/null || true
 	ip link del l3h_none 2>/dev/null || true
@@ -88,14 +84,15 @@ hops() { sed -n 's/.*hlim \([0-9]*\).*/\1/p' "$T/$1" | sort -u | tr "\n" " " | s
 # the packets arrived with (at A, at B)
 measure() {
 	local a b
-	ip netns exec l3h_a tcpdump -l -n -v -Q in -i "$P1" "icmp6 and ip6[40] = 128 and dst $1" >"$T/a" 2>/dev/null & TDS=$!
-	ip netns exec l3h_b tcpdump -l -n -v -Q in -i "$P2" "icmp6 and ip6[40] = 129 and src $1" >"$T/b" 2>/dev/null & TDS="$TDS $!"
-	sleep 2
+	: >"$T/a.err"; : >"$T/b.err"
+	ip netns exec l3h_a tcpdump -l -n -v -Q in -i "$P1" "icmp6 and ip6[40] = 128 and dst $1" >"$T/a" 2>"$T/a.err" & TDS=$!
+	ip netns exec l3h_b tcpdump -l -n -v -Q in -i "$P2" "icmp6 and ip6[40] = 129 and src $1" >"$T/b" 2>"$T/b.err" & TDS="$TDS $!"
+	cap_wait "$T/a.err" || true; cap_wait "$T/b.err" || true
 	a=$(tx $BR.10); b=$(tx $BR.20)
 	rx=$(ip netns exec l3h_b ping -6 -c "$N" -i 0.05 -W 1 -t 64 "$1" 2>/dev/null |
 		awk -F', ' '/received/{gsub(/[^0-9]/,"",$2); print $2}'); rx=${rx:-0}
 	toA=$(($(tx $BR.10) - a)); toB=$(($(tx $BR.20) - b))
-	sleep 1
+	sleep 0.25
 	for i in $TDS; do kill "$i" 2>/dev/null; wait "$i" 2>/dev/null; done
 	TDS=
 	hopA=$(hops a); hopB=$(hops b)
@@ -135,11 +132,11 @@ host l3h_a "$P1" 10; host l3h_b "$P2" 20
 ip -n l3h_a -6 addr add $BEHIND/128 dev lo nodad
 
 need_link "$R1" "$R2" "l3h_a:$P1" "l3h_b:$P2"
-sleep 3
+sleep 0.5
 for d in $A $B; do ping -6 -c 2 -W 1 $d >/dev/null || { echo "ABORT: the router cannot reach $d"; exit 1; }; done
 
 # A route through a gateway gets a flag from every driver that offloads routes at all
-ip -6 route add 2001:db8:113::/64 via $A dev $BR.10; sleep 2
+ip -6 route add 2001:db8:113::/64 via $A dev $BR.10; route_wait -6 2001:db8:113::/64 "rt_" 2 || true
 if [ -z "${NOHW:-}" ] && ! ip -6 route show 2001:db8:113::/64 | grep -q rt_; then
 	echo "SKIP: the driver offloads no routes (NOHW=1 tests the forwarding by the CPU)"; exit 0
 fi
@@ -158,7 +155,7 @@ fi
 
 # 2. A host route for each host. One direction may work without the other.
 ip -6 route add $A/128 dev $BR.10 $LOW; ip -6 route add $B/128 dev $BR.20 $LOW
-sleep 3
+route_wait -6 $A/128 "rt_" 3 || true; route_wait -6 $B/128 "rt_" 3 || true
 fA=$(ip -6 route show $A/128 | grep -o "rt_[a-z_]*"); fB=$(ip -6 route show $B/128 | grep -o "rt_[a-z_]*")
 measure $A
 [ "$rx" -ge "$N" ] && cpu_ok "$toA" && [ "$hopA" = 63 ] && ok=1 || ok=0
@@ -167,18 +164,18 @@ check "2a. host route to A: the switch forwards" "$ok" "rx=$rx/$N cpu_tx=$toA hl
 check "2b. host route to B: the switch forwards" "$ok" "rx=$rx/$N cpu_tx=$toB hlim=${hopB:-none} ${fB:-no flag}"
 
 # 3. A prefix through the same host, which is a gateway then
-ip -6 route add 2001:db8:113::/64 via $A dev $BR.10; sleep 3
+ip -6 route add 2001:db8:113::/64 via $A dev $BR.10; route_wait -6 2001:db8:113::/64 "rt_" 3 || true
 measure $BEHIND; by_switch "3. a prefix through host A as well"
 ip -6 route del 2001:db8:113::/64 via $A dev $BR.10
 
 # 4. A second route to A that the kernel does not use: deleting it must not take out the one in use
-ip -6 route add $A/128 dev $BR.20 $WORSE; sleep 1
-ip -6 route del $A/128 dev $BR.20 $WORSE; sleep 1
+ip -6 route add $A/128 dev $BR.20 $WORSE; sleep 0.4
+ip -6 route del $A/128 dev $BR.20 $WORSE; sleep 0.4
 measure $A; by_switch "4. a worse route to A came and went"
 
 # 5. The neighbour goes and is resolved again by the first packets
-ip -6 neigh del $A dev $BR.10; sleep 1
-ip netns exec l3h_b ping -6 -c 3 -W 1 $A >/dev/null 2>&1; sleep 3
+ip -6 neigh del $A dev $BR.10; sleep 0.4
+ip netns exec l3h_b ping -6 -c 3 -W 1 $A >/dev/null 2>&1; route_wait -6 $A/128 "rt_" 3 || true
 measure $A; by_switch "5. neighbour A deleted and resolved again"
 
 # 6. Host routes on a device without a port of the switch stay in software, and must leave nothing in its tables:
@@ -189,15 +186,15 @@ for i in $(seq 1 1200); do
 done >"$T/batch"
 ip -6 route del $B/128 dev $BR.20 $LOW
 ip -6 -batch "$T/batch" >/dev/null 2>"$T/err" || { echo "ABORT: $(head -1 "$T/err")"; exit 1; }
-sleep 5
-ip -6 route add $B/128 dev $BR.20 $LOW; sleep 3
+sleep 2
+ip -6 route add $B/128 dev $BR.20 $LOW; route_wait -6 $B/128 "rt_" 3 || true
 fB2=$(ip -6 route show $B/128 | grep -o "rt_[a-z_]*")
 measure $A
 [ "$rx" -ge "$N" ] && [ "$fB2" = "$fB" ] && { [ "$toB" -le "$MAXCPU" ] || [ "$fB" != rt_offload ]; } && ok=1 || ok=0
 check "6. 1200 routes elsewhere came and went" "$ok" "rx=$rx/$N cpu_tx=$toA/$toB ${fB:-no flag} before, ${fB2:-no flag} after"
 
 # 7. Without the routes the CPU forwards again, if it did in the beginning: nothing is left in the tables
-ip -6 route del $A/128 dev $BR.10 $LOW; ip -6 route del $B/128 dev $BR.20 $LOW; sleep 2
+ip -6 route del $A/128 dev $BR.10 $LOW; ip -6 route del $B/128 dev $BR.20 $LOW; sleep 0.5
 measure $A
 [ "$rx" -ge "$N" ] && { [ "$BYCPU" = 0 ] || { [ "$toA" -ge "$N" ] && [ "$toB" -ge "$N" ]; }; } && ok=1 || ok=0
 check "7. host routes deleted: forwarded as in the beginning" "$ok" "rx=$rx/$N cpu_tx=$toA/$toB"
@@ -211,29 +208,30 @@ ip netns add l3h_c; ip -n l3h_b link add link "$P2" name l3h_c30 type vlan id 30
 ip -n l3h_c link set lo up; ip -n l3h_c link set l3h_c30 up
 ip -n l3h_c -6 addr add 2001:db8:30::2/64 dev l3h_c30 nodad; ip -n l3h_c -6 addr add $C/128 dev l3h_c30 nodad
 ip -n l3h_c -6 route add default via 2001:db8:30::1
-ip -6 route add 2001:db8:66::/48 via $A dev $BR.10; sleep 2
+ip -6 route add 2001:db8:66::/48 via $A dev $BR.10; route_wait -6 2001:db8:66::/48 "rt_" 2 || true
 for i in $(seq 1 70); do
 	x=$(printf %02x "$i")
 	printf "link add link %s name l3h_f%s address 02:00:00:00:f0:%s type vlan id %s\n" $BR "$i" "$x" $((1000 + i))
 	printf "link set l3h_f%s addrgenmode none\nlink set l3h_f%s up\naddr add 2001:db8:f0%s::1/64 dev l3h_f%s nodad\n" "$i" "$i" "$x" "$i"
 done >"$T/batch"
 ip -batch "$T/batch" 2>"$T/err" || { echo "ABORT: $(head -1 "$T/err")"; exit 1; }
-sleep 5
+sleep 2
 ip link add link $BR name $BR.30 address 02:00:00:00:f1:30 type vlan id 30; ip link set $BR.30 up
 ip -6 addr add 2001:db8:30::1/64 dev $BR.30 nodad
 full() {	# <name> [via <gateway>]
 	local name=$1 f p wrong ok
 	shift
-	ip -6 route replace $C/128 "$@" dev $BR.30 $LOW; sleep 3
+	ip -6 route replace $C/128 "$@" dev $BR.30 $LOW; route_wait -6 $C/128 "rt_offload|rt_trap" 3 || true
 	ping -6 -c 2 -W 1 $C >/dev/null || { echo "ABORT: the router cannot reach $C"; exit 1; }
 	f=$(ip -6 route show $C/128 | grep -o "rt_[a-z_]*" | tr "\n" " " | sed "s/ $//")
 	# Only a /48 in hardware could take the frames to A: in software the case shows nothing
 	p=$(ip -6 route show 2001:db8:66::/48 | grep -o "rt_[a-z_]*" | tr "\n" " " | sed "s/ $//")
-	ip netns exec l3h_a tcpdump -l -n -i "$P1" -Q in "icmp6 and dst $C" >"$T/a" 2>/dev/null & TDS=$!
-	sleep 2
+	: >"$T/a.err"
+	ip netns exec l3h_a tcpdump -l -n -i "$P1" -Q in "icmp6 and dst $C" >"$T/a" 2>"$T/a.err" & TDS=$!
+	cap_wait "$T/a.err" || true
 	rx=$(ip netns exec l3h_b ping -6 -c "$N" -i 0.05 -W 1 $C 2>/dev/null |
 		awk -F', ' '/received/{gsub(/[^0-9]/,"",$2); print $2}'); rx=${rx:-0}
-	sleep 1; kill "$TDS" 2>/dev/null; wait "$TDS" 2>/dev/null; TDS=
+	sleep 0.25; kill "$TDS" 2>/dev/null; wait "$TDS" 2>/dev/null; TDS=
 	wrong=$(grep -c "$C" "$T/a")
 	[ "$rx" -ge "$N" ] && [ "$wrong" = 0 ] && ok=1 || ok=0
 	check "$name" "$ok" "rx=$rx/$N, $wrong to the wrong router, /128 ${f:-no flag}, /48 ${p:-no flag}"

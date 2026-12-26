@@ -51,11 +51,7 @@ cleanup() {
 	[ -n "$TD" ] && kill "$TD" 2>/dev/null
 	tc qdisc del dev "$S1" clsact 2>/dev/null
 	for n in 1 2; do ip netns del tcr_$n 2>/dev/null; done
-	for _ in 1 2 3 4 5 6 7 8 9 10; do	# until the ports are back from the namespaces
-		[ -d "/sys/class/net/$H1" ] && [ -d "/sys/class/net/$H2" ] && break
-		sleep 1
-	done
-	sleep 1	# sysfs shows them a moment before ip finds them
+	netns_wait "$H1" "$H2"
 	for p in "$S1" "$S2"; do ip link set "$p" nomaster 2>/dev/null; done
 	ip link del $BR 2>/dev/null
 	link_restore "$H1" "$S1" "$S2" "$H2"
@@ -91,7 +87,7 @@ try() {
 	fi
 	CASE="$1, $(tc filter show dev "$S1" ingress 2>/dev/null | grep -qw in_hw && echo "by the switch" || echo "in software")"
 	frame "$2" 1; frame "$2" 1; frame "$2" 1
-	sleep 1	# what was sent has to be through
+	sleep 0.2	# what was sent has to be through
 }
 isolated() { bridge link set dev "$S1" isolated "$1"; bridge link set dev "$S2" isolated "$1"; }
 us() { local t=$EPOCHREALTIME; echo "${t/[.,]/}"; }
@@ -111,7 +107,7 @@ slow() {
 		echo "NOTE: 8. bursts: left out, $S2 cannot be set to 10 Mbit/s"
 		return 1
 	fi
-	sleep 1
+	sleep 0.25
 	# No ABORT here: the verdicts of the cases before come from the capture, at the end
 	linked "$S1" "$S2" "tcr_1:$H1" "tcr_2:$H2" || { echo "NOTE: 8. bursts: left out, no link at 10 Mbit/s"; return 1; }
 	if [ "$(cat "/sys/class/net/$S2/speed")" != 10 ]; then echo "NOTE: 8. bursts: left out, $S2 is not at 10 Mbit/s"; return 1; fi
@@ -129,7 +125,7 @@ join() {	# <port> ...
 	local p
 	for p in "$@"; do ip link set "$p" master $BR; ip link set "$p" up; done
 	case " $* " in *" $S1 "*) bridge fdb replace $M dev "$S1" master static; bridge fdb replace $M dev "$S1" master static vlan 100 2>/dev/null ;; esac
-	sleep 2	# forwarding on both
+	sleep 0.5	# forwarding on both
 }
 new_bridge() {	# <vlan_filtering>
 	for p in "$S1" "$S2"; do ip link set "$p" nomaster 2>/dev/null; done
@@ -148,8 +144,7 @@ for p in "$S1" "$S2"; do ip link set "$p" up; done
 need_link "$S1" "$S2" "tcr_1:$H1" "tcr_2:$H2"
 tc qdisc add dev "$S1" clsact || { echo "ABORT: no clsact (kmod-sched)"; exit 1; }
 ip netns exec tcr_2 tcpdump -i "$H2" -Q in -s 200 -w "$T/cap" 2>"$T/caperr" & TD=$!
-for _ in $(seq 1 15); do grep -q listening "$T/caperr" && break; sleep 1; done
-grep -q listening "$T/caperr" || { echo "ABORT: no capture: $(head -1 "$T/caperr")"; exit 1; }
+cap_wait "$T/caperr" || { echo "ABORT: no capture: $(head -1 "$T/caperr")"; exit 1; }
 
 CASE="0. no rule, no bridge (control)"
 frame - 0
@@ -157,7 +152,7 @@ try "1a. two ports in no bridge" -
 try "1b. the same with a VLAN tag" 100
 try "1c. a copy" - mirror
 SW=$SKIP; [ -n "${NOHW:-}" ] || SKIP=
-ip link set "$S1" promisc on; sleep 1
+ip link set "$S1" promisc on; sleep 0.4
 try "1d. whoever does it" -
 ip link set "$S1" promisc off; SKIP=$SW
 
@@ -184,7 +179,7 @@ if rule redirect; then
 	frame - 300 300 -d 5msec & P=$!
 	sleep 0.4; for _ in 1 2 3; do isolated on; sleep 0.2; isolated off; sleep 0.2; done
 	wait $P || exit 1
-	ID=$((ID + 1)); sleep 1	# the number was used in the background
+	ID=$((ID + 1)); sleep 0.4	# the number was used in the background
 fi
 
 new_bridge 1; join "$S1" "$S2"
@@ -199,9 +194,9 @@ try "4d. a VLAN both have with a tag" 100
 if rule redirect; then
 	bridge vlan add dev "$S2" vid 100 untagged
 	try "4h. without a tag on the target since the rule was made" 100 keep
-	ip link set $BR type bridge vlan_filtering 0; sleep 1
+	ip link set $BR type bridge vlan_filtering 0; sleep 0.4
 	try "4i. no VLAN filtering any more" 100 keep
-	ip link set $BR type bridge vlan_filtering 1; sleep 1
+	ip link set $BR type bridge vlan_filtering 1; sleep 0.4
 fi
 bridge vlan add dev "$S2" vid 100 untagged
 try "4e. a VLAN the target has without a tag" 100
@@ -215,7 +210,7 @@ new_bridge 1; join "$S2"
 try "6. only the target is in a bridge" -
 new_bridge 0; join "$S1" "$S2"
 if rule redirect; then
-	ip link set "$S1" nomaster; sleep 2
+	ip link set "$S1" nomaster; sleep 0.5
 	try "7. the port left the bridge after the rule was made" - keep
 	join "$S1"
 	try "7a. and joined it again" - keep
@@ -227,7 +222,7 @@ if rule redirect && slow; then
 	isolated off
 fi
 
-sleep 1
+sleep 0.4
 kill "$TD"; wait "$TD" 2>/dev/null; TD=
 tcpdump -nn -xx -r "$T/cap" 2>/dev/null | awk '
 	/^[ \t]+0x/ { sub(/^[ \t]+0x[0-9a-f]+:/, ""); gsub(/[ \t]/, ""); h = h $0; next }
