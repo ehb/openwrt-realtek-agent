@@ -56,6 +56,9 @@
   `ds->needs_standalone_vlan_filtering`) drops every field and every check of that path. On RTL8380 the untag masks were
   never written at setup, and routed frames left untagged after a cold boot. The SDK's init and `*_create` functions show
   which fields the hardware expects.
+- **After every event the switch has to hold what a replay of the whole FIB would leave there**, else its state depends on what was
+  before. Check the replace, the delete that names a successor, and routes the driver skips. The same for a register: write it from
+  the flags as they are now, not from what has just changed.
 - When something moves (a bridge's frames to another VID), grep every place that derives the old value, e.g. L3 next
   hops taking `vlan_dev_vlan_id()` or 0.
 
@@ -155,11 +158,13 @@
   `dp = dsa_to_port(ds, p); dp && dsa_port_is_user(dp)`.
 - Initialise table entry structs (`= {}`) before a lookup. Not every reader fills every field, and OpenWrt builds with
   `CONFIG_INIT_STACK_NONE`. A test that flips with an unrelated patch points at this.
+- Counters: `DEV_STATS_INC()` for a rare drop, `u64_stats_add()` in `dev->tstats` for the traffic, once per poll and not per frame.
 - The frame limit is 1024 bytes and an error; `struct pie_rule` is a few hundred. Reuse one or pass it in. Only a compile
   shows this, not checkpatch.
 
 ## Boards, packages, scripts
 
+- LEDs have `color` and `function`, not `label`.
 - The device tree describes hardware, not settings. PHYs of one chip go into an `ethernet-phy-package`, short nodes on one line,
   no comment that repeats a property.
 - Changed the content of a package? Raise `PKG_RELEASE`.

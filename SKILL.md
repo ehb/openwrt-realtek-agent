@@ -78,6 +78,7 @@ Aims: hardening and refactoring before new features, one solution for all SoC fa
   ask someone for a test and a `Tested-by` before the PR leaves draft, and offer the same.
 - **A review round makes a PR smaller, not bigger.** Change what was asked, and the same flaw elsewhere; the rest is a later PR. Deal
   with the review bot before a maintainer looks. Say in one or two sentences what changed.
+- For something you found by reading, show a case where it happens. Without one the maintainer rather keeps the simple code.
 - Rebase onto main in the same push, and unasked when a PR of the same area was merged.
 - **Comments:** where someone asked, two or three sentences. "What did I miss?" asks for a better way: look for it before you
   answer. A human reads and approves what an agent drafts; `openwrt/packages` has its own rules (`AI_POLICY.md`).
