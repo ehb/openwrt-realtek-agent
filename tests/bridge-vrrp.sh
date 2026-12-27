@@ -15,6 +15,9 @@
 #   3  we take over, the other one stays as backup     5  the other one is unplugged, we take over
 #   6  as 3, with a tc rule on the port of the client that lets its frames go on: "ok", and police far below its limit. The
 #      other router still gets each frame once: none is missing, and the bridge sends no second one
+#   7  VLAN filtering only: our macvlan is on VLAN 100 of the bridge, and in the PVID the address is that of the other router, which
+#      has not said a word. VRRP numbers its addresses by group, so the same one in two VLANs is common. The bridge does not know
+#      the address in the PVID and floods the frames: the other router gets them
 # "changing" is how many of 50 pings in 5 s got lost while the roles changed.
 #
 # Works with veth pairs as well, which shows what a Linux bridge does: all cases pass there.
@@ -179,6 +182,17 @@ for f in 0 1; do
 	case_ "5. $w: the other is unplugged, we take over" unplug
 	apart
 done
+
+setup 1
+ip -n vr_us link del vr_own
+for p in "$R1" "$R2"; do bridge vlan add dev "$p" vid 100; done; bridge vlan add dev $BR vid 100 self
+ip link add link $BR name $BR.100 type vlan id 100; ip link set $BR.100 up
+ip link add link $BR.100 name vr_own address $VMAC type macvlan mode private; ip link set vr_own netns vr_us
+quiet vr_us vr_own; ip -n vr_us link set vr_own up
+ip -n vr_other addr add $VIP/24 dev vr_oth; ip -n vr_other neigh replace $CIP lladdr $CMAC dev vr_oth nud permanent
+sleep 1
+case_ "7. VLAN-aware: ours in VLAN 100, theirs in the PVID"
+apart
 
 echo "SUMMARY: PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]

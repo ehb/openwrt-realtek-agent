@@ -16,6 +16,7 @@
 #   2d matchall police for IPv4 only: other frames are not limited
 #   2e an mtu below the length of the frames: software drops them all, whatever the rate
 #   3  flower police for one address, the other one is not limited
+#   3a an mtu below the length of the frames; 3b one of 1500: tc counts the Ethernet header as well, so it drops full frames
 #   4  broadcast police in frames per second (storm control), unicast and multicast are not limited
 #   4a a second broadcast rule behind it: the first one decides
 #   4b no limit is left behind by the broadcast rule
@@ -84,6 +85,8 @@ csum() {	# <header in hex>: the IPv4 header checksum
 H=45000404000000004011; IPS=c0000201c0000202	# 1028 bytes, UDP, 192.0.2.1 to 192.0.2.2
 BODY=0800$H$(csum "${H}0000$IPS")$IPS$(printf "%04x%04x%04x%04x" 7 9 1008 0)$(printf "%02000d" 0)
 IP4=$BODY; NOIP=88b5${BODY#0800}
+H15=450005dc000000004011	# 1500 bytes
+FULL=0800$H15$(csum "${H15}0000$IPS")$IPS$(printf "%04x%04x%04x%04x" 7 9 1480 0)$(printf "%02944d" 0)
 rx() { ip netns exec tcr_2 cat "/sys/class/net/$1/statistics/rx_packets"; }	# <tcr_a or tcr_b>
 up() { awk '{print int($1 * 100)}' /proc/uptime; }
 load() {	# <destination>: for SEC seconds; sets FPS, frames per second that arrive at tcr_a, and OTH, the same at tcr_b
@@ -186,6 +189,11 @@ if rule 1 flower dst_mac $M2 action police rate ${KBIT}kbit burst 16k; then
 		check "3a. flower police with an mtu of 600" $ok "$FPS frames/s of 1042 bytes"
 		unrule 1
 	else refused "3a. flower police with an mtu of 600"; fi
+	if rule 1 flower dst_mac $M2 action police rate ${KBIT}kbit burst 16k mtu 1500; then
+		BODY=$FULL; load $M2; BODY=$IP4; [ "$FPS" = 0 ] && ok=1 || ok=0
+		check "3b. flower police with an mtu of 1500" $ok "$FPS frames/s of 1514 bytes"
+		unrule 1
+	else refused "3b. flower police with an mtu of 1500"; fi
 else note "3. flower police"; fi
 
 ALL=ff:ff:ff:ff:ff:ff
