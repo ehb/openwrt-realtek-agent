@@ -99,7 +99,7 @@ for x in "1 $H1" "2 $H2" "3 $H3"; do
 	: >"$T/err$n"	# the last one says "listening" as well
 	ip netns exec tcmi_$n tcpdump -i "${x#* }" -Q in -s 200 -w "$T/cap$n" 2>"$T/err$n" & TDS="$TDS $!"
 done
-ip link add tcm_v0 type veth peer name tcm_v1 netns tcmi_3 || { echo "ABORT: no veth"; exit 1; }
+ip link add tcm_v0 type veth peer name tcm_v1 netns tcmi_3 || { echo "SKIP: no veth device (kmod-veth)"; exit 0; }
 echo 1 >/proc/sys/net/ipv6/conf/tcm_v0/disable_ipv6 2>/dev/null
 ip link set tcm_v0 up; ip -n tcmi_3 link set tcm_v1 up
 : >"$T/err4"

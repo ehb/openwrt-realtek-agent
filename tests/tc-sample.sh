@@ -202,8 +202,9 @@ for x in h1 h2 s1 s2; do
 		/^[ \t]+0x/ { sub(/^[ \t]+0x[0-9a-f]+:/, ""); gsub(/[ \t]/, ""); h = h $0; next }
 		{ if (h != "") print h; h = "" }
 		END { if (h != "") print h }' >"$T/$x.hex"
+	rm -f "$T/$x"	# /tmp is memory on the switch, and awk needs some below
 done
-hexdump -v -e '32/1 "%02x" "\n"' "$T/psample" | tr -d ' ' >"$T/psample.hex"
+hexdump -v -e '32/1 "%02x" "\n"' "$T/psample" | tr -d ' ' >"$T/psample.hex"; rm -f "$T/psample"
 
 awk -F';' -v t="$T" -v fail="$AGAIN" -v if1="$(cat "/sys/class/net/$S1/ifindex")" -v if2="$(cat "/sys/class/net/$S2/ifindex")" '
 	function hex(s,  i, v) {
