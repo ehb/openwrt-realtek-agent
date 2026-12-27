@@ -284,6 +284,8 @@ list() {
 	echo "l3-table-full 0"
 	echo "l3-ipv4-via-ipv6 2 $R1 $P1 $R2 $P2"
 	echo "tc-offload-off 2 $P1 $R1 $R2 $P2"
+	# Skipped without its test kernel. With it the last one: afterwards the driver may keep all prefix routes in software
+	echo "write-fault 2 $R1 $P1 $R2 $P2 $R3 $P3"
 }
 
 # What a test has to leave as it was. Not the link state: tests bring ports up and may leave them so.

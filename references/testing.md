@@ -163,7 +163,8 @@ The test on these CPUs:
   repairs or hides the fault (the kernel reported a deleted neighbour twice, and only the first attempt had failed). For
   behaviour that already works, break it on purpose and look at the verdict.
 - **Error paths need a switch that makes them happen**, e.g. a module parameter that lets the next n table writes fail
-  (`tests/l3-write-failure.diff`). Let the test check that the fault really occurred.
+  (`tests/l3-write-failure.diff`, for all tables `tests/write-fault.diff`). Let the test check that the fault really occurred, and
+  name the write by table and row, not by its number: both ends of a loop write to the same rows, in the order their links come up.
 - **Judge by what arrives, not by a flag.** A route may be back in hardware for a good reason.
 - "Nothing arrives" needs a control in which everything arrives; "it arrives" proves nothing where the switch floods.
 - What has to stay has to be looked at in between: an entry another step deleted has not aged.

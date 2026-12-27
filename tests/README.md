@@ -150,6 +150,7 @@ without arguments a script prints its usage.
 | `cpu-forward-rate.sh` | 2, `[file]` | How many packets per second the CPU routes, without a second machine: a number to compare, no verdict. With a file, such as a module parameter, for 0 and 1 written to it in turns. RTL838x only, whose packet generator is the load |
 | `l3-ipv6-src-route.sh` | 0 | A route next to a source-specific one is let go once deleted: its network device can be removed |
 | `l3-write-failure.sh` | 2 | Routes recover from a table write that fails, and no old gateway comes back. Needs a test kernel with `l3-write-failure.diff`, skipped without |
+| `write-fault.sh` | 2, 3 for the bond | What is left when any table write fails: a route, a tc rule and a port that joins a bond, done and undone, with one write that fails or all from one on. 8 minutes, needs a test kernel with `write-fault.diff`, skipped without. Reboot afterwards |
 | `tc-vs-l3.sh` | 2 | tc flower against routes: drop and trap win whichever came first, counters start at 0, `pref` order, full tables |
 | `tc-flower.sh` | 2 | Every key of a tc flower rule matches what it says and nothing else; pass, trap, mirror and the counter |
 | `tc-flower-lag.sh` | 3 | A tc flower rule on a member of a bond acts on that member only, also after it lost its link, left and joined again |
@@ -190,5 +191,5 @@ routing test is skipped when the driver leaves no flag (`rt_offload`, `rt_trap`)
 
 What is red on a family today, and why, is in [results/](results/README.md). Is yours missing or out of date? Please add it.
 
-Only `fdb-cross-db-vlan.sh` (debugfs) and `l3-write-failure.sh` need `rtl_otto`. The far ends go into network namespaces,
+Only `fdb-cross-db-vlan.sh` (debugfs), `l3-write-failure.sh` and `write-fault.sh` need `rtl_otto`. The far ends go into network namespaces,
 which DSA drivers allow; `mlxsw`, `prestera` and `rocker` do not (6.18).
