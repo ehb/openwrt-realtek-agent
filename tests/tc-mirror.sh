@@ -8,6 +8,9 @@
 # Runs ON the switch with three cable loops: H1 <-> S1, S2 <-> H2 and S3 <-> H3. S1 and S2 are in a VLAN-aware bridge,
 # VLAN 1 untagged and 100 tagged; S3 is the mirror port, in no bridge. The hosts are in namespaces.
 #
+# The last case mirrors to a device that is no port of the switch, such as a tunnel to an analyser. The switch copies to the CPU, and
+# tc passes the copies on. A veth stands for the device, and what comes out of it counts as seen at host 3.
+#
 # Usage: bash tc-mirror.sh <h1> <s1> <s2> <h2> <s3> <h3>
 #   NOHW=1: rules without skip_sw (reference run on veth pairs)
 set -u
@@ -96,7 +99,12 @@ for x in "1 $H1" "2 $H2" "3 $H3"; do
 	: >"$T/err$n"	# the last one says "listening" as well
 	ip netns exec tcmi_$n tcpdump -i "${x#* }" -Q in -s 200 -w "$T/cap$n" 2>"$T/err$n" & TDS="$TDS $!"
 done
-for n in 1 2 3; do
+ip link add tcm_v0 type veth peer name tcm_v1 netns tcmi_3 || { echo "ABORT: no veth"; exit 1; }
+echo 1 >/proc/sys/net/ipv6/conf/tcm_v0/disable_ipv6 2>/dev/null
+ip link set tcm_v0 up; ip -n tcmi_3 link set tcm_v1 up
+: >"$T/err4"
+ip netns exec tcmi_3 tcpdump -i tcm_v1 -Q in -s 200 -w "$T/cap4" 2>"$T/err4" & TDS="$TDS $!"
+for n in 1 2 3 4; do
 	need_cap "$T/err$n" "at host $n"
 done
 
@@ -175,10 +183,19 @@ for x in "13:pass:1" "14:drop:0"; do
 	tc filter del dev "$S1" ingress pref 2 2>/dev/null
 done
 
-cap_end -w "$TDS" "$T/err1" "$T/err2" "$T/err3"; TDS=
+name "15. to a device that is no port of the switch"
+if tc filter add dev "$S1" ingress pref 1 handle 1 protocol all matchall action mirred egress mirror dev tcm_v0 2>"$T/err" &&
+	{ [ -n "${NOHW:-}" ] || tc filter show dev "$S1" ingress | grep -qw in_hw; }; then
+	frame 1 unicast - 0 1 1; frame 1 unicast - 0 1 1; frame 2 unicast - 1 0 0
+else
+	echo "SKIP: $CASE: not offloaded: $(grep -v '^We have an error' "$T/err" | head -1 | cut -c1-90)"
+fi
+unmirror "$S1" ingress
+
+cap_end -w "$TDS" "$T/err1" "$T/err2" "$T/err3" "$T/err4"; TDS=
 # One line per frame, "<host> <the whole frame in hex>"
-for n in 1 2 3; do
-	tcpdump -nn -xx -r "$T/cap$n" 2>/dev/null | awk -v n=$n '
+for n in 1 2 3 4; do
+	tcpdump -nn -xx -r "$T/cap$n" 2>/dev/null | awk -v n=$((n > 3 ? 3 : n)) '
 		/^[ \t]+0x/ { sub(/^[ \t]+0x[0-9a-f]+:/, ""); gsub(/[ \t]/, ""); h = h $0; next }
 		{ if (h != "") print n, h; h = "" }
 		END { if (h != "") print n, h }'

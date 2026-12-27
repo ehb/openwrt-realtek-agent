@@ -215,11 +215,16 @@ EOF
 awk -v p="$p7" 'BEGIN{exit !(p >= 90.0)}' && ok=1 || ok=0
 check "T3b ETS strict Q7 > Q6 under 10M contention" "$ok" "Q6=${m6}M(${p6}%) Q7=${m7}M(${p7}%)"
 
+sent() { tc -s qdisc show dev "$SWP2" root | awk '/Sent/ {print $2; exit}'; }
+sleep 3; s=$(sent); r=$(cat "/sys/class/net/$H2/statistics/rx_bytes")	# some drivers read their counters every few seconds
 read -r m0 p0 m7 p7 rat <<EOF
 $(measure_pair 10 1 2 13 49 50)
 EOF
+sleep 3; s=$(($(sent) - s)); r=$(($(cat "/sys/class/net/$H2/statistics/rx_bytes") - r))
 awk -v p="$p7" 'BEGIN{exit !(p >= 90.0)}' && ok=1 || ok=0
 check "T3c ETS strict Q7 > DWRR Q0 under 10M contention" "$ok" "Q0=${m0}M(${p0}%) Q7=${m7}M(${p7}%)"
+[ $((s * 10)) -ge $((r * 9)) ] && [ $((s * 10)) -le $((r * 11)) ] && ok=1 || ok=0
+check "T3d tc -s shows what the switch has sent" "$ok" "$((s / 1000)) kB, $((r / 1000)) kB received"
 fi
 
 # Restore full link speed for per-queue TBF shaping

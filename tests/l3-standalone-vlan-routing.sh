@@ -17,7 +17,8 @@
 #
 # With another port, which needs no cable: the route also gets into the hardware
 # when a bridge had the address of its gateway in VLAN 10 before, as a static
-# FDB entry, and gave it up. Nothing reports that, and nothing learns on R.
+# FDB entry, and gave it up. The kernel tells nobody who waits for it, and nothing
+# learns on R. The driver frees the entry itself, so it has 3 s for that.
 #
 # Usage: bash l3-standalone-vlan-routing.sh <r> <p> [<other port>]
 #   DUMP=1: print the driver's route rows after every case (rtl_otto debugfs)
@@ -142,10 +143,11 @@ if [ -n "$O" ]; then
 	ip route add 203.0.113.0/24 via 198.51.100.2 dev "$R.10"
 	for _ in $(seq 1 15); do [ -n "${NOHW:-}" ] || [ -n "$(state)" ] && break; sleep 0.2; done
 	sleep 0.5; first=$(state)
+	sleep 8	# a driver that looks less and less often is due after 1, 3, 7 and 15 s
 	bridge fdb del $GWMAC dev "$O" master static vlan 10
 	for t in $(seq 1 20); do [ -n "${NOHW:-}" ] || [ "$(state)" = rt_offload ] && break; sleep 1; done
 	measure
-	[ "$GOT" -ge "$N" ] && { [ -n "${NOHW:-}" ] || { [ "$STATE" = rt_offload ] && [ "$CPU" -le 2 ]; }; } && ok=1 || ok=0
+	[ "$GOT" -ge "$N" ] && [ "$t" -le 3 ] && { [ -n "${NOHW:-}" ] || { [ "$STATE" = rt_offload ] && [ "$CPU" -le 2 ]; }; } && ok=1 || ok=0
 	check "3. a bridge had the address of the gateway before" "$ok" \
 		"gw=$GOT/$N cpu_tx=$CPU route=${first:-none}, $t s later ${STATE:-none}"
 fi
