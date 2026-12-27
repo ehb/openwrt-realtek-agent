@@ -15,6 +15,9 @@
 #   6. A /28 that comes after the /24 wins, and once it is deleted the /24 is back in the hardware.
 #   7. Router MAC change (NETDEV_CHANGEADDR): frames leave with the new source MAC,
 #      by the switch or by the CPU; with the old one back the switch routes again.
+#   8. Linux looks the local table up before main. While that has the destination, as an address of the box (a) or as a broadcast
+#      address (b, c), nothing may reach the gateway any more, whether main has a /24 (a, b) or a /32 (c). Then it is deleted again.
+#      (Idea: plappermaul, openwrt/openwrt#27773)
 #
 # Runs ON the switch with two cable loops: R1 <-> P1 (gateway) and R2 <-> P2 (client).
 #
@@ -281,6 +284,28 @@ t1=$(tx_pkts $BR.10)
 rx_back=${rx_back:-0}; dt=$((t1 - t0))
 [ "$rx_chg" -ge 10 ] && [ "$new" -ge 10 ] && [ "$rx_back" -ge "$N" ] && [ "$dt" -le "$MAXCPU" ] && ok=1 || ok=0
 check "7. Egress MAC change fallback + restore to HW offload" "$ok" "chg=$rx_chg/10 with_new_mac=$new/10 back=$rx_back/$N cpu_tx=$dt"
+
+# 8. The local table comes before main
+at_gw() {	# sets GOT: how many of 10 requests reach the gateway
+	cap_start "icmp[icmptype] = icmp-echo and dst 203.0.113.1"
+	ip netns exec l3c_cl ping -c 10 -i 0.05 -W 1 203.0.113.1 >/dev/null 2>&1
+	cap_ttl "ttl" >/dev/null; GOT=$(grep -c "echo request" "$CAP")
+}
+local_first() {	# <name> <type> <main route>
+	local before during
+	route_wait -4 "$3"; at_gw; before=$GOT
+	ip route add "$2" 203.0.113.1/32 dev $BR.10 table local || { echo "ABORT: no $2 route in the local table"; exit 1; }
+	sleep 0.5; at_gw; during=$GOT
+	ip route del "$2" 203.0.113.1/32 dev $BR.10 table local
+	sleep 0.5; route_wait -4 "$3"; at_gw
+	[ "$before" -eq 10 ] && [ "$during" -eq 0 ] && [ "$GOT" -eq 10 ] && ok=1 || ok=0
+	check "$1" "$ok" "at the gateway: before=$before/10 during=$during (want 0) after=$GOT/10"
+}
+local_first "8a. an address of the box inside the /24" local 203.0.113.0/24
+local_first "8b. a broadcast address inside the /24" broadcast 203.0.113.0/24
+ip route add 203.0.113.1/32 via 198.51.100.2 dev $BR.10
+local_first "8c. a broadcast address that is a /32 in main" broadcast 203.0.113.1/32
+ip route del 203.0.113.1/32 via 198.51.100.2 dev $BR.10
 
 echo "SUMMARY: PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]
