@@ -200,5 +200,6 @@ else
 	judge "10. the chain is deleted" 0 0
 fi
 
+cap_end "$TDS" "$T/caperr1" "$T/caperr2"; TDS=
 echo "SUMMARY: PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]

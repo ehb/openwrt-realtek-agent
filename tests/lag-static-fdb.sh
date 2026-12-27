@@ -71,9 +71,7 @@ frames() {	# the client sends N frames to the station; sets A and B, what arrive
 	for f in e1 e2; do cap_wait "$T/$f" "listening\|not up"; done
 	ip netns exec lsf_cl mausezahn "$P3" -q -c 2 -a 02:00:00:00:5f:03 -b $STATION -A 192.0.2.3 -B 192.0.2.2 -t udp "sp=2000-2015,dp=9" >/dev/null 2>"$T/err" ||
 		{ echo "ABORT: not sent: $(head -1 "$T/err")"; exit 1; }
-	sleep 0.25
-	# shellcheck disable=SC2086
-	kill $TDS 2>/dev/null; wait $TDS 2>/dev/null; TDS=
+	cap_end "$TDS" "$T/e1" "$T/e2"; TDS=
 	A=$(grep -c UDP "$T/c1"); B=$(grep -c UDP "$T/c2")
 }
 round() {	# <name> <frames wanted in all> <at P1, or - for any> <at P2>

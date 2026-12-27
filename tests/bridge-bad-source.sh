@@ -70,7 +70,7 @@ for f in 0 1; do
 	need_cap "$W/err"
 	rx=$(cat "/sys/class/net/$S1/statistics/rx_packets")
 	for s in 02:00:00:00:5d:01 01:00:5e:00:5d:01 $BC 00:00:00:00:00:00; do send $s; done
-	sleep 1; kill $CAP; wait $CAP 2>/dev/null; CAP=
+	sleep 0.7; cap_end $CAP "$W/err"; CAP=
 	m=$((f + 1)); [ $f = 0 ] && t="no VLANs" || t="VLANs"
 	judge "${m}a. ordinary source, $t" 02:00:00:00:5d:01 $N
 	judge "${m}b. group address, $t" 01:00:5e:00:5d:01 0

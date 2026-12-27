@@ -119,8 +119,8 @@ tx() { ip netns exec "$1" cat "/sys/class/net/$2/statistics/tx_packets"; }	# <na
 
 round() {	# everybody sends everything; sets per direction K12, K21 (files with the kinds) and SENT
 	local a b r1 r2
-	ip netns exec sep_h2 tcpdump -l -n -e -i "$H2" -Q in "ether src $MAC1" >"$T/at2" 2>/dev/null & TDS=$!
-	ip netns exec sep_h1 tcpdump -l -n -e -i "$H1" -Q in "ether src $MAC2" >"$T/at1" 2>/dev/null & TDS="$TDS $!"
+	ip netns exec sep_h2 tcpdump -l -n -e -i "$H2" -Q in "ether src $MAC1" >"$T/at2" 2>"$T/e2" & TDS=$!
+	ip netns exec sep_h1 tcpdump -l -n -e -i "$H1" -Q in "ether src $MAC2" >"$T/at1" 2>"$T/e1" & TDS="$TDS $!"
 	for a in $(seq 1 100); do	# until both listen
 		[ "$(cat /sys/class/net/"$S1"/carrier)$(cat /sys/class/net/"$S2"/carrier)" = 11 ] &&
 			[ "$(ip -n sep_h1 -d link show "$H1" | grep -c "promiscuity [1-9]")$(ip -n sep_h2 -d link show "$H2" | grep -c "promiscuity [1-9]")" = 11 ] && a=0 && break
@@ -132,9 +132,7 @@ round() {	# everybody sends everything; sets per direction K12, K21 (files with 
 	ip netns exec sep_h1 bash "$SELF" --send "$H1" $MAC1 $MAC2 2 & a=$!
 	ip netns exec sep_h2 bash "$SELF" --send "$H2" $MAC2 $MAC1 1 & b=$!
 	wait $a $b
-	sleep 0.25
-	for a in $TDS; do kill "$a" 2>/dev/null; wait "$a" 2>/dev/null; done
-	TDS=
+	cap_end "$TDS" "$T/e2" "$T/e1"; TDS=
 	r1=$(($(tx sep_h1 "$H1") - r1)); r2=$(($(tx sep_h2 "$H2") - r2))
 	[ "$r1" -ge $ALL ] && [ "$r2" -ge $ALL ] && SENT=1 || SENT=0
 	SENTTXT="sent by $H1=$r1 $H2=$r2"

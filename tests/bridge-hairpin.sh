@@ -212,8 +212,7 @@ else
 	echo "NOTE: no case 5, no bonding (kmod-bonding)"
 fi
 
-sleep 1.5	# tcpdump -w holds frames back for a second, and loses them when it is ended before
-for i in $TDS; do kill "$i"; wait "$i" 2>/dev/null; done; TDS=
+cap_end -w "$TDS" "$T/h1.err" "$T/h2.err" "$T/cpu.err"; TDS=
 for n in h1 h2 cpu; do
 	tcpdump -nn -xx -r "$T/$n" 2>/dev/null | awk '
 		/^[ \t]+0x/ { sub(/^[ \t]+0x[0-9a-f]+:/, ""); gsub(/[ \t]/, ""); h = h $0; next }

@@ -135,5 +135,6 @@ learn; look
 if [ "$KNOWN" = "A10 A20 B C" ]; then PASS=$((PASS + 1)); echo "PASS: 5. all learnt again"
 else FAIL=$((FAIL + 1)); echo "FAIL: 5. learnt again: only $KNOWN"; fi
 
+cap_end "$TD" "$T/e1" "$T/e2"; TD=
 echo "SUMMARY: PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]

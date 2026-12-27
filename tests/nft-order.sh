@@ -83,8 +83,7 @@ probe() {	# one frame to each address from H1. The numbers that arrive at H2 go 
 	cap_wait "$T/caperr"
 	ip netns exec nfo_1 bash -c 'for ((i = 0; i < $1; i++)); do echo >"/dev/udp/198.18.0.$i/9" || exit 1; done' - $N 2>"$T/err" ||
 		{ echo "ABORT: not sent: $(head -1 "$T/err")"; exit 1; }
-	sleep 2
-	kill "$TD" 2>/dev/null; wait "$TD" 2>/dev/null; TD=
+	sleep 1.7; cap_end "$TD" "$T/caperr"; TD=
 	awk '{for (i = 1; i < NF; i++) if ($i == ">") {split($(i + 1), a, "."); if (a[1] == 198) print a[4]}}' "$T/cap" >"$T/got"
 }
 model() {	# <first|last>: the rule that decides. "<number> <1 if it arrives>" for each address

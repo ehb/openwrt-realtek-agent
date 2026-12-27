@@ -84,7 +84,7 @@ pings() {
 	rx=$(ip netns exec l3f_cl ping -c $N -i 0.05 -W 1 "$1" 2>&1 |
 		awk -F', ' '/received/{gsub(/[^0-9]/,"",$2); print $2 + 0; f = 1} END{if (!f) print 0}')
 	cpu=$(($(cat "/sys/class/net/$BR.10/statistics/tx_packets") - a))
-	sleep 0.25; kill $td 2>/dev/null; wait $td 2>/dev/null
+	cap_end $td "$T/req.err"
 	req=$(grep -c "echo request" "$T/req")
 }
 by() { [ "$cpu" -le $MAXCPU ] && echo "by the switch" || echo "by the CPU"; }

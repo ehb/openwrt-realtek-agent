@@ -85,7 +85,7 @@ probe() {
 		[ $quiet = 2 ] && break
 		was=$now; sleep 0.3
 	done
-	kill "$TD" 2>/dev/null; wait "$TD" 2>/dev/null; TD=
+	cap_end "$TD" "$T/caperr"; TD=
 	awk '{for (i = 1; i < NF; i++) if ($i == ">") {split($(i + 1), a, "."); if (a[1] == 198) print a[3] * 256 + a[4]}}' "$T/cap" | sort -n >"$T/got"
 }
 # <name> <what>: compare $T/got with $T/want, which holds "<number> <0 or 1 for lost or arrives>"
@@ -192,7 +192,7 @@ ip netns exec tcm_1 mausezahn "$H1" -q -c 0 -p 1000 -a $M1 -b $M2 -A 192.0.2.1 -
 sleep 1; s0=$(sent); batch
 for _ in 1 2 3 4 5; do s=$(($(sent) - s0)); [ "$s" -gt 0 ] && break; sleep 1; done	# RTL931x reads its counters every 3 s
 kill "$MZ" 2>/dev/null; wait "$MZ" 2>/dev/null; MZ=
-sleep 0.5; kill "$TD" 2>/dev/null; wait "$TD" 2>/dev/null; TD=
+sleep 0.2; cap_end "$TD" "$T/caperr"; TD=
 got=$(grep -c "> 198.18.0.1.9" "$T/cap"); left=$(taken | wc -l)
 what="$got of $s frames got through while $(wc -l <"$T/batch") rules went"
 if [ "$got" = 0 ] && [ "$s" -gt 0 ] && [ "$left" = 1 ]; then

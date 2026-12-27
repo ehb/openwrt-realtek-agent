@@ -117,7 +117,7 @@ cap_start() {
 }
 cap_stop() {
 	sleep 0.25
-	for i in $TDS; do kill "$i" 2>/dev/null; wait "$i" 2>/dev/null; done
+	cap_end "$TDS" "$T/e1" "$T/e2" "$T/e3" "$T/e4"
 	TDS=
 	C1=$(grep -c "$LINE" "$T/p1"); C2=$(grep -c "$LINE" "$T/p2")
 	C3=$(grep -c "$LINE" "$T/p3"); CPU=$(grep -c "$LINE" "$T/cpu")

@@ -141,9 +141,7 @@ run() {	# <number> <receiving device> <sending device> <name>
 	uc $THIRD; uc $SECOND
 	ip link del hd_mv; sleep 0.3
 	uc $THIRD
-	sleep 0.25
-	for i in $TDS; do kill "$i" 2>/dev/null; wait "$i" 2>/dev/null; done
-	TDS=
+	cap_end "$TDS" "$T/err" "$T/err2"; TDS=
 	check "${n}a. $name: addresses" rcv own="$own/0x0800" own-once-it-has-sent="$own/0x88b5" second=$SECOND broadcast=ff:ff:ff:ff:ff:ff
 	check "${n}b. $name: promiscuous" rcv unicast=$PROMISC
 	check "${n}c. $name: multicast" rcv joined4=01:00:5e:01:02:03 joined6=33:33:01:02:03:03 \

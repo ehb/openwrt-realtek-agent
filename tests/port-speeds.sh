@@ -140,5 +140,6 @@ for s in 100 10; do
 	if why=$(speed $s); then round $n "$s Mbit/s"; else echo "SKIP: $n. $s Mbit/s: $S2 $why"; fi
 done
 
+cap_end "$TDS" "$T/h1.err" "$T/h2.err"; TDS=
 echo "SUMMARY: PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]

@@ -92,9 +92,7 @@ measure() {
 	rx=$(ip netns exec l3h_b ping -6 -c "$N" -i 0.05 -W 1 -t 64 "$1" 2>/dev/null |
 		awk -F', ' '/received/{gsub(/[^0-9]/,"",$2); print $2}'); rx=${rx:-0}
 	toA=$(($(tx $BR.10) - a)); toB=$(($(tx $BR.20) - b))
-	sleep 0.25
-	for i in $TDS; do kill "$i" 2>/dev/null; wait "$i" 2>/dev/null; done
-	TDS=
+	cap_end "$TDS" "$T/a.err" "$T/b.err"; TDS=
 	hopA=$(hops a); hopB=$(hops b)
 }
 by_switch() {	# <name>: all of it, in both directions
@@ -233,7 +231,7 @@ full() {	# <name> [via <gateway>]
 	cap_wait "$T/a.err"
 	rx=$(ip netns exec l3h_b ping -6 -c "$N" -i 0.05 -W 1 $C 2>/dev/null |
 		awk -F', ' '/received/{gsub(/[^0-9]/,"",$2); print $2}'); rx=${rx:-0}
-	sleep 0.25; kill "$TDS" 2>/dev/null; wait "$TDS" 2>/dev/null; TDS=
+	cap_end "$TDS" "$T/a.err"; TDS=
 	wrong=$(grep -c "$C" "$T/a")
 	[ "$rx" -ge "$N" ] && [ "$wrong" = 0 ] && ok=1 || ok=0
 	check "$name" "$ok" "rx=$rx/$N, $wrong to the wrong router, /128 ${f:-no flag}, /48 ${p:-no flag}"

@@ -82,11 +82,13 @@ listen() {	# captures on S1.10 if it is up, H1 and H2 until quiet
 	: >"$T/h1.err"; : >"$T/h2.err"
 	ip netns exec bvu_1 tcpdump -l -nn -e -i "$H1" -Q in >"$T/h1" 2>"$T/h1.err" & TDS="$TDS $!"
 	ip netns exec bvu_2 tcpdump -l -nn -e -i "$H2" -Q in >"$T/h2" 2>"$T/h2.err" & TDS="$TDS $!"
-	for f in $w h1.err h2.err; do
+	CAPS="$w h1.err h2.err"
+	for f in $CAPS; do
 		cap_wait "$T/$f" || { echo "ABORT: tcpdump does not start: $(cat "$T/$f")"; exit 1; }
 	done
 }
-quiet() { for i in $TDS; do kill "$i" 2>/dev/null; wait "$i" 2>/dev/null; done; TDS=; }
+# shellcheck disable=SC2046,SC2086
+quiet() { cap_end "$TDS" $(printf "$T/%s " $CAPS); TDS=; }
 
 # <namespace or -> <port> <destination> <vid or -> [<source>]: N frames from a new source address, which sets SA
 # PCP=<first byte of the tag>: with that priority
@@ -216,7 +218,7 @@ if add_upper; then
 	expect "3b. the bridge does not learn from the frames of VLAN 10" 0 0 $N
 	quiet
 
-	: >"$T/s1.err"; tcpdump -l -nn -e -i "$S1" -Q in >"$T/s1" 2>"$T/s1.err" & TDS=$!
+	: >"$T/s1.err"; tcpdump -l -nn -e -i "$S1" -Q in >"$T/s1" 2>"$T/s1.err" & TDS=$!; CAPS=s1.err
 	cap_wait "$T/s1.err"
 	PCP=a0 frames bvu_1 "$H1" ff:ff:ff:ff:ff:ff 10
 	n=$(got s1 "vlan 10, p 5"); [ "$n" = $N ] && ok=1 || ok=0

@@ -74,7 +74,7 @@ cap_start() {
 	need_cap "$CAP.err" "at the gateway"
 }
 cap_ttl() {
-	sleep 0.5; kill "$TD" 2>/dev/null; wait "$TD" 2>/dev/null
+	sleep 0.2; cap_end "$TD" "$CAP.err"; TD=
 	sed -n "s/.*$1 \([0-9]*\).*/\1/p" "$CAP" | sort -u | tr "\n" " " | sed "s/ $//"
 }
 

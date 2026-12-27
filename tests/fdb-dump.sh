@@ -108,8 +108,7 @@ learn() {
 	cap_wait "$T/caperr"
 	ip netns exec fdd_far mausezahn "$1" -q -c "$3" -d 1m -a rand -b $SINK -A 192.0.2.1 -B 192.0.2.2 -t udp "sp=9,dp=9" >/dev/null 2>"$T/err" ||
 		{ echo "ABORT: not sent: $(head -1 "$T/err")"; exit 1; }
-	sleep 1.2	# tcpdump may hold frames back for a second
-	kill "$TD" 2>/dev/null; wait "$TD" 2>/dev/null; TD=
+	cap_end "$TD" "$T/caperr"; TD=
 	awk -v dev="$2" '$2 ~ /:/ {print $2, dev}' "$T/cap" >"$T/want.$2"
 	n=$(wc -l <"$T/want.$2")
 	[ "$n" -ge "$3" ] || { echo "ABORT: $3 frames sent from $1, tcpdump saw $n"; exit 1; }

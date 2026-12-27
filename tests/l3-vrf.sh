@@ -99,7 +99,7 @@ pings() {
 	rx=$(ip netns exec l3v_cl ping -c $N -i 0.1 -W 1 "$1" 2>&1 |
 		awk -F', ' '/received/{gsub(/[^0-9]/,"",$2); print $2 + 0; f = 1} END{if (!f) print 0}')
 	cpu=$(($(cat "/sys/class/net/$BR.10/statistics/tx_packets") - a))
-	sleep 0.3; kill $td 2>/dev/null; wait $td 2>/dev/null
+	cap_end $td "$T/req.err"
 	req=$(grep -c "echo request" "$T/req")
 }
 flag() { ip "$1" route show "$2" | grep -o "rt_[a-z_]*" | tr "\n" " " | sed "s/ $//"; }
@@ -212,7 +212,7 @@ during() {
 		ip netns exec l3v_cl ping -q -i 0.002 -c 2000 "$d" >/dev/null 2>&1 & pi=$!
 		sleep 1.2
 		t0=$EPOCHREALTIME; $3; t1=$EPOCHREALTIME
-		sleep 1; kill $pi $td 2>/dev/null; wait $pi $td 2>/dev/null
+		sleep 0.7; cap_end $td "$T/join.err"; kill $pi 2>/dev/null; wait $pi 2>/dev/null
 		read -r n late last < <(awk -v a="${t0/,/.}" -v b="${t1/,/.}" '/echo request/ {if ($1 < a) n++; else l = $1; if ($1 > b) late++}
 			END {print n + 0, late + 0, l ? int((l - a) * 1000) : 0}' "$T/join")
 		[ "$n" -ge 200 ] && [ "$late" = 0 ] && { [ -n "${NOHW:-}" ] || [ "$before" -le $MAXCPU ]; } && ok=1 || ok=0

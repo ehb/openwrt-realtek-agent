@@ -123,5 +123,6 @@ learn; sleep $((3 * AGE))
 result "3. $AGE s, then a new bridge${X:+ without $X}, after $((3 * AGE)) s" known
 [ -n "$X" ] || echo "NOTE: no third port, so nothing is said about ports that left and stay away"
 
+cap_end "$TDS" "$T/h1err" "$T/cpuerr"; TDS=
 echo "SUMMARY: PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]

@@ -135,7 +135,7 @@ deliver() {	# <sender ns> <port> <receiver ns> <port>: a frame to each address; 
 	sleep 0.25
 	# RTL931x reads its counters every 3 s
 	for _ in $(seq 1 25); do SENT=$(($(tx "$1" "$2") - s)); [ "$SENT" -ge "$(wc -l <"$T/macs")" ] && break; sleep 0.2; done
-	kill "$TD" 2>/dev/null; wait "$TD" 2>/dev/null; TD=
+	cap_end "$TD" "$T/err"; TD=
 	awk '{for (i = 1; i < NF; i++) if ($i == ">") {d = $(i + 1); sub(/,$/, "", d); print d}}' "$T/cap" >"$T/dst"
 	GOT=$(sort -u "$T/dst" | grep -c -x -F -f "$T/macs"); DUP=$(($(wc -l <"$T/dst") - $(sort -u "$T/dst" | wc -l)))
 }

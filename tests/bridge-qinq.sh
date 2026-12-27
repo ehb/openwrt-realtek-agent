@@ -91,7 +91,7 @@ cpu_start() {	# "cpu=0" would prove nothing without a capture
 	cap_wait "$CAP.err" && return
 	echo "ABORT: no capture on $R1: $(head -1 "$CAP.err")"; exit 1
 }
-cpu_stop() { sleep 0.2; kill "$TD" 2>/dev/null; wait "$TD" 2>/dev/null; TD=; CPU=$(grep -c "echo request" "$CAP"); }
+cpu_stop() { cap_end "$TD" "$CAP.err"; TD=; CPU=$(grep -c "echo request" "$CAP"); }
 
 both_ways() {	# <name> <address> [ping options]: from the customer to the provider side and back
 	local name=$1 dst=$2 rx ok=0
@@ -175,7 +175,7 @@ ip netns exec qq_cu tcpdump -l -n -i "$P1" -Q in >"$CAP" 2>"$CAP.err" & TD=$!
 need_cap "$CAP.err" "on $P1"
 shout qq_pr qq_s100 192.0.2.9
 shout qq_pr qq_s200 192.0.202.9
-kill "$TD" 2>/dev/null; wait "$TD" 2>/dev/null; TD=
+cap_end "$TD" "$CAP.err"; TD=
 a=$(grep -c "who-has 192.0.2.9" "$CAP"); b=$(grep -c "who-has 192.0.202.9" "$CAP")
 [ "$a" -ge 1 ] && [ "$b" -eq 0 ] && ok=1 || ok=0
 check "7. S-VLAN 200 does not reach the customer" $ok "S100=$a S200=$b (want >0, 0)"

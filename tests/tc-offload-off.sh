@@ -136,5 +136,6 @@ judge "4a. on again: the same rule once more" 1
 tc filter del dev "$S1" ingress pref 1 2>/dev/null
 judge "4b. and deleted" 0
 
+cap_end "$TD" "$T/caperr"; TD=
 echo "SUMMARY: PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]

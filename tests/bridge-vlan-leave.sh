@@ -93,7 +93,7 @@ if [ -n "$S3" ]; then
 	send "$H3" $A $C 10 5; sleep 1; n=$(grep -c "$C > $A" "$T/h2")
 	# The control: to an address nobody has ever used
 	send "$H3" 02:00:00:00:3d:77 $C 10 5; sleep 1; c=$(grep -c "$C > 02:00:00:00:3d:77" "$T/h2")
-	kill "$TD"; wait "$TD" 2>/dev/null; TD=
+	cap_end "$TD" "$T/err"; TD=
 	[ "$c" = 5 ] || echo "NOTE: 4. only $c of 5 frames for an unknown address arrived at $H2"
 	[ "$n" = 5 ] && ok=1 || ok=0
 	check "4. a frame for A arrives at its new port" $ok "$n of 5, control $c of 5"

@@ -116,7 +116,7 @@ ruled() {	# <bridge> <name> <action ...>: both routers get every ping once
 	: >"$T/e"
 	ip netns exec vr_other tcpdump -l -n -e -i "$P2" -Q in "ether src $CMAC and ether dst $VMAC and icmp" >"$T/twice" 2>"$T/e" & TD=$!
 	cap_wait "$T/e"; rx=$(answered)
-	sleep 1.2; kill "$TD" 2>/dev/null; wait "$TD" 2>/dev/null; TD=	# tcpdump may hold a frame back for a second
+	cap_end "$TD" "$T/e"; TD=
 	n=$(grep -c "$CMAC > $VMAC" "$T/twice")
 	[ "$rx" = "$N" ] && [ "$n" = "$N" ] && ok=1
 	check "6. $w: as 3, tc $a on the port" $ok "$rx/$N answered, $n of $N at the other router"
@@ -163,7 +163,7 @@ for f in 0 1; do
 	ip netns exec vr_other tcpdump -l -n -e -i "$P2" -Q in "ether src $CMAC and ether dst $VMAC and icmp" >"$T/flood" 2>"$T/e" & TD=$!
 	cap_wait "$T/e"
 	case_ "1. $w: we are master, the other is silent"
-	sleep 1.2; kill "$TD" 2>/dev/null; wait "$TD" 2>/dev/null; TD=
+	cap_end "$TD" "$T/e"; TD=
 	n=$(grep -c "$CMAC > $VMAC" "$T/flood")
 	[ "$n" -gt 0 ] && echo "NOTE: 1. $w: $n of $N pings went to the other port as well"
 	case_ "2. $w: the other takes over" other

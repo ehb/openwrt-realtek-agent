@@ -199,7 +199,7 @@ else
 	sleep 0.5
 fi
 unrule
-sleep 1.5; kill "$TD"; wait "$TD" 2>/dev/null; TD=
+cap_end -w "$TD" "$T/caperr"; TD=
 tcpdump -nn -xx -r "$T/cap" 2>/dev/null | awk '
 	/^[ \t]+0x/ { sub(/^[ \t]+0x[0-9a-f]+:/, ""); gsub(/[ \t]/, ""); h = h $0; next }
 	{ if (h != "") print h; h = "" }

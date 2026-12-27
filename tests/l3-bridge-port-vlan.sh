@@ -79,7 +79,7 @@ cross() {
 	cap_wait "$T/err"
 	ip netns exec bpv_h1 mausezahn "$H1" -q -c 3 "ff:ff:ff:ff:ff:ff 02:00:00:00:b1:01 ${tag}88:b5 $(printf '42:%.0s' $(seq 1 63))42" >/dev/null 2>&1 ||
 		{ echo "ABORT: mausezahn failed"; exit 1; }
-	sleep 0.5; kill "$TD"; wait "$TD" 2>/dev/null; TD=
+	sleep 0.2; cap_end "$TD" "$T/err"; TD=
 	RX=$(grep -c "02:00:00:00:b1:01 > ff" "$T/cap")
 }
 run() {	# <vlan_filtering> <name>

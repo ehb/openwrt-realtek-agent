@@ -96,7 +96,7 @@ send() {	# <frames> ..: each ROUNDS times. $W/seen: "<index> <times>" of what th
 		[ $quiet = 2 ] && break
 		was=$now; sleep 0.3
 	done
-	kill "$cap"; wait "$cap" 2>/dev/null
+	cap_end "$cap" "$W/err"
 	CPU=$(($(tx) - c0))
 	# What was never sent does not arrive either
 	want=0; for f in "$@"; do want=$((want + $(cat "$W/$f".[0-9]* | wc -c) / 64 * ROUNDS)); done

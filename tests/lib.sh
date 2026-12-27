@@ -46,6 +46,27 @@ cap_wait() {
 # The same, or the test ends here: need_cap <errfile> [<where>]
 need_cap() { cap_wait "$1" || { echo "ABORT: no capture${2:+ $2}: $(head -1 "$1")"; exit 1; }; }
 
+# cap_end [-w] "<pid> ..." <errfile> ...: ends captures, whose error files come in the same order. The test ends here if one of them had
+# stopped before, as its port was gone or tcpdump dead: "nothing arrived" would prove nothing. What the kernel dropped is a NOTE. As text
+# (-l) tcpdump writes what it has within 0.1 s, into a file (-w) only after 1 s, and it loses what it still holds
+cap_end() {
+	local hold=0.3 pids p n why
+	[ "$1" = -w ] && { hold=1.5; shift; }
+	pids=$1; shift; sleep $hold
+	for p in $pids; do
+		why=
+		kill "$p" 2>/dev/null || why="it is gone"
+		wait "$p" 2>/dev/null
+		grep -q "not up" "$1" && { shift; continue; }	# it never was a capture, and the test knows
+		grep -q "captured" "$1" || why=${why:-it is gone}
+		n=$(grep -m1 "pcap_loop" "$1") && why=$n
+		[ -z "$why" ] || { echo "ABORT: a capture did not last until its end: $why"; exit 1; }
+		n=$(sed -n 's/^\([1-9][0-9]*\) packets\{0,1\} dropped by kernel.*/\1/p' "$1")
+		[ -z "$n" ] || echo "NOTE: a capture has missed $n frames, the CPU was too slow"
+		shift
+	done
+}
+
 # netns_wait <port> ...: wait until ports return to this namespace after deleting theirs
 netns_wait() {
 	local p ok

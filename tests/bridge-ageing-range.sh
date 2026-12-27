@@ -131,5 +131,6 @@ round "2. an ageing time of 0" 0 forgotten
 round "3. 6872 s" 6872 known
 round "4. 7200 s" 7200 known
 
+cap_end "$TD" "$T/h1err"; TD=
 echo "SUMMARY: PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]

@@ -479,8 +479,7 @@ else
 	echo "K. 802.1ad: the driver does not take such a bridge: $(head -1 "$T/err" | cut -c1-90)" >>"$T/notes"
 fi
 
-sleep 1.5	# tcpdump loses what arrived in its last second when it is ended
-kill "$TD" 2>/dev/null; wait "$TD" 2>/dev/null; TD=
+cap_end -w "$TD" "$T/caperr"; TD=
 # the numbers of the frames that arrived, one line per copy
 tcpdump -r "$T/cap" -n -xx 2>/dev/null | awk '
 	function out() { if (match(h, /f10e5a5a..../)) print substr(h, RSTART + 8, 4) }

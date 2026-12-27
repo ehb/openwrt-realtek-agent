@@ -104,10 +104,7 @@ listen() {
 	done
 }
 hush() {
-	local x
-	sleep 0.25
-	for x in $TDS; do kill "$x" 2>/dev/null; wait "$x" 2>/dev/null; done
-	TDS=
+	cap_end "$TDS" "$T/e2" "$T/e3"; TDS=
 }
 round() {	# <when>: the sender sends N frames to M; keeps what went wrong in BAD
 	local g x

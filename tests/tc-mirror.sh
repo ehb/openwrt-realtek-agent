@@ -175,9 +175,7 @@ for x in "13:pass:1" "14:drop:0"; do
 	tc filter del dev "$S1" ingress pref 2 2>/dev/null
 done
 
-sleep 1.5	# tcpdump loses what arrived in its last second when it is ended
-# shellcheck disable=SC2086
-kill $TDS; wait $TDS 2>/dev/null; TDS=
+cap_end -w "$TDS" "$T/err1" "$T/err2" "$T/err3"; TDS=
 # One line per frame, "<host> <the whole frame in hex>"
 for n in 1 2 3; do
 	tcpdump -nn -xx -r "$T/cap$n" 2>/dev/null | awk -v n=$n '

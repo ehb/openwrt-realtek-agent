@@ -78,8 +78,7 @@ probe() {
 				-t udp "sp=2000,dp=9" >/dev/null 2>&1 || { echo "ABORT: mausezahn failed on $d"; exit 1; }
 		done
 	done
-	sleep 0.25
-	kill "$TD" 2>/dev/null; wait "$TD" 2>/dev/null; TD=
+	cap_end "$TD" "$T/caperr"; TD=
 	got=$(for i in 1 2; do for a in $X $Y $Z; do grep -c "192.0.2.$i.2000 > $a.9:" "$T/cap"; done; done | tr '\n' ' ')
 	got=$(echo "$got" | awk '{print $1, $2, $3, "/", $4, $5, $6}')
 	if [ "$got" = "$2" ]; then

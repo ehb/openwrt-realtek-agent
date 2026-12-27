@@ -190,9 +190,9 @@ need_link "$S1" "$S2" "bb_h1:$H1" "bb_h2:$H2"
 for n in 1 2; do
 	[ $n = 1 ] && d=$H1 || d=$H2
 	# only the frames sent by send(): addresses 02:0a:..., or for that of the bridge their type
-	ip netns exec bb_h$n tcpdump -l -n -e -i "$d" -Q in "ether[6:2] = 0x020a or ether proto 0x88b5" >"$T/h$n" 2>/dev/null & TDS="$TDS $!"
+	ip netns exec bb_h$n tcpdump -l -n -e -i "$d" -Q in "ether[6:2] = 0x020a or ether proto 0x88b5" >"$T/h$n" 2>"$T/err$n" & TDS="$TDS $!"
 done
-sleep 2
+need_cap "$T/err1" "at host 1"; need_cap "$T/err2" "at host 2"
 
 bridge_new 0
 basics U
@@ -354,9 +354,7 @@ else
 fi
 
 # --- the end: what arrived, compared with what should have ---
-sleep 1
-for i in $TDS; do kill "$i" 2>/dev/null; wait "$i" 2>/dev/null; done
-TDS=
+sleep 0.7; cap_end "$TDS" "$T/err1" "$T/err2"; TDS=
 for n in 1 2; do
 	awk -v n=$n '/^[0-9]/ {
 		v = "u"; if (match($0, /vlan [0-9]+/)) v = substr($0, RSTART + 5, RLENGTH - 5)

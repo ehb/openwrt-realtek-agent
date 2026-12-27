@@ -139,5 +139,6 @@ for vf in 0 1; do
 	[ $((one + more)) = 0 ] || echo "NOTE: ${c}h. unknown unicast reaches the CPU although nobody there wants it: no error, but load"
 done
 
+cap_end "$TDS" "$T/h2err" "$T/deverr" "$T/cpuerr"; TDS=
 echo "SUMMARY: PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]

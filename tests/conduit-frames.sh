@@ -92,9 +92,7 @@ send "$S1" 1001
 send "$CON" 1002
 send "$S1" 1003
 send "$S2" 1004
-sleep 2
-# shellcheck disable=SC2086
-kill $TDS; wait $TDS 2>/dev/null; TDS=
+sleep 0.5; cap_end -w "$TDS" "$T/err1" "$T/err2"; TDS=
 [ "$(got 1 1001)" -gt 0 ] || { echo "ABORT: nothing that $S1 sends arrives at $H1"; exit 1; }
 
 check "1. $S1 sends (control)" 1001 $N 0

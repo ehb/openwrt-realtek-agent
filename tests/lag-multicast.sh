@@ -98,7 +98,7 @@ send() {
 		[ $quiet = 3 ] && break
 		was=$now; sleep 0.4
 	done
-	kill "$a" "$b" 2>/dev/null; wait "$a" "$b" 2>/dev/null
+	cap_end "$TDS" "$T/e1" "$T/e2"
 	TDS=
 	i=$(printf "02:79:00:00:%02x:" $RUN)
 	N1=$(grep -c "$i" "$T/1"); N2=$(grep -c "$i" "$T/2")

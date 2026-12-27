@@ -90,9 +90,7 @@ measure() {
 	rx=$(ip netns exec l4h_b ping -c "$N" -i 0.05 -W 1 -t 64 "$1" 2>/dev/null |
 		awk -F', ' '/received/{gsub(/[^0-9]/,"",$2); print $2}'); rx=${rx:-0}
 	toA=$(($(tx $BR.10) - a)); toB=$(($(tx $BR.20) - b))
-	sleep 0.25
-	for i in $TDS; do kill "$i" 2>/dev/null; wait "$i" 2>/dev/null; done
-	TDS=
+	cap_end "$TDS" "$T/a.err" "$T/b.err"; TDS=
 	ttlA=$(ttls a); ttlB=$(ttls b)
 }
 by_switch() {	# <name>: all of it, in both directions

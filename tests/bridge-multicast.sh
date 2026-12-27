@@ -260,9 +260,7 @@ else
 fi
 
 # --- the end: what arrived, compared with what should have ---
-sleep 1.2
-for i in $TDS; do kill "$i" 2>/dev/null; wait "$i" 2>/dev/null; done
-TDS=
+sleep 0.9; cap_end "$TDS" "$T/e1" "$T/e2" "$T/e0"; TDS=
 for n in 0 1 2; do
 	awk -v n=$n '/^[0-9]/ && /02:0a:00:00/ {
 		v = "u"; if (match($0, /vlan [0-9]+/)) v = substr($0, RSTART + 5, RLENGTH - 5)

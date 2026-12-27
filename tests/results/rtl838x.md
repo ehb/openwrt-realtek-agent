@@ -19,7 +19,7 @@ All green: `bridge-basics` 18, `bridge-jumbo` 6, `bridge-leave-vlan-crash` 1, `b
 | Test | Passed | Red cases | Reason |
 |---|---|---|---|
 | `bridge-ageing` | 1/3 | 2, 3 | DSA keeps the shorter ageing time when a longer one is set, fixed in Linux 7.5 |
-| `bridge-ageing-range` | 2/4 | 2, 3 | 0 means "never" to the switch, and 6872 s overflow 32 bits |
+| `bridge-ageing-range` | 2/4 | 2, 3 | 0 means "never" to the switch, and 6872 s overflow 32 bits; 3 passes since openwrt#27897 |
 | `bridge-fdb-flush` | 1/3 | 1, 2 | Linux flushes its own entries only, openwrt#27759, 3/3 with it |
 | `bridge-foreign-port` | 6/15 | 1, 2 | unknown unicast does not reach bridge ports of other drivers, openwrt#27818 |
 | `bridge-multicast` | 10/11 | M2 | DSA does not count the entries of a user port by MAC address |

@@ -65,6 +65,7 @@ What `lib.sh` waits for. The `need_...` ones end the test when it takes too long
 |---|---|
 | `need_link <end> ...`, `linked <end> ...` | all ends have a steady link |
 | `need_cap <errfile> [<where>]`, `cap_wait <errfile>` | tcpdump listens |
+| `cap_end [-w] "<pid> ..." <errfile> ...` | tcpdump has written what it has seen; then it ends the capture, and the test if the capture had died before |
 | `netns_wait <port> ...` | the ports are back from a deleted namespace |
 | `bond_ready [<namespace>:]<bond> ...` | the members of the bond are up |
 | `route_wait <-4 or -6> <prefix> [<flags>] [<seconds>]` | the route shows `rt_offload`, or the flags you name; `route_flag` prints what it shows now |
@@ -79,7 +80,8 @@ A verdict has to rest on something that was seen:
 - Wait up to 5 s for a port counter in sysfs. RTL931x reads them every 3 s.
 - Keep it fast: poll every 0.1 to 0.3 s for the state a step needs (`listening`, a carrier, `rt_offload`, an answer), with a limit, not a fixed
   `sleep`. A fixed time is for "nothing more comes". Afterwards the counter-check still has to turn the same cases red.
-- A capture into a file (`tcpdump -w`, also with `-U`) loses what came in the last second when it is ended: wait 1.5 s. As text (`-l`) it loses nothing.
+- End a capture with `cap_end`, with `-w` for one into a file: tcpdump loses what came in the last second when it is ended too early. As text (`-l`) it loses nothing.
+  "Nothing arrived" also needs a capture that was alive until then, which `cap_end` checks.
 
 A case that is meant to catch the switch has to pass where Linux does all the work, then fail on plain main and pass
 with the fix. `veth.sh` runs a test or `run-all` on veth pairs on any Linux machine, as root, in namespaces of its own,
