@@ -10,6 +10,8 @@
 #   1  control: a route is deleted, the waiting one gets its row
 #   2  a multipath route to 0.0.0.0/8 has a row, a plain one replaces it: the waiting one gets the row
 #   3  the multipath route itself found no row, a plain one replaces it: nothing is missing any more, and the driver looks again
+#   4  the same while the driver is entering all routes again: it must not take the change for a part of what it reads. Here the route
+#      is one to 127.77.0.0/16, which it reads last and has no row for either, and there are more IPv4 routes than rows
 #
 # Usage: bash l3-table-full.sh     no cables needed
 set -u
@@ -48,8 +50,9 @@ ANY="rt_trap|rt_offload|$FULL"
 waits() {	# <prefix>: it has no row, and that is still so after the driver has tried again
 	sleep 2; route_wait -4 "$1" $FULL 10 && sleep 1 && route_wait -4 "$1" $FULL 10
 }
-multipath() { ip route add $Z nexthop via 198.51.100.2 dev $DEV onlink nexthop via 198.51.100.3 dev $DEV onlink; }
-plain() { ip route replace $Z via 198.51.100.2 dev $DEV onlink; }
+LAST=127.77.0.0/16
+multipath() { ip route add "${1:-$Z}" nexthop via 198.51.100.2 dev $DEV onlink nexthop via 198.51.100.3 dev $DEV onlink; }
+plain() { ip route replace "${1:-$Z}" via 198.51.100.2 dev $DEV onlink; }
 
 echo "# l3-table-full ($(uname -r), $(date '+%F %T'))"
 ip link add $DEV type bridge && ip addr add 198.51.100.1/24 dev $DEV && ip link set $DEV up && multipath ||
@@ -105,4 +108,17 @@ plain
 ok=0
 for _ in $(seq 1 50); do grep -q "10\.77\..*rt_trap" "$T/mon" && { ok=1; break; }; sleep 0.2; done
 check "3. $Z found no row and is replaced by a plain route" $ok "$([ $ok = 1 ] && echo "the driver looks again" || echo "nothing happens within 10 s")"
+
+sleep 3; kill $MON; wait $MON 2>/dev/null; MON=
+fill add $((n + 1)) $((n + 16)); multipath $LAST
+waits $LAST || { echo "ABORT: $LAST does not wait for a row: $(route_flag -4 $LAST)"; exit 1; }
+ip -4 monitor route >"$T/mon" & MON=$!
+sleep 1; ip route del blackhole "$(pfx $((n + 1)))"
+# The first route with a row again is the sign that the driver has read all of them and is still writing
+for _ in $(seq 1 100); do grep -q "10\.77\..*rt_trap" "$T/mon" && break; sleep 0.05; done
+plain $LAST
+P=$(pfx 9); P=${P//./\\.}
+ok=0
+for _ in $(seq 1 75); do [ "$(grep -c "$P.*rt_trap" "$T/mon")" -ge 2 ] && { ok=1; break; }; sleep 0.2; done
+check "4. as 3 with $LAST, while it enters all routes again" $ok "$([ $ok = 1 ] && echo "the driver looks once more" || echo "nothing happens within 15 s")"
 end
