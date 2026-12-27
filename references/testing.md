@@ -47,6 +47,7 @@ TEST lines, not rc, and grep the logs for "command not found", "Unknown device t
 **Tools**
 - busybox `ping`/`ping6` do not know `-i 0.1`: the test hides the error and sends nothing. Use iputils, and
   `export PING6="ping -6"` when you call a test directly.
+- busybox has no `paste`: the pipe behind it stays empty, and a check that looks for differences there is always green.
 - musl `getopt()` stops at the first positional argument. `router_broadcast.sh` puts flags after `$dip`: 14 of 16 red, on
   veth as well. Move them before it.
 - `local_termination` (6.18) looks for `msg type :`, tcpdump 4.99 prints `msg type:`: 27 PTP cases red.

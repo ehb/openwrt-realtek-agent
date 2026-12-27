@@ -65,6 +65,7 @@ Aims: hardening and refactoring before new features, one solution for all SoC fa
 - Prove a fix right after a cold boot: earlier tests leave tables filled that the driver never writes.
 - Throughput differs by 5-8 % between boots: compare in one boot, with a runtime switch.
 - **A free test device answers questions.** Measure instead of guessing or asking; only design decisions go to the human.
+- Say how long something takes with the clock time as well: "about 15 min, ends around 03:50".
 - Builds, flashing and test runs go to one agent on a cheaper model, which reports raw results. Judgment, code and texts stay in
   the main session.
 

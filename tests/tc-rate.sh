@@ -20,6 +20,7 @@
 #   4a a second broadcast rule behind it: the first one decides
 #   4b no limit is left behind by the broadcast rule
 #   4c a rate too high for the register
+#   4d a rule with a small burst right after one with a large burst that was used up: it starts afresh
 #   5  a root tbf on the egress port
 #   6  everything is as before once the limits are gone
 #   7  limits of 100 and 500 Mbit/s and of 100000 frames/s, with the packet generator of the switch as the sender (RTL838x, see
@@ -206,6 +207,14 @@ if rule 1 flower dst_mac $ALL action police pkts_rate $PPS pkts_burst 32; then
 		check "4c. broadcast police with 16777266 frames/s" $ok "$FPS broadcasts/s"
 		unrule 1
 	else refused "4c. broadcast police with 16777266 frames/s"; fi
+	if rule 1 flower dst_mac $ALL action police pkts_rate $PPS pkts_burst 3000; then	# used up within 3 s
+		load $ALL; b=$FPS; unrule 1
+		if rule 1 flower dst_mac $ALL action police pkts_rate $PPS pkts_burst 32; then
+			load $ALL; near "$FPS" $PPS && ok=1 || ok=0
+			check "4d. a small burst after a large one" $ok "$FPS broadcasts/s, with the large burst $b"
+			unrule 1
+		else refused "4d. a small burst after a large one"; fi
+	else refused "4d. a small burst after a large one"; fi
 else note "4. broadcast police"; fi
 
 if tc qdisc add dev "$S2" root handle 1: tbf rate ${KBIT}kbit burst 16k latency 100ms 2>"$T/err"; then

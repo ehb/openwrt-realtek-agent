@@ -10,6 +10,8 @@
 - The kernel reports some events twice: deleting a neighbour gives FAILED, then the removal.
 - `dsa_fdb_present_in_other_db()` compares only within one `db.type`. Where VIDs share L2 keys across `DSA_DB_PORT` and
   `DSA_DB_BRIDGE`, check both before you remove a CPU port entry.
+- **Connecting a callback for another family: follow its caller.** `otto_dsa_83xx_setup()` and `otto_dsa_93xx_setup()` do not call the same.
+  A missing init hides behind the reset value: change the register in U-Boot and see whether the driver sets it back.
 - **Look up what the core does when your callback fails.** With unicast filtering DSA does not bring a port up whose
   address `port_fdb_add()` refuses. Accept it if the port can trap unknown addresses instead (`l2-bucket.sh` 5 to 8).
 - `port_bridge_join()`: `-EOPNOTSUPP` leaves the bridge in software, any other error fails the enslavement.

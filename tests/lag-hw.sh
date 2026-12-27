@@ -269,9 +269,10 @@ if command -v mausezahn >/dev/null 2>&1; then
 		check "11b. layer3+4 is not offloaded: they still arrive" $ok "$(UD)"
 		if [ $ok = 0 ]; then	# how far did they get?
 			sleep 3	# RTL931x reads its counters every 3 s
-			way | paste "$T/way" - | awk -v n="lag_sw sent,$R1 sent,$R2 sent,$P1 received,$P2 received" '
-				BEGIN {split(n, a, ",")} {s = s (NR > 1 ? ", " : "") a[NR] " " $2 - $1} END {print "NOTE: 11b. " s}'
-			i=$(bridge fdb show br $BR | grep -i "^$PEMAC" | sed 's/^[^ ]* //' | paste -sd ';')
+			way | awk -v n="lag_sw sent,$R1 sent,$R2 sent,$P1 received,$P2 received" '
+				BEGIN {split(n, a, ",")} FILENAME == ARGV[1] {v[FNR] = $1; next}
+				{s = s (FNR > 1 ? ", " : "") a[FNR] " " $1 - v[FNR]} END {print "NOTE: 11b. " s}' "$T/way" -
+			i=$(bridge fdb show br $BR | grep -i "^$PEMAC" | sed 's/^[^ ]* //' | tr '\n' ';')
 			echo "NOTE: 11b. the bridge has the address of the far end at: ${i:-no port}"
 		fi
 	else
