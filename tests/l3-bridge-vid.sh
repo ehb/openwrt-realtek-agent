@@ -183,6 +183,11 @@ ip link set $BR type bridge vlan_filtering 1; sleep 0.5
 measure "2. VLAN filtering turned on" $BR any
 ip link set $BR type bridge vlan_filtering 0; sleep 0.5
 measure "3. VLAN filtering turned off again" $BR hw
+# The networks of the bridge itself have no gateway. A driver that looks for one asks for 0.0.0.0, which is the broadcast address
+near=$(ip -4 neigh show nud all dev $BR); none=$(echo "$near" | grep "^0\.0\.0\.0 ")
+if ! echo "$near" | grep -q "^198\.51\.100\.2 "; then check "3a. no neighbour 0.0.0.0" 0 "the list lacks the gateway as well"
+elif [ -n "$none" ]; then check "3a. no neighbour 0.0.0.0" 0 "$none"
+else check "3a. no neighbour 0.0.0.0" 1; fi
 
 # 4: two bridges built again in the other order, so that reserved VIDs change hands
 if [ -n "$R3" ]; then
