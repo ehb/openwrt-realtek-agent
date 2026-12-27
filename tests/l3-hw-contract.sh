@@ -18,6 +18,8 @@
 #   8. Linux looks the local table up before main. While that has the destination, as an address of the box (a) or as a broadcast
 #      address (b, c), nothing may reach the gateway any more, whether main has a /24 (a, b) or a /32 (c). Then it is deleted again.
 #      (Idea: plappermaul, openwrt/openwrt#27773)
+#   9. Packets with IPv4 options (a) or a hop-by-hop header (b) are for the CPU: only Linux writes its address into a recorded route,
+#      refuses a source route or looks at a router alert.
 #
 # Runs ON the switch with two cable loops: R1 <-> P1 (gateway) and R2 <-> P2 (client).
 #
@@ -306,6 +308,29 @@ local_first "8b. a broadcast address inside the /24" broadcast 203.0.113.0/24
 ip route add 203.0.113.1/32 via 198.51.100.2 dev $BR.10
 local_first "8c. a broadcast address that is a /32 in main" broadcast 203.0.113.1/32
 ip route del 203.0.113.1/32 via 198.51.100.2 dev $BR.10
+
+# 9. Options
+route_wait -4 203.0.113.0/24
+cap_start "icmp[icmptype] = icmp-echo and dst 203.0.113.1"
+ip netns exec l3c_cl ping -R -c 10 -i 0.05 -W 1 203.0.113.1 >/dev/null 2>&1
+cap_ttl "ttl" >/dev/null; n=$(grep -c "echo request" "$CAP"); rr=$(grep -c "RR.*[ ,]198\.51\.100\.1[^0-9]" "$CAP")
+[ "$n" -eq 10 ] && [ "$rr" -eq 10 ] && ok=1 || ok=0
+check "9a. IPv4 with a record route option" "$ok" "$n of 10 at the gateway, the router has recorded its address in $rr"
+
+if command -v mausezahn >/dev/null 2>&1; then
+	hex() { echo "${1//:/ }"; }
+	cap_start "ip6 dst 2001:db8:113::1 and ip6[6] = 0"
+	t0=$(tx_pkts $BR.10)
+	# IPv6, 16 bytes behind the header, next header 0; there 4 bytes of padding, then UDP from port 9 to port 9
+	ip netns exec l3c_cl mausezahn "$P2" -q -c 10 -d 20m "$(hex "$RMAC") 02 00 00 00 20 02 86 dd 60 00 00 00 00 10 00 40 \
+20 01 0d b8 00 20 00 00 00 00 00 00 00 00 00 02 20 01 0d b8 01 13 00 00 00 00 00 00 00 00 00 01 \
+11 00 01 04 00 00 00 00 00 09 00 09 00 08 00 00" >/dev/null 2>&1
+	hl=$(cap_ttl "hlim"); n=$(grep -c "hlim" "$CAP"); dt=$(($(tx_pkts $BR.10) - t0))
+	[ "$n" -eq 10 ] && [ "$hl" = 63 ] && [ "$dt" -ge 10 ] && ok=1 || ok=0
+	check "9b. IPv6 with a hop-by-hop header" "$ok" "$n of 10 at the gateway, hlim=${hl:-none seen}, the CPU sent $dt"
+else
+	echo "SKIP: 9b. IPv6 with a hop-by-hop header: no mausezahn"
+fi
 
 echo "SUMMARY: PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]
