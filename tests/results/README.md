@@ -18,6 +18,7 @@ its fix is merged.
 | [RTL930x](rtl930x.md) | RTL9302D, Horaco ZX-SW82TS-L2P | dad8b7a10 | 2026-12-24 22:44 | 68 | 22 | 36 | 10 |
 | [RTL930x](rtl930x.md#linksys-lgs328c) | RTL9301, Linksys LGS328C | 8cf07bd66 | 2026-12-22 14:26 | 33 | 16 | 14 | 3 |
 | [RTL931x](rtl931x.md) | RTL9311, Linksys LGS352C | 792357f2e | 2026-12-24 10:34 | 67 | 20 | 17 | 30 |
+| [RTL931x](rtl931x.md#plasma-cloud-psx28) | RTL9312, Plasma Cloud PSX28 | 1e7005674 | 2026-12-27 12:07 | 75 | 22 | 18 | 35 |
 
 The time is the end of the run for RTL838x, and when the results were posted for the others.
 

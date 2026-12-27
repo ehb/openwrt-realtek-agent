@@ -36,3 +36,27 @@ flower offload. `bridge-ageing-range` was skipped because busybox `sleep` took n
 
 Since the run of 2026-12-22 on 8cf07bd66 (33 tests, 8 green): `qos-ets-qtbf` passes with openwrt#27760, and `bridge-qinq` with
 openwrt#27744, also on RTL9313 (bloqaudio).
+
+## Plasma Cloud PSX28
+
+RTL9312 with RTL8224 PHYs, OpenWrt main at 1e7005674, 2026-12-27, three loops. Run by plappermaul
+([issue 19](https://github.com/ehb/openwrt-realtek-agent/issues/19)). Of 75 tests 22 pass, 18 have red cases and 35 are skipped or aborted. No warnings in
+the kernel log.
+
+**Red here, not on the LGS352C:**
+
+| Test | Passed | Red cases | Reason |
+|---|---|---|---|
+| `port-speeds` | 7/15 | 2c to 2e, 3 | at 10 Mbit/s no frame of 700 bytes or more arrives, at 100 Mbit/s some large ones are lost, with CRC errors at the receiver. The same as on the Hasivo S5800W-24GT-6S+ (RTL9313, same PHY), where openwrt#27984 fixes it |
+| `port-congestion` | 0/3 | 1 to 3 | needs a port at 10 Mbit/s, see `port-speeds` |
+| `qos-ets-qtbf` | 9/13 | T3a to T3d | the same |
+| `qos-prio` | aborted | | the same |
+| `l2-bucket` | 6/9 | 5, 6, 8 | a static address whose hash bucket is full goes into the CAM, where this family does not look: a port in no bridge gets no frames for it |
+
+`bridge-jumbo` passes all 6 here.
+
+**Red as on the LGS352C or on [RTL838x](rtl838x.md):** `bridge-ageing` 2, 3, `bridge-ageing-range` 2, `bridge-bad-source` 1, 2, `bridge-fdb-flush` 1, 2,
+`bridge-foreign-port` 1, 2, `bridge-multicast` M2, M11, `bridge-port-vlan-upper` 1 to 5, `bridge-vrrp` 1, 3, 5, `host-delivery` a, b, e,
+`l3-bridge-port-vlan` 1, `lag-hw` 11b, 11c, `lag-static-fdb` 1 to 9, 11, `rx-checksum`, `two-bridges` 3, 4, 7 to 11.
+
+`tc-mirror` needs kmod-veth and `qos-red` needs kmod-sched-red, which the image did not have.
