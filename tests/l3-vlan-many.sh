@@ -50,11 +50,7 @@ W=$(mktemp -d) || exit 1
 
 # Index -> VLAN. 1 to VLANS have a device on the bridge; 1001 to 1020 are only bridged, half of them below the others,
 # and the bridge itself is a member of 1021 to 1030, but has no device for them
-vid() {
-	if [ "$1" -le 1000 ]; then VID=$((100 + $1))
-	elif [ "$1" -le 1010 ]; then VID=$(($1 - 950))
-	else VID=$((2000 + $1)); fi
-}
+VIDS='function vid(i) { return i <= 1000 ? 100 + i : i <= 1010 ? i - 950 : 2000 + i }'
 
 state() { route_flag -4 203.0.96.0/20; }
 tx() { cat "/sys/class/net/$BR.10/statistics/tx_packets" 2>/dev/null || echo 0; }
@@ -63,19 +59,25 @@ left() { ip netns exec many_cl cat "/sys/class/net/$P2/statistics/tx_packets"; }
 # Frames of 64 bytes, one per index: UDP from 198.18.0.2 to 203.0.(100 + index / 256).(index % 256). In files of 32, as
 # a pipe takes up to 4096 bytes in one piece, so that socat reads frame by frame
 frames() {	# <name> <first> <last>
-	local i n=0 sum mac hi lo
-	mac=$(printf '%s' "$RMAC" | sed 's/^/\\x/; s/:/\\x/g')
-	for ((i = $2; i <= $3; i++)); do
-		vid "$i"; hi=$((100 + i / 256)); lo=$((i % 256))
-		# 4500 002e 0000 0000 4011 <sum> c612 0002 cb00 <hi lo>
-		sum=$((0x4500 + 0x002e + 0x4011 + 0xc612 + 0x0002 + 0xcb00 + (hi << 8) + lo))
-		sum=$(((sum & 0xffff) + (sum >> 16))); sum=$(((sum & 0xffff) + (sum >> 16))); sum=$((~sum & 0xffff))
-		printf -v F '%s\\x02\\x00\\x00\\x00\\x04\\x02\\x81\\x00\\x%02x\\x%02x\\x08\\x00' "$mac" $((VID >> 8)) $((VID & 255))
-		printf -v F '%s\\x45\\x00\\x00\\x2e\\x00\\x00\\x00\\x00\\x40\\x11\\x%02x\\x%02x' "$F" $((sum >> 8)) $((sum & 255))
-		printf -v F '%s\\xc6\\x12\\x00\\x02\\xcb\\x00\\x%02x\\x%02x' "$F" "$hi" "$lo"
-		printf "$F"'\x10\x00\x10\x00\x00\x1a\x00\x00manyVLANsmanyVLANs' >>"$W/$1.$(printf %03d $((n / 32)))"
-		n=$((n + 1))
-	done
+	local n=0 line nr
+	while read -r line; do
+		printf -v nr %03d $n; n=$((n + 1))
+		printf "$line" >"$W/$1.$nr"
+	done < <(awk -v a="$2" -v b="$3" -v mac="$RMAC" "$VIDS"'
+		function word(w) { return sprintf("\\x%02x\\x%02x", int(w / 256), w % 256) }
+		BEGIN {
+			split(mac, m, ":"); for (i = 1; i <= 6; i++) dst = dst "\\x" m[i]
+			for (i = a; i <= b; i++) {
+				to = (100 + int(i / 256)) * 256 + i % 256
+				# 4500 002e 0000 0000 4011 <sum> c612 0002 cb00 <to>
+				sum = 17664 + 46 + 16401 + 50706 + 2 + 51968 + to
+				while (sum > 65535) sum = sum % 65536 + int(sum / 65536)
+				printf "%s\\x02\\x00\\x00\\x00\\x04\\x02\\x81\\x00%s\\x08\\x00", dst, word(vid(i))
+				printf "\\x45\\x00\\x00\\x2e\\x00\\x00\\x00\\x00\\x40\\x11%s\\xc6\\x12\\x00\\x02\\xcb\\x00%s", word(65535 - sum), word(to)
+				printf "\\x10\\x00\\x10\\x00\\x00\\x1a\\x00\\x00manyVLANsmanyVLANs"
+				if ((i - a) % 32 == 31 || i == b) print ""
+			}
+		}')
 }
 
 send() {	# <frames> ..: each ROUNDS times. $W/seen: "<index> <times>" of what the gateway got; CPU: sent by the CPU
@@ -128,13 +130,14 @@ share() {	# <VLANs that are routed>: how many of them the switch did
 
 # One address for all of them: networks of their own would fill the 255 route rows of RTL838x, and then the CPU routes everything
 uppers() {	# <first> <last>
-	local i
-	for ((i = $1; i <= $2; i++)); do
-		vid "$i"
-		echo "link add link $BR name $BR.$VID type vlan id $VID"
-		echo "addr add 198.18.16.1/32 dev $BR.$VID"
-		echo "link set $BR.$VID up"
-	done | ip -batch - 2>"$W/err" || { echo "ABORT: VLAN devices: $(head -1 "$W/err")"; exit 1; }
+	awk -v a="$1" -v b="$2" -v br="$BR" "$VIDS"'BEGIN {
+		for (i = a; i <= b; i++) {
+			d = br "." vid(i)
+			print "link add link " br " name " d " type vlan id " vid(i)
+			print "addr add 198.18.16.1/32 dev " d
+			print "link set " d " up"
+		}
+	}' | ip -batch - 2>"$W/err" || { echo "ABORT: VLAN devices: $(head -1 "$W/err")"; exit 1; }
 }
 
 cleanup() {
@@ -200,7 +203,7 @@ send bridged
 check "2. VLANs that are only bridged" none 1001 1020
 check "3. VLANs the bridge is in, without a device" none 1021 1030
 
-for ((i = 1; i <= HALF; i++)); do vid "$i"; echo "link del $BR.$VID"; done | ip -batch -
+awk -v b=$HALF -v br="$BR" "$VIDS"'BEGIN { for (i = 1; i <= b; i++) print "link del " br "." vid(i) }' | ip -batch -
 sleep 1	# nothing shows when the driver has taken their entries out
 send first second; share $((VLANS - HALF))
 check "4. the first half of the devices deleted" none 1 $HALF

@@ -55,27 +55,27 @@ trap cleanup EXIT
 trap "exit 130" INT TERM
 
 # --- frames: every one carries a number of its own at the end, by which the capture finds it again ---
-hex() { printf "%0$(($1 * 2))x" "$2"; }			# <bytes> <value>
-ip4hex() { local IFS=.; set -- $1; printf "%02x%02x%02x%02x" "$1" "$2" "$3" "$4"; }
-csum() {	# <header in hex>: the IPv4 header checksum
-	local h=$1 s=0
+# No subshells here: 400 frames of ten each take a slow switch half a minute
+ip4hex() { local IFS=.; set -- $2 "$1"; printf -v "$5" "%02x%02x%02x%02x" "$1" "$2" "$3" "$4"; }	# <variable> <address>
+csum() {	# <variable> <header in hex>: the IPv4 header checksum
+	local h=$2 s=0
 	while [ -n "$h" ]; do s=$((s + 0x${h:0:4})); h=${h:4}; done
 	while [ $s -gt 65535 ]; do s=$(((s & 65535) + (s >> 16))); done
-	printf "%04x" $((~s & 65535))
+	printf -v "$1" "%04x" $((~s & 65535))
 }
 A6=20010db8000100000000000000000001; B6=20010db8000200000000000000000002	# IPv6 source and destination
-frame() {	# [<key>=<value> ...]: a frame in hex, IPv4 UDP unless told otherwise
+frame() {	# [<key>=<value> ...]: a frame in HEX, IPv4 UDP unless told otherwise
 	local dst=$M2 src=$M1 stag= stype=88a8 tag= type=0800 tos=0 proto=17 sip=192.0.2.1 dip=198.51.100.2 sport=1000 dport=2000
-	local s6=$A6 d6=$B6 flags=2 icmp= frag= l4 mark hdr off=0000 next out "$@"	# icmp: type and code in hex
-	ID=$((ID + 1)); mark=f10e5a5a$(hex 2 $ID)
+	local s6=$A6 d6=$B6 flags=2 icmp= frag= l4 mark hdr sum off=0000 next out "$@"	# icmp: type and code in hex
+	ID=$((ID + 1)); printf -v mark "f10e5a5a%04x" $ID
 	case $proto in
-	17) l4=$(hex 2 "$sport")$(hex 2 "$dport")$(hex 2 20)0000 ;;
-	6) l4=$(hex 2 "$sport")$(hex 2 "$dport")000000010000000050$(hex 1 "$flags")040000000000 ;;
+	17) printf -v l4 "%04x%04x00140000" "$sport" "$dport" ;;
+	6) printf -v l4 "%04x%04x000000010000000050%02x040000000000" "$sport" "$dport" "$flags" ;;
 	1) l4=${icmp:-0800}000000010001 ;;
 	58) l4=${icmp:-8000}000000010001 ;;
 	2) l4=1600000000000000 ;;
 	esac
-	next=$(hex 1 "$proto")
+	printf -v next %02x "$proto"; ip4hex sip "$sip"; ip4hex dip "$dip"
 	# A fragment: the first, one with an offset of 1480 and more to come, or the last. The later ones have data where the
 	# header would be, here the same bytes: a switch that takes them for ports is found out.
 	case $type$frag in
@@ -88,24 +88,25 @@ frame() {	# [<key>=<value> ...]: a frame in hex, IPv4 UDP unless told otherwise
 	esac
 	case $type in
 	0800)
-		hdr=45$(hex 1 "$tos")$(hex 2 $((20 + ${#l4} / 2 + 12)))0001${off}40${next}0000$(ip4hex "$sip")$(ip4hex "$dip")
-		out=${hdr:0:20}$(csum "$hdr")${hdr:24}$l4 ;;
-	86dd) out=6$(hex 1 "$tos")00000$(hex 2 $((${#l4} / 2 + 12)))${next}40$s6$d6$l4 ;;
-	0806) out=0001080006040001${src//:/}$(ip4hex "$sip")000000000000$(ip4hex "$dip") ;;
+		printf -v hdr "45%02x%04x0001%s40%s0000%s%s" "$tos" $((20 + ${#l4} / 2 + 12)) "$off" "$next" "$sip" "$dip"
+		csum sum "$hdr"; out=${hdr:0:20}$sum${hdr:24}$l4 ;;
+	86dd) printf -v out "6%02x00000%04x%s40%s%s%s" "$tos" $((${#l4} / 2 + 12)) "$next" "$s6" "$d6" "$l4" ;;
+	0806) out=0001080006040001${src//:/}${sip}000000000000$dip ;;
 	*) out=00010002000300040005 ;;
 	esac
 	out=${dst//:/}${src//:/}${stag:+$stype$stag}${tag:+8100$tag}$type$out${mark}000000000000
 	# at least 60 bytes, or the padding comes before the number
-	echo "$out" | sed 's/../&:/g; s/:$//'
+	colons "$out"
 }
-send() {	# <frame in hex>
-	ip netns exec tcf_1 mausezahn "$H1" -q -c 1 "$1" >/dev/null 2>&1 || echo "$CASE" >>"$T/failed"
+send() {	# [<key>=<value> ...], see frame()
+	frame "$@"
+	ip netns exec tcf_1 mausezahn "$H1" -q -c 1 "$HEX" >/dev/null 2>&1 || echo "$CASE" >>"$T/failed"
 }
 expect() { echo "$ID;$CASE;$1;$2" >>"$T/expect"; }	# <what> <copies that arrive>
-no() { send "$(frame "$@")"; ID=$((ID + 1)); expect "matching frame" 0; }
-yes() { send "$(frame "$@")"; ID=$((ID + 1)); expect "other frame" 1; }
+no() { send "$@"; expect "matching frame" 0; }
+yes() { send "$@"; expect "other frame" 1; }
 # A frame that should arrive, but that a switch may not be able to tell from a matching one
-may() { send "$(frame "$@")"; ID=$((ID + 1)); echo "$ID;$CASE" >>"$T/may"; }
+may() { send "$@"; echo "$ID;$CASE" >>"$T/may"; }
 
 rule() {	# <pref> <protocol> <match and action ...>: 1 if the driver refuses it
 	local pref=$1 prot=$2
@@ -337,10 +338,10 @@ fi
 CASE="A3. a copy to $S2"	# of a frame that stays on S1 otherwise: its destination is there
 bridge fdb add 02:00:00:00:0c:33 dev "$S1" master static vlan 1
 if rule 1 ip dst_ip 198.51.100.2 action mirred egress mirror dev "$S2"; then
-	del 1; send "$(frame dst=02:00:00:00:0c:33)"; ID=$((ID + 1)); expect "without the rule" 0
+	del 1; send dst=02:00:00:00:0c:33; expect "without the rule" 0
 	rule 1 ip dst_ip 198.51.100.2 action mirred egress mirror dev "$S2"
-	send "$(frame dst=02:00:00:00:0c:33)"; ID=$((ID + 1)); expect "the copy" 1
-	send "$(frame dst=02:00:00:00:0c:33 dip=198.51.100.3)"; ID=$((ID + 1)); expect "no copy of others" 0
+	send dst=02:00:00:00:0c:33; expect "the copy" 1
+	send dst=02:00:00:00:0c:33 dip=198.51.100.3; expect "no copy of others" 0
 	del 1
 fi
 
@@ -375,8 +376,8 @@ fi
 CASE="A6. a later rule with a lower pref wins"
 if rule 2 ip dst_ip 198.51.100.2 action mirred egress redirect dev "$S2"; then
 	if rule 1 ip src_ip 192.0.2.1 action drop; then
-		send "$(frame dst=02:00:00:00:0c:33)"; ID=$((ID + 1)); expect "dropped by pref 1" 0
-		send "$(frame dst=02:00:00:00:0c:33 sip=192.0.2.2)"; ID=$((ID + 1)); expect "redirected by pref 2" 1
+		send dst=02:00:00:00:0c:33; expect "dropped by pref 1" 0
+		send dst=02:00:00:00:0c:33 sip=192.0.2.2; expect "redirected by pref 2" 1
 		del 1
 	fi
 	del 2

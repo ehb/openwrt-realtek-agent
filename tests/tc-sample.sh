@@ -81,7 +81,8 @@ try() {
 			sum=$(((sum & 0xffff) + (sum >> 16)))
 			hex=${M2//:/}02000000ff01810000640800450000c8000000004011$(printf %04x $((sum ^ 0xffff)))
 			hex=${hex}c0000201c0000202$(printf %04x "$i")1e6100b40000$(printf "%0344d" 0)
-			ip netns exec tcs_1 mausezahn "$H1" -q -c 1 "$(echo "$hex" | sed 's/../&:/g; s/:$//')" >/dev/null 2>&1 ||
+			colons "$hex"
+			ip netns exec tcs_1 mausezahn "$H1" -q -c 1 "$HEX" >/dev/null 2>&1 ||
 				{ echo "ABORT: mausezahn failed"; exit 1; }
 		done
 	else

@@ -12,33 +12,41 @@ fi
 # Name both ends of each cable. The kernel looks at a PHY once per second: until then a switch port still shows the link it
 # had before its far end went down or into a namespace, and a test that believes it loses its first frames.
 linked() {
-	local e c held=0 down=0
-	for _ in $(seq 1 120); do
-		c=
-		for e in "$@"; do
-			case $e in
-			*:*) c=$c$(ip netns exec "${e%%:*}" cat "/sys/class/net/${e#*:}/carrier" 2>/dev/null || echo 0) ;;
-			*) c=$c$(cat "/sys/class/net/$e/carrier" 2>/dev/null || echo 0) ;;
-			esac
+	local e l u up= hold=150 end=
+	while :; do
+		l=1
+		for e in "$@"; do	# those of this namespace first, they cost no process
+			case $e in *:*) continue ;; esac
+			l=0; { read -r l <"/sys/class/net/$e/carrier"; } 2>/dev/null
+			[ "$l" = 1 ] || break
 		done
-		case $c in *0*) held=0; down=1 ;; *) held=$((held + 1)) ;; esac
-		if [ "$down" = 1 ]; then
-			[ $held -ge 3 ] && return 0
+		[ "$l" = 1 ] && for e in "$@"; do
+			case $e in *:*) ;; *) continue ;; esac
+			l=$(ip netns exec "${e%%:*}" cat "/sys/class/net/${e#*:}/carrier" 2>/dev/null)
+			[ "$l" = 1 ] || break
+		done
+		read -r u _ </proc/uptime; u=$((10#${u/./}))	# in 1/100 s: how long a round takes depends on the CPU
+		end=${end:-$((u + 4500))}
+		if [ "$l" = 1 ]; then
+			up=${up:-$u}
+			[ $((u - up)) -ge $hold ] && return 0
 		else
-			[ $held -ge 7 ] && return 0
+			up=; hold=50
 		fi
+		[ $u -ge $end ] && return 1
 		sleep 0.25
 	done
-	return 1
 }
 # The same, or the test ends here
 need_link() { linked "$@" || { echo "ABORT: no link on one of: $*"; exit 1; }; }
 
 # cap_wait <errfile> [pattern]: 0 once tcpdump prints "listening" (or pattern), 1 after 15 s
 cap_wait() {
-	local pat=${2:-listening}
-	for _ in $(seq 1 300); do
-		grep -q "$pat" "$1" 2>/dev/null && return 0
+	local pat=${2:-listening} l
+	pat=${pat//\\|/|}
+	for _ in {1..300}; do
+		l=(); { mapfile -t l <"$1"; } 2>/dev/null
+		[[ ${l[*]} =~ $pat ]] && return 0
 		sleep 0.05
 	done
 	return 1
@@ -50,21 +58,36 @@ need_cap() { cap_wait "$1" || { echo "ABORT: no capture${2:+ $2}: $(head -1 "$1"
 # stopped before, as its port was gone or tcpdump dead: "nothing arrived" would prove nothing. What the kernel dropped is a NOTE. As text
 # (-l) tcpdump writes what it has within 0.1 s, into a file (-w) only after 1 s, and it loses what it still holds
 cap_end() {
-	local hold=0.3 pids p n why
+	local hold=0.3 pids p n why l
 	[ "$1" = -w ] && { hold=1.5; shift; }
 	pids=$1; shift; sleep $hold
 	for p in $pids; do
 		why=
 		kill "$p" 2>/dev/null || why="it is gone"
 		wait "$p" 2>/dev/null
-		grep -q "not up" "$1" && { shift; continue; }	# it never was a capture, and the test knows
-		grep -q "captured" "$1" || why=${why:-it is gone}
-		n=$(grep -m1 "pcap_loop" "$1") && why=$n
-		[ -z "$why" ] || { echo "ABORT: a capture did not last until its end: $why"; exit 1; }
-		n=$(sed -n 's/^\([1-9][0-9]*\) packets\{0,1\} dropped by kernel.*/\1/p' "$1")
-		[ -z "$n" ] || echo "NOTE: a capture has missed $n frames, the CPU was too slow"
+		for _ in {1..20}; do	# in a subshell it is no child of ours, and wait returns before its last words
+			l=(); mapfile -t l <"$1"
+			[[ ${l[*]} =~ captured|pcap_loop|"not up" ]] && break
+			sleep 0.05
+		done
 		shift
+		[[ ${l[*]} != *"not up"* ]] || continue	# it never was a capture, and the test knows
+		[[ ${l[*]} == *captured* ]] || why=${why:-it is gone}
+		for n in "${l[@]}"; do [[ $n != *pcap_loop* ]] || { why=$n; break; }; done
+		[ -z "$why" ] || { echo "ABORT: a capture did not last until its end: $why"; exit 1; }
+		for n in "${l[@]}"; do
+			[[ ! $n =~ ^([1-9][0-9]*)\ packets?\ dropped\ by\ kernel ]] || echo "NOTE: a capture has missed ${BASH_REMATCH[1]} frames, the CPU was too slow"
+		done
 	done
+}
+
+# colons <hex digits>: HEX is the same with a colon between the bytes, as mausezahn wants them. sed takes a slow switch 40 ms, so that is
+# for long frames only. Since bash 5.2 "&" is what was matched, an older one leaves it as it is
+colons() {
+	HEX="&"
+	[ ${#1} -gt 1024 ] || HEX=${1//??/&:}
+	[[ $HEX != *"&"* ]] || HEX=$(sed 's/../&:/g' <<<"$1")
+	HEX=${HEX%:}
 }
 
 # netns_wait <port> ...: wait until ports return to this namespace after deleting theirs

@@ -63,7 +63,8 @@ send() {	# <a, b or c> <length> <number> [mausezahn options]: with a number of t
 	c) ns=(ip netns exec psp_2); dev=$H2 dst=$M1 src=$M2 ;;
 	esac
 	hex=${dst//:/}${src//:/}88b50000f10e6c6c$(printf %04x $ID)$(printf "%0$((($2 - 22) * 2))d" 0)
-	"${ns[@]}" mausezahn "$dev" -q -c "$3" "${@:4}" "$(echo "$hex" | sed 's/../&:/g; s/:$//')" >/dev/null 2>"$T/err" ||
+	colons "$hex"
+	"${ns[@]}" mausezahn "$dev" -q -c "$3" "${@:4}" "$HEX" >/dev/null 2>"$T/err" ||
 		{ echo "ABORT: not sent: $(head -1 "$T/err")"; exit 1; }
 }
 got() { tcpdump -nn -xx -r "$T/$1" 2>/dev/null | grep -c "0x0010:  f10e 6c6c $(printf %04x "$2")"; }	# <host> <number>

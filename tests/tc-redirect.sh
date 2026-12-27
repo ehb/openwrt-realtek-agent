@@ -70,7 +70,8 @@ frame() {
 	ID=$((ID + 1))
 	# long enough that nobody pads it
 	hex=${M//:/}0200000c0c01${tag}88b5f10e5b5b$(printf %04x $ID)$(printf "%0${PAD}d" 0)
-	ip netns exec tcr_1 mausezahn "$H1" -q -c "$n" "$@" "$(echo "$hex" | sed 's/../&:/g; s/:$//')" >/dev/null 2>&1 ||
+	colons "$hex"
+	ip netns exec tcr_1 mausezahn "$H1" -q -c "$n" "$@" "$HEX" >/dev/null 2>&1 ||
 		{ echo "ABORT: mausezahn failed"; exit 1; }
 	echo "$(printf %04x $ID);$CASE;$want;${hex:0:400}" >>"$T/expect"	# as much as the capture holds
 }

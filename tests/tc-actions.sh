@@ -94,7 +94,8 @@ ip6() {	# <traffic class in hex> <payload length>
 	echo "6${1}00000$(printf %04x $((8 + $2)))114020010db80000000000000000000000012001$(printf "0db8%024x" 2)$(printf "%04x%04x%04x%04x" 7 9 $((8 + $2)) 4242)0e5c$(printf %04x $ID)$(printf "%0$((2 * $2 - 8))d" 0)"
 }
 send() {	# <frame in hex>
-	ip netns exec tca_1 mausezahn "$H1" -q -c 1 "$(echo "$1" | sed 's/../&:/g; s/:$//')" >/dev/null 2>&1 || { echo "ABORT: mausezahn failed"; exit 1; }
+	colons "$1"
+	ip netns exec tca_1 mausezahn "$H1" -q -c 1 "$HEX" >/dev/null 2>&1 || { echo "ABORT: mausezahn failed"; exit 1; }
 }
 # <name> <ip4|ip4-tag|ip4-other|ip6> <TOS or class sent> <the one wanted>: one frame, and the frame that has to arrive
 frame() {

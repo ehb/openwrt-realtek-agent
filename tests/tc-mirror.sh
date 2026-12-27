@@ -63,7 +63,7 @@ frame() {
 	ID=$((ID + 1))
 	# long enough that nobody pads it
 	hex=$dst$src${tag}88b5f10e5a5a$(printf %04x $ID)$(printf "%0128d" 0)
-	set -- "$@" "$(echo "$hex" | sed 's/../&:/g; s/:$//')"
+	colons "$hex"; set -- "$@" "$HEX"
 	case $1 in
 	cpu) mausezahn "$S1" -q -c 1 "$7" >/dev/null 2>&1; rc=$? ;;
 	1) ip netns exec tcmi_1 mausezahn "$H1" -q -c 1 "$7" >/dev/null 2>&1; rc=$? ;;

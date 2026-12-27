@@ -72,6 +72,8 @@ What `lib.sh` waits for. The `need_...` ones end the test when it takes too long
 | `need_offload <-4 or -6> <prefix> [<seconds>]` | the same for a test about routes in the switch: SKIP if the driver offloads none |
 | `cpu_calm <device> ...` | the CPU has sent nothing there for a second |
 
+`colons <hex digits>` sets `HEX` to the bytes as mausezahn wants them, for short frames without starting a process: on these CPUs each one takes 15 to 30 ms.
+
 A verdict has to rest on something that was seen:
 
 - "Nothing arrived" and "the CPU saw nothing" need a capture that runs: wait for `listening`, ABORT without it, and let a
@@ -108,7 +110,7 @@ without arguments a script prints its usage.
 | `bridge-ageing.sh` | 2, `[port]` | A longer ageing time after a short one reaches the switch, on the same bridge and on the next one, also while a port that left with the short time stays out |
 | `bridge-ageing-range.sh` | 2 | An ageing time of 0 and very long ones: forgotten at once, and not too early |
 | `bridge-bad-source.sh` | `<h1> <s1> <s2> <h2>` | A frame whose source is a group address, broadcast or all zeros goes to no other port and is not learnt, as in a Linux bridge, with and without VLAN filtering |
-| `bridge-foreign-port.sh` | 2 | A bridge port of another driver (a dummy device in place of a WLAN or a tunnel) gets unknown unicast and broadcast from the switch, each port one copy, also after it left and came back and as its `flood` flag says |
+| `bridge-foreign-port.sh` | 2 | A bridge port of another driver (a dummy device in place of a WLAN or a tunnel) gets unknown unicast and broadcast from the switch, each port one copy, also after it left and came back, as its `flood` flag says, and in its VLANs only |
 | `bridge-multicast.sh` | 2 | Entries by hand, IGMPv2/v3 and MLDv1/v2 joins and leaves, groups that share a MAC address, groups of the bridge itself, 224.0.0.x and ff02::1, port down and up, queries with their VLAN tag (as `bridge_mdb`, `bridge_vlan_mcast`, without source lists) |
 | `port-separation.sh` | 2 | Nothing passes between ports that are not bridged together: standalone, two bridges, different PVIDs, isolated ports; 7 kinds of frames in 11 VLANs (as `no_forwarding`) |
 | `host-delivery.sh` | 1 | The CPU gets what is meant for it, in eight set-ups: own and second address, broadcast, groups, promiscuous, STP, LLDP, 802.1X, PTP (as `local_termination`) |

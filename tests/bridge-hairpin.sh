@@ -68,7 +68,8 @@ send() {
 			hex=88b5
 		fi
 		hex=${2//:/}${3//:/}$tag${hex}f10e4a4a$(printf %04x $ID)$(printf "%0100d" 0)
-		ip netns exec "hp_$1" mausezahn "$d" -q -c 1 "$(echo "$hex" | sed 's/../&:/g; s/:$//')" >/dev/null 2>"$T/err" ||
+		colons "$hex"
+		ip netns exec "hp_$1" mausezahn "$d" -q -c 1 "$HEX" >/dev/null 2>"$T/err" ||
 			{ echo "ABORT: not sent: $(head -1 "$T/err")"; exit 1; }
 		echo "$(printf %04x $ID);$CASE;$5;$6;$hex" >>"$T/expect"
 	done
