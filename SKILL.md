@@ -88,7 +88,8 @@ Aims: hardening and refactoring before new features, one solution for all SoC fa
    each point with file and line, not with "done".
 2. Let a different model look for bugs with the whole tree at hand, not only the diff: much of what maintainers still found lay in
    code the diff does not show. Give it the commit text and what was not tested, not your reasoning, and stacked PRs together once.
-   Check every finding against the code or a measurement. The prompt of the `openwrt-ai` bot is public
+   Check every finding against the code or a measurement, and before you take a proposal, what else relied on the old way. A gap you
+   know yourself is a finding, too: close it, or name it in the PR. The prompt of the `openwrt-ai` bot is public
    (`openwrt/actions-shared-workflows`, `llm-review-prompts/llm-pr-review.md`, rules in `.github/llm-review-rules.md`).
 3. `git range-diff` against the head the PR has now: every change belongs to a review comment or the commit text. `Tested-by` only
    on commits whose code the tester ran.
