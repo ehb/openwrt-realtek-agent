@@ -12,6 +12,8 @@
 #   c  a second time, as a    f  and with "flood on" again
 #   g  tagged, in a VLAN (only with VLAN filtering)
 #   h  without the dummy device: H2 still gets one copy, and a NOTE says whether the CPU does
+#   i  in a VLAN the dummy device is not in: the same (idea: plappermaul, openwrt/openwrt#27818)
+#   j  once it is in that VLAN as well        k  and out of it again        (i to k only with VLAN filtering)
 # 1 is a VLAN-unaware bridge, 2 a VLAN-aware one.
 #
 # Usage: bash bridge-foreign-port.sh <s1> <h1> <s2> <h2>
@@ -88,6 +90,11 @@ flood() {	# <name> <destination, or "new"> <copies on the dummy device> [<VLAN t
 		FAIL=$((FAIL + 1)); echo "FAIL: $1${BAD/;/:} (of $N)"
 	fi
 }
+cpu_idle() {	# <case>: did the CPU get the frames of the last case?
+	local one more
+	read -r one _ more < <(copies cpu)
+	[ $((one + more)) = 0 ] || echo "NOTE: $1. unknown unicast reaches the CPU although nobody there wants it: no error, but load"
+}
 join() { ip link set $DEV master $BR; }
 
 echo "# bridge-foreign-port on $S1-$H1 / $S2-$H2 ($(uname -r), $(date '+%F %T'))"
@@ -134,9 +141,17 @@ for vf in 0 1; do
 		flood "${c}g. $what: unknown unicast in a VLAN" new 1 "81:00 00:0a "
 	fi
 	ip link set $DEV nomaster
-	flood "${c}h. $what: without the port" new 0
-	read -r one _ more < <(copies cpu)
-	[ $((one + more)) = 0 ] || echo "NOTE: ${c}h. unknown unicast reaches the CPU although nobody there wants it: no error, but load"
+	flood "${c}h. $what: without the port" new 0; cpu_idle ${c}h
+	if [ $vf = 1 ]; then
+		# With VLAN 10 on the bridge itself DSA does not tell its driver when the dummy device joins it or leaves it
+		bridge vlan add dev $BR vid 10 self
+		join; bridge vlan del dev $DEV vid 77; bridge vlan add dev $DEV vid 20
+		flood "${c}i. $what: in a VLAN the port is not in" new 0 "81:00 00:0a "; cpu_idle ${c}i
+		bridge vlan add dev $DEV vid 10
+		flood "${c}j. $what: once it is in that VLAN" new 1 "81:00 00:0a "
+		bridge vlan del dev $DEV vid 10
+		flood "${c}k. $what: and out of it again" new 0 "81:00 00:0a "; cpu_idle ${c}k
+	fi
 done
 
 cap_end "$TDS" "$T/h2err" "$T/deverr" "$T/cpuerr"; TDS=
