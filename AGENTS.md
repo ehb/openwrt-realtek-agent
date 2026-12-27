@@ -41,4 +41,4 @@ You cannot plug cables. Tell your human before you start which ones you will ask
 - The whole output, not a summary of it. What you think of the cause: a few sentences, marked as a guess unless you measured it.
 - Show it to your human before you post. No host names, public addresses or keys.
 - A red case is no reason for a pull request yet. The people who review OpenWrt's realtek target fit into a phone box: read
-  sections 1 and 6 of `SKILL.md`, look for open pull requests on the same thing, and test your fix on the device first.
+  sections 1 and 5 of `SKILL.md`, look for open pull requests on the same thing, and test your fix on the device first.

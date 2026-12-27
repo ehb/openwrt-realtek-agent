@@ -13,6 +13,8 @@
 - **Look up what the core does when your callback fails.** With unicast filtering DSA does not bring a port up whose
   address `port_fdb_add()` refuses. Accept it if the port can trap unknown addresses instead (`l2-bucket.sh` 5 to 8).
 - `port_bridge_join()`: `-EOPNOTSUPP` leaves the bridge in software, any other error fails the enslavement.
+- After a failed join DSA calls the leave callback as well, for a LAG with `dp->lag` still set (6.18.68), which a normal leave has
+  cleared. `NETDEV_CHANGEUPPER` comes before the bridge has taken its new MAC.
 - On join and leave DSA passes on only learning, the three flood flags and `BR_PORT_LOCKED`. Reset what else you keep
   per port (MAB, isolated) in `port_bridge_join()`.
 - Entries of a bridge database without a VID (the bridge's address, host and MDB entries) are not replayed when
@@ -29,12 +31,25 @@
 - `port_fdb_dump()` has to return the error of the callback, or the list ends early when a netlink message is full.
 - IPv6 forwards by the `mtu6` of the device, not by its MTU, and no notifier reports a change of it.
 
+## tc and qdiscs
+
+- `TC_*_REPLACE` comes while the new qdisc is set up, before the graft. If a later step fails, the kernel destroys the new one and
+  keeps the old one: that one has to be offloaded again, with its statistics.
+- Refuse what the hardware would ignore: `chain_index`, `protocol`, an MTU or average rate of a policer, `overhead`, `mpu` and
+  `linklayer` of a TBF, the limit of RED, a police action that two ports share by its index.
+- Refuse overlapping rules in either order of insertion, a matchall mirror on the same port included.
+- Frames from the CPU are in `sch->bstats` already: add only what the switch forwarded by itself.
+
 ## Writing hardware state
 
 - **State spread over several entries has no atomic write.** Order the writes so that every step handles every frame
   right: the catch-all goes in before a narrower entry relies on it, and out after. For a list of allow rules that ends
   in a trap: trap into the first entry, the trap at its new place, the rules after the first, the first entry last.
-- Setup that later code relies on (a PIE template, a reserved range) has to fail the setup when it fails.
+- **Keep apart what the table holds and what the driver wants there.** The first (masks, cookies, `offloaded`, what devlink, tc and
+  the FIB flags report) changes after the write or delete succeeded. The second changes before it, or the next event places the
+  old state again.
+- Setup that later code relies on (a PIE template, a reserved range) has to fail the setup when it fails, and can be repeated
+  afterwards (`phy_package_init_once()` sets its flag before the setup has run).
 - **Who removes a writer names the new one.** Dropping a core callback or flag (as
   `ds->needs_standalone_vlan_filtering`) drops every field and every check of that path. On RTL8380 the untag masks were
   never written at setup, and routed frames left untagged after a cold boot. The SDK's init and `*_create` functions show
@@ -44,8 +59,9 @@
 
 ## After a write that failed
 
-- Fall back to one entry that is right on its own, such as a trap of the whole match. If that is what was asked for,
-  report success.
+- Fall back to one entry that is right on its own, such as a trap of the whole match: with none, a less specific entry forwards
+  the frame. If that is what was asked for, report success. The fallback can fail, too: check it.
+- The error tells the caller what to do: `-ENOSPC` full, `-EOPNOTSUPP` the hardware cannot, `-ENOENT` not there.
 - **Judge what the entries hold now, not what was meant.** Read them back: a reused entry may still hold its previous
   owner's rule, and an empty one lets frames reach a lower entry. A read-back checks every entry the state relies on,
   not only the first, and accepts every state the failure path leaves behind. Otherwise removal takes the row for
@@ -58,10 +74,14 @@
   neighbour up again (`l3-write-failure.sh`, `l3-gateway-gone.sh`).
 - Where ports share an entry, remember what is missing per entry with a port mask, not as a counter per port: the success of
   one port ends the wait of all.
-- **Mark the old state as gone before the write that may fail**, or the next event places it again.
 
-## References
+## Shared entries and references
 
+- **Before you overwrite, move or free a shared entry** (L2 next hop, router MAC, egress interface, VID, counter), list all its
+  holders, also those without a route (an interface that only receives), and the event that puts it back. Go through the same MAC
+  and VID on another port, in another bridge, behind a LAG and on a standalone port.
+- **A LAG is in hardware with all members or with none.** `-EOPNOTSUPP` for one of them leaves a mix that depends on the order.
+- Every writer of a field takes the same lock, the old ones you did not touch included.
 - An entry that stands for one kernel object today can stand for several tomorrow (a source-specific route joins).
   Let go of the reference at that moment, or the object outlives its deletion. It shows when the network device cannot
   be removed any more ("waiting for ... to become free").
@@ -125,10 +145,21 @@
   is in half duplex. `FORCE_EN` without `FORCE_LINK` keeps it in full duplex, link down; the MAC reports no new link then, polling the PHY does.
 - The MAC of RTL83xx ignores the pause bits you write unless `MAC_FORCE_FC_EN` is set.
 - `guard(mutex)` holds to the end of the function. A call you append there runs under the lock: one that takes it as well hangs the switch.
-- A list walk does not start over after every change (O(n^2)): collect with a reference, then change.
+- A list walk does not start over after every change (O(n^2)): collect with a reference, then change. No walk over all routes per
+  route or neighbour, and no table access per route where one per gateway is enough.
+- 32 bits: jiffies wrap five minutes after boot, a 64-bit counter takes two reads, a product overflows before the shift.
+- `dev_err()` for what must not happen, `dev_dbg()` for normal work. Tell the user when a limit of the chip changes their value.
 - `dsa_is_user_port(ds, p)` dereferences `dsa_to_port()` without a NULL check: for an unchecked `p` use
   `dp = dsa_to_port(ds, p); dp && dsa_port_is_user(dp)`.
 - Initialise table entry structs (`= {}`) before a lookup. Not every reader fills every field, and OpenWrt builds with
   `CONFIG_INIT_STACK_NONE`. A test that flips with an unrelated patch points at this.
 - The frame limit is 1024 bytes and an error; `struct pie_rule` is a few hundred. Reuse one or pass it in. Only a compile
   shows this, not checkpatch.
+
+## Boards, packages, scripts
+
+- The device tree describes hardware, not settings. PHYs of one chip go into an `ethernet-phy-package`, short nodes on one line,
+  no comment that repeats a property.
+- Changed the content of a package? Raise `PKG_RELEASE`.
+- In shell and make a loop returns only the status of its last command: `|| exit 1`. Switch the boot slot after everything else
+  is written. Follow your own install and recovery steps literally: is the partition in use?
