@@ -21,6 +21,9 @@
 #   S2  the first drops, the later one traps, redirects or copies: it does not     S3  the first lets through, the later one
 #       redirects or copies: it arrives once     S4  as S1 and S2, the later one matches the destination only
 #   S5  the later ones have counted nothing
+#   P1  as O1 with IPv6: rules for the destination, and for both addresses, for which a switch needs two entries that act as
+#       one; some of those have another source and must do nothing     P2  some deleted, others added     P3  all deleted
+#   P4  a rule drops without a gap while rules with both addresses, for another source, come and go before it
 #
 # Usage: bash tc-flower-many.sh <h1> <s1> <s2> <h2>
 #   MAX=<n>: stop F1 there (default 1100)     SEED=<n>: another random order for O1 and O2 (default 1)
@@ -69,15 +72,16 @@ trap cleanup EXIT
 trap "exit 130" INT TERM
 
 addr() { echo "198.18.$(($1 / 256)).$(($1 % 256))"; }	# <number>
-# <first> <last>: one frame to each address from H1. The numbers that arrive at H2, sorted, go to $T/got, one line per copy
+# <first> <last> [6]: one frame to each address from H1. The numbers that arrive at H2, sorted, go to $T/got, one line per copy
 probe() {
 	: >"$T/caperr"	# the last one says "listening" as well
 	ip netns exec tcm_2 tcpdump -l -nn -i "$H2" -Q in "udp dst port 9 and ether src $M1" >"$T/cap" 2>"$T/caperr" & TD=$!
 	cap_wait "$T/caperr"
 	# not with mausezahn: on big-endian CPUs it sends the addresses of a range with their bytes reversed
 	ip netns exec tcm_1 bash -c 'for ((i = $1; i <= $2; i++)); do
-			echo >"/dev/udp/198.18.$((i / 256)).$((i % 256))/9" || exit 1
-		done' - "$1" "$2" 2>"$T/err" || { echo "ABORT: not sent: $(head -1 "$T/err")"; exit 1; }
+			a=198.18.$((i / 256)).$((i % 256)); [ -z "$3" ] || printf -v a "2001:db8:2::%x" $i
+			echo >"/dev/udp/$a/9" || exit 1
+		done' - "$1" "$2" "${3:-}" 2>"$T/err" || { echo "ABORT: not sent: $(head -1 "$T/err")"; exit 1; }
 	quiet=0; was=x	# until nothing has come for 0.6 s: the CPU may still have frames to forward
 	for _ in $(seq 1 30); do
 		now=$(wc -l <"$T/cap")
@@ -86,7 +90,11 @@ probe() {
 		was=$now; sleep 0.3
 	done
 	cap_end "$TD" "$T/caperr"; TD=
-	awk '{for (i = 1; i < NF; i++) if ($i == ">") {split($(i + 1), a, "."); if (a[1] == 198) print a[3] * 256 + a[4]}}' "$T/cap" | sort -n >"$T/got"
+	awk '{for (i = 1; i < NF; i++) if ($i == ">") {split($(i + 1), a, ".")
+			if (a[1] == 198) print a[3] * 256 + a[4]
+			else if (sub(/^2001:db8:2::/, "", a[1])) {
+				n = 0; for (k = 1; k <= length(a[1]); k++) n = n * 16 + index("0123456789abcdef", substr(a[1], k, 1)) - 1
+				print n}}}' "$T/cap" | sort -n >"$T/got"
 }
 # <name> <what>: compare $T/got with $T/want, which holds "<number> <0 or 1 for lost or arrives>"
 compare() {
@@ -308,6 +316,74 @@ elif [ "$a" -gt 0 ] && [ "$b" = 0 ]; then
 	PASS=$((PASS + 1)); printf "PASS: %-58s %s\n" "S5. only the first rule counts the frame" "$a of the first have"
 else
 	FAIL=$((FAIL + 1)); printf "FAIL: %-58s %s\n" "S5. only the first rule counts the frame" "$a of the first have, and $b later ones, of address $l"
+fi
+
+# --- P: IPv6 prefixes that overlap in 2001:db8:2::/122, for a third of the rules also the source, for another third one that
+# no frame has. "<pref> <first address> <count, 0 if it matches nothing> <1 for through>" ---
+tc filter del dev "$S1" ingress
+ip netns exec tcm_1 sysctl -qw "net.ipv6.conf.$H1.disable_ipv6=0"
+ip -n tcm_1 addr add 2001:db8:1::1/64 dev "$H1" nodad
+ip -n tcm_1 neigh add 2001:db8:1::fe lladdr $M2 dev "$H1" nud permanent
+ip -n tcm_1 route add 2001:db8:2::/64 via 2001:db8:1::fe || { echo "ABORT: no IPv6 route in the namespace"; exit 1; }
+B=0
+add_random6() {	# <number of rules>
+	for i in $(seq 1 "$1"); do
+		pref=$((RANDOM % 4000 + 1))
+		grep -q "^$pref " "$T/rules" && continue
+		len=$((124 + RANDOM % 5)); size=$((1 << (128 - len)))
+		first=$((RANDOM % 64 / size * size)); act=drop; go=0
+		[ $((RANDOM % 2)) = 1 ] && { act=$THROUGH; go=1; }
+		case $((i % 3)) in
+		0) src= ;;
+		1) src="src_ip 2001:db8:1::1" ;;
+		2) src="src_ip 2001:db8:1::2" size=0 ;;
+		esac
+		echo "$pref $first $size $go" >>"$T/rules"
+		[ -z "$src" ] || echo "$pref" >>"$T/both"
+		echo "filter add dev $S1 ingress pref $pref handle 1 protocol ipv6 flower $SW $src dst_ip 2001:db8:2::$(printf %x $first)/$len action $act"
+	done >"$T/batch"
+	batch
+}
+: >"$T/rules"; : >"$T/both"
+probe 0 63 6; model; compare "P. control: no IPv6 rules" "64 addresses"
+add_random6 60; model; probe 0 63 6
+both=$(sort -n "$T/both" | awk 'FILENAME == ARGV[1] {hw[$1] = 1; next} $1 in hw' "$T/taken" - | wc -l)
+if [ "$both" = 0 ]; then
+	echo "SKIP: P. the driver takes no rule with both IPv6 addresses: $(grep -v '^We have an error\|^Command failed' "$T/err" | head -1 | cut -c1-90)"
+else
+	untold P1 || compare "P1. overlapping IPv6 rules in random order" "$what, $both with both addresses"
+	awk -v d="$S1" 'NR % 3 == 0 {print "filter del dev " d " ingress pref " $1}' "$T/taken" >"$T/batch"; batch
+	taken >"$T/taken"; awk 'FILENAME == ARGV[1] {hw[$1] = 1; next} $1 in hw' "$T/taken" "$T/rules" >"$T/r2"; mv "$T/r2" "$T/rules"
+	add_random6 30; model; probe 0 63 6
+	untold P2 || compare "P2. some deleted, others added" "$what"
+	tc filter del dev "$S1" ingress; : >"$T/rules"; model; probe 0 63 6
+	compare "P3. all deleted" "64 addresses"
+
+	# shellcheck disable=SC2086
+	tc filter add dev "$S1" ingress pref 4000 handle 1 protocol ipv6 flower $SW dst_ip 2001:db8:2::1 action drop
+	for i in $(seq 1 40); do
+		echo "filter add dev $S1 ingress pref $((41 - i)) handle 1 protocol ipv6 flower $SW src_ip 2001:db8:1::2 dst_ip 2001:db8:2::1 action drop"
+	done >"$T/batch"
+	awk -v d="$S1" 'NR <= 40 {print "filter del dev " d " ingress pref " $6}' "$T/batch" >"$T/batch2"
+	: >"$T/caperr"
+	ip netns exec tcm_2 tcpdump -l -nn -i "$H2" -Q in "udp dst port 9 and dst 2001:db8:2::1" >"$T/cap" 2>"$T/caperr" & TD=$!
+	cap_wait "$T/caperr"
+	ip netns exec tcm_1 mausezahn "$H1" -6 -q -c 0 -p 100 -a $M1 -b $M2 -A 2001:db8:1::1 -B 2001:db8:2::1 -t udp "sp=2000,dp=9" >/dev/null 2>&1 & MZ=$!
+	sleep 1; s0=$(sent); most=0
+	for _ in 1 2 3 4 5; do
+		batch; n=$(taken | wc -l); [ "$n" -le "$most" ] || most=$n
+		tc -force -batch "$T/batch2" >/dev/null 2>&1
+	done
+	for _ in 1 2 3 4 5; do s=$(($(sent) - s0)); [ "$s" -gt 0 ] && break; sleep 1; done
+	kill "$MZ" 2>/dev/null; wait "$MZ" 2>/dev/null; MZ=
+	sleep 0.2; cap_end "$TD" "$T/caperr"; TD=
+	got=$(grep -c "> 2001:db8:2::1.9" "$T/cap")
+	what="$got of $s frames got through while $((most - 1)) rules came and went five times"
+	if [ "$got" = 0 ] && [ "$s" -gt 0 ] && [ "$most" -gt 1 ]; then
+		PASS=$((PASS + 1)); printf "PASS: %-58s %s\n" "P4. one rule drops behind pairs that come and go" "$what"
+	else
+		FAIL=$((FAIL + 1)); printf "FAIL: %-58s %s\n" "P4. one rule drops behind pairs that come and go" "$what"
+	fi
 fi
 
 echo "SUMMARY: PASS=$PASS FAIL=$FAIL"

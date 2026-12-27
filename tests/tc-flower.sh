@@ -200,6 +200,11 @@ key "ip_tos" ip ip_tos 0xb8 -- tos=184 -- tos=40
 key "ip_tos with a mask" ip ip_tos 0xb8/0xfc -- tos=185 -- tos=180
 key "IPv6 dst_ip" ipv6 dst_ip 2001:db8:2::2 -- type=86dd -- type=86dd d6=20010db8000200000000000000000003
 key "IPv6 src_ip with a prefix" ipv6 src_ip 2001:db8:1::/64 -- type=86dd -- type=86dd s6=20010db8000100010000000000000001
+# Both addresses fill more than a template holds: a switch needs two entries that act as one
+key "IPv6 src_ip and dst_ip, source off" ipv6 src_ip 2001:db8:1::1 dst_ip 2001:db8:2::2 -- type=86dd -- type=86dd s6=20010db8000100000000000000000002
+key "IPv6 src_ip and dst_ip, destination off" ipv6 src_ip 2001:db8:1::1 dst_ip 2001:db8:2::2 -- type=86dd -- type=86dd d6=20010db8000200000000000000000003
+key "IPv6 src_ip, dst_ip and dst_port" ipv6 src_ip 2001:db8:1::1 dst_ip 2001:db8:2::2 ip_proto udp dst_port 2000 -- type=86dd -- type=86dd dport=2001
+key "IPv6 src_ip, dst_ip and icmpv6 type" ipv6 src_ip 2001:db8:1::1 dst_ip 2001:db8:2::2 ip_proto icmpv6 type 134 -- type=86dd proto=58 icmp=8600 -- type=86dd proto=58 icmp=8500
 key "IPv6 ip_proto and dst_port" ipv6 ip_proto udp dst_port 2000 -- type=86dd -- type=86dd dport=2001
 key "IPv6 ip_proto icmpv6" ipv6 ip_proto icmpv6 -- type=86dd proto=58 -- type=86dd
 key "IPv6 icmpv6 type" ipv6 ip_proto icmpv6 type 134 -- type=86dd proto=58 icmp=8600 -- type=86dd proto=58 icmp=8500
