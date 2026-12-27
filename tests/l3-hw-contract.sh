@@ -16,8 +16,9 @@
 #   7. Router MAC change (NETDEV_CHANGEADDR): frames leave with the new source MAC,
 #      by the switch or by the CPU; with the old one back the switch routes again.
 #   8. Linux looks the local table up before main. While that has the destination, as an address of the box (a) or as a broadcast
-#      address (b, c), nothing may reach the gateway any more, whether main has a /24 (a, b) or a /32 (c). Then it is deleted again.
-#      (Idea: plappermaul, openwrt/openwrt#27773)
+#      address (b, c), nothing may reach the gateway any more, whether main has a /24 (a, b) or a /32 beside it (c), and all of it
+#      has to reach Linux: a counter in the input hook tells a trap from a drop. Then it is deleted again.
+#      (Idea: plappermaul, openwrt/openwrt#27773 and #28019)
 #   9. Packets with IPv4 options (a) or a hop-by-hop header (b) are for the CPU: only Linux writes its address into a recorded route,
 #      refuses a source route or looks at a router alert.
 #
@@ -89,6 +90,7 @@ cleanup() {
 	[ -n "${FWD6:-}" ] && sysctl -qw net.ipv6.conf.all.forwarding="$FWD6"
 	[ -n "$TD" ] && kill "$TD" 2>/dev/null
 	rm -f "$CAP" "$CAP.err"
+	[ -n "${NFT:-}" ] && nft delete table inet l3c 2>/dev/null
 	ip -4 route del 203.0.113.0/24 2>/dev/null || true
 	ip -4 route del 203.0.113.0/28 2>/dev/null || true
 	ip -6 route del 2001:db8:113::/64 2>/dev/null || true
@@ -288,20 +290,26 @@ rx_back=${rx_back:-0}; dt=$((t1 - t0))
 check "7. Egress MAC change fallback + restore to HW offload" "$ok" "chg=$rx_chg/10 with_new_mac=$new/10 back=$rx_back/$N cpu_tx=$dt"
 
 # 8. The local table comes before main
-at_gw() {	# sets GOT: how many of 10 requests reach the gateway
-	cap_start "icmp[icmptype] = icmp-echo and dst 203.0.113.1"
-	ip netns exec l3c_cl ping -c 10 -i 0.05 -W 1 203.0.113.1 >/dev/null 2>&1
-	cap_ttl "ttl" >/dev/null; GOT=$(grep -c "echo request" "$CAP")
+NFT=; nft add table inet l3c 2>/dev/null && NFT=1 &&
+	nft add chain inet l3c in '{ type filter hook input priority -300; }' && nft add rule inet l3c in ip daddr 203.0.113.1 udp dport 4242 counter ||
+	echo "NOTE: no nft: the cases 8 do not see whether the packets reach Linux, so a switch that drops them passes"
+to_linux() { [ -z "$NFT" ] || nft list chain inet l3c in | sed -n 's/.*counter packets \([0-9]*\).*/\1/p'; }
+send_udp() {	# sets GOT and IN: how many of 10 packets reach the gateway, and how many the input hook of the router
+	IN=$(to_linux)
+	cap_start "udp dst port 4242 and dst 203.0.113.1"
+	ip netns exec l3c_cl bash -c 'for _ in {1..10}; do echo x >/dev/udp/203.0.113.1/4242; read -rt 0.02 <> <(:); done' 2>/dev/null
+	cap_ttl "ttl" >/dev/null; GOT=$(grep -c "203\.0\.113\.1\.4242: " "$CAP")
+	[ -z "$NFT" ] || IN=$(($(to_linux) - IN))
 }
 local_first() {	# <name> <type> <main route>
-	local before during
-	route_wait -4 "$3"; at_gw; before=$GOT
+	local before during in
+	route_wait -4 "$3"; send_udp; before=$GOT
 	ip route add "$2" 203.0.113.1/32 dev $BR.10 table local || { echo "ABORT: no $2 route in the local table"; exit 1; }
-	sleep 0.5; at_gw; during=$GOT
+	sleep 0.5; send_udp; during=$GOT in=${IN:-10}
 	ip route del "$2" 203.0.113.1/32 dev $BR.10 table local
-	sleep 0.5; route_wait -4 "$3"; at_gw
-	[ "$before" -eq 10 ] && [ "$during" -eq 0 ] && [ "$GOT" -eq 10 ] && ok=1 || ok=0
-	check "$1" "$ok" "at the gateway: before=$before/10 during=$during (want 0) after=$GOT/10"
+	sleep 0.5; route_wait -4 "$3"; send_udp
+	[ "$before" -eq 10 ] && [ "$during" -eq 0 ] && [ "$in" -eq 10 ] && [ "$GOT" -eq 10 ] && ok=1 || ok=0
+	check "$1" "$ok" "at the gateway: before=$before/10 during=$during (want 0) after=$GOT/10${NFT:+, to Linux: during=$in/10}"
 }
 local_first "8a. an address of the box inside the /24" local 203.0.113.0/24
 local_first "8b. a broadcast address inside the /24" broadcast 203.0.113.0/24
