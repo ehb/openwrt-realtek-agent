@@ -114,7 +114,7 @@ without arguments a script prints its usage.
 | `host-delivery.sh` | 1 | The CPU gets what is meant for it, in eight set-ups: own and second address, broadcast, groups, promiscuous, STP, LLDP, 802.1X, PTP (as `local_termination`) |
 | `bridge-qinq.sh` | 2 | 802.1ad: S-tag pushed and popped, C-tag left alone, no leaks between S-VLANs, the port back on an 802.1Q bridge |
 | `bridge-unaware-isolation.sh` | 2 | Two VLAN-unaware bridges learn the same MAC address separately, keep 802.1Q tags, and `bridge fdb` shows no VID of the driver |
-| `two-bridges.sh` | 3 | Two bridges with a host of the same MAC address each, also after the twin has spoken; VLAN-unaware, VLAN-aware with different and with the same VLAN |
+| `two-bridges.sh` | 3 | Two bridges with a host of the same MAC address each, also after the twin has spoken; VLAN-unaware, VLAN-aware with different and with the same VLAN; a static entry that both have and one deletes |
 | `bridge-jumbo.sh` | 2 | Jumbo frames of many sizes between ports and to and from the CPU, compared byte by byte, and MTU 1500 afterwards |
 | `bridge-vrrp.sh` | 2 | VRRP with a virtual MAC address: this switch and another router on the bridge take turns, without and with VLAN filtering |
 | `bridge-leave-vlan-crash.sh` | `<port>` | Leaving a VLAN-unaware bridge while a VLAN upper exists does not crash the kernel |

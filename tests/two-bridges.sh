@@ -26,6 +26,7 @@
 #  10  as 3, but VLAN filtering is only switched on later, off in the other bridge, and on again
 #  11  as 5, but the other bridge has a static entry for M: without a VLAN in the command Linux enters it for all VLANs of the
 #      port, also while the bridge does not filter VLANs. Then the filtering changes, and the bridge loses the VLAN
+#  12  as 4, both have the same static entry and group, and the other bridge deletes its own: those of this bridge have to stay
 #
 # A switch with one table per VID can pass 3 if it keeps the VLAN of one bridge in another VID. Then entries have to
 # move with it: 6 to 10. "bridge fdb show" must not show that VID. To pass 4 it has to put the tagged frames of
@@ -271,6 +272,24 @@ ip link set $B type bridge vlan_filtering 0; sleep 0.25; speak 2 "$P2"; round "n
 ip link set $B type bridge vlan_filtering 1; bridge vlan del dev "$R3" vid 1; sleep 0.25
 speak 2 "$P2"; round "it has left the VLAN"
 result "$CASE" "$BAD" 18
+apart
+
+CASE="12. as 4, the same static entry, one is deleted"; BAD=
+bridges 1 1
+for p in "$R1" "$R2" "$R3"; do bridge vlan add dev "$p" vid 10; done
+for i in "$A $R1" "$B $R3"; do
+	ip link set "${i% *}" type bridge mcast_snooping 1
+	bridge fdb replace $M dev "${i#* }" master static vlan 10 && bridge mdb add dev "${i% *}" port "${i#* }" grp $G permanent vid 10 ||
+		{ echo "ABORT: no static entry or group"; exit 1; }
+done
+TAG="81:00 00:0a"
+sleep 0.4; pinned "static in both" 0
+bridge fdb del $M dev "$R3" master static vlan 10; bridge mdb del dev $B port "$R3" grp $G permanent vid 10
+sleep 0.4; pinned "deleted in the other bridge" 0
+bridge fdb del $M dev "$R1" master static vlan 10; bridge mdb del dev $A port "$R1" grp $G permanent vid 10
+sleep 0.4; pinned "deleted in both" $N
+TAG=
+result "$CASE" "$BAD" 9
 apart
 
 [ -s "$T/failed" ] && { echo "ABORT: not everything was sent, the result above does not count:"; sort "$T/failed" | uniq -c; FAIL=$((FAIL + 1)); }
