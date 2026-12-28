@@ -46,7 +46,11 @@ Three mistakes take the switch down: dumping a register range, bridging a cable 
 - Refuse any setting the hardware cannot implement exactly across the whole kernel interface.
 - Name DSA symbols `otto_<module>_` (`otto_mac_set_eee()`), shared DSA `otto_dsa_`, ethernet `rteth_`; add `_838x_` or `_83xx_` only
   if chip-specific, and keep SDK register names.
-- Avoid forward declarations (move functions up in a separate commit), tiny one-caller helpers, and old-path leftovers.
+- Avoid forward declarations (move functions up in a separate commit), tiny one-caller helpers, and old-path leftovers. Lines a second
+  function needs move to a helper in a commit before.
+- Count the work: inside a loop over routes, rules, or entries walk no list and read no table twice (index it, or read it before the
+  loop), and queue no work with nothing left to do. Never restart a list walk after a change (O(n^2)): collect with a reference, then
+  change.
 - Never write comments that repeat code or history; comment only where code looks wrong on purpose or falls short.
 - Order local variables longest first, one line per type (`scripts/decl-order.py`), and indent register fields two spaces under their
   register.
@@ -56,6 +60,7 @@ Three mistakes take the switch down: dumping a register range, bridging a cable 
 - Submit bug fixes in their own PR. Order refactors before features, split above 200 lines, and never fix an earlier commit later.
 - Explain what and why in two to four sentences, listing tested SoCs, before/after results, untested areas, hot-path numbers, and
   limit changes.
+- After the last rework check every statement and number in the text against code and log.
 - Wrap text and trailers at 100 chars (except URLs), use 12-digit `Fixes:`, add `Assisted-by: agent:model`, put human `Signed-off-by`
   last, and cite commits by subject.
 
@@ -84,7 +89,9 @@ Three mistakes take the switch down: dumping a register range, bridging a cable 
 
 Follow this order or you test twice: self-check, another-model review, shortening pass, device test, then human sign-off.
 
-1. Check sections 2, 3, and relevant `references/driver-notes.md` items against surrounding code, citing file and line.
+1. Check sections 2, 3, and relevant `references/driver-notes.md` items against surrounding code, citing file and line. Every limit, cost,
+   or "as before" that your own text or a reviewer names is open work: fix it, or say why not. Maintainers ask about exactly these.
+   Most findings are state after an event or a failed write, and entries somebody else still uses.
 2. Have another model (or fresh session without your reasoning) review the whole tree using commit text and untested scope (stacked
    PRs together). Prompt of the review bot: `openwrt/actions-shared-workflows` (`llm-review-prompts/llm-pr-review.md`, `.github/llm-review-rules.md`).
    Before you follow a finding, check it against the code or a measurement, and what else relied on the old way.

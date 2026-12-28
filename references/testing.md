@@ -41,6 +41,7 @@
   all ports before testing long ageing, as hardware uses the shortest.
 - Run `pkill -x smcrouted` between tests to avoid router multicast failures. Keep the kernel's `l3mdev` rule
   (`ip -4/-6 rule add pref 1000 l3mdev`) for VRF tests.
+- "Random" failures are nearly always left-over state; count runs per boot before you call a test flaky.
 - Bring ports back up after deleting namespaces (`run-all.sh` does this).
 
 **Tools and counters**

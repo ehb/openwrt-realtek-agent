@@ -56,7 +56,11 @@
   `queue_delayed_work()`; never copy existing exponential-backoff works.
 - List every writer using cached state (works, moves, flag reports). On an invalidating event, cancel retries before early returns or
   re-lookup the object in the work (`l3-write-failure.sh`, `l3-gateway-gone.sh`).
+- Return codes tell the caller what to do: `-ENOSPC` full, `-EOPNOTSUPP` the hardware cannot, `-ENOENT` not there.
+- Access tables once per gateway, not per route, and never walk all routes for each route or neighbour.
 - Every writer of a shared field takes the same lock, also the old writers you did not touch.
+- For every refusal, cleared flag, and ended work, name what tries again when no further event comes (permanent neighbour, last port
+  gone, table full).
 - When ports share an entry, track pending retries with a per-entry port mask rather than a per-port counter.
 - Before modifying or freeing a shared entry (next hop, router MAC, egress interface, VID, counter), list all holders including
   receive-only interfaces across ports, bridges, LAGs, and standalone ports.
@@ -97,7 +101,10 @@
 ## C, locking, and device trees
 
 - Use `regmap_set_bits()` and `regmap_clear_bits()` instead of `regmap_update_bits()` with equal mask, and plain `regmap_write()` for
-  write-1-to-clear status bits.
+  write-1-to-clear status bits. Use the driver's enums (`enum otto_l2_action`) over local defines, and leave no unused ones.
+- On 32 bits jiffies wrap five minutes after boot, a 64-bit counter takes two reads, and a product overflows before the shift.
+- Use `dev_err()` for what must not happen, `dev_dbg()` for normal work, and tell the user when a chip limit changes their value.
+- A stack frame above 1024 bytes is an error that only a compile shows; `struct pie_rule` takes a few hundred, so pass one in.
 - `guard(mutex)` holds the lock until function exit; any call added below it runs under that lock and deadlocks if it takes the same
   lock.
 - When `xmit` arms a timer under the TX queue lock, read the ring under that lock in the timer handler, or SMP misses frames.
@@ -105,5 +112,6 @@
   `dp = dsa_to_port(ds, p); dp && dsa_port_is_user(dp)`.
 - Zero-initialize table structs (`= {}`) before lookups because readers leave fields unset under `CONFIG_INIT_STACK_NONE`.
 - Use `DEV_STATS_INC()` for rare drops, and `u64_stats_add()` on `dev->tstats` once per poll for normal traffic.
-- In device trees, set LED `color` and `function` instead of `label`, and group one chip's PHYs in `ethernet-phy-package`.
+- Device trees describe hardware, not settings: set LED `color` and `function` instead of `label`, and group one chip's PHYs in
+  `ethernet-phy-package`.
 - In install scripts, switch the boot slot after everything else is written, and follow your own recovery steps literally once.
