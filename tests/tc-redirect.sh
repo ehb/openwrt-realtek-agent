@@ -9,6 +9,8 @@
 # nothing to the target. If the driver takes none of them there is nothing to judge, and they are listed as SKIP.
 # "Unchanged" includes the VLAN tag, also where the target sends that VLAN in another way, or changes how after the rule was
 # made. 3c to 3e, 4h, 4i and 7 change the bridge while the rule stands, 3e with frames on their way.
+# 3f and 3g use a rule for an IPv6 address after such a change. It may take two entries, one of them for the port: a driver
+# that writes only half of it again redirects the frames of all ports, here those that come in through the target itself.
 # 8 is about congestion: bursts to a port with 10 Mbit/s, which a switch buffers when it forwards. RTL838x makes no copies
 # while a queue of the target is above its threshold: a rule that drops and mirrors lost a third of a burst that way. 8b is for
 # ports where a driver may have no other way, with fewer frames in the queue: 24 need 144 pages of 256 bytes there.
@@ -41,14 +43,15 @@ done
 BR=br_tcr
 M=02:00:00:00:0d:0d	# where the frames want to go
 SKIP=skip_sw; [ -n "${NOHW:-}" ] && SKIP=skip_hw
-T=$(mktemp -d); TD=
+T=$(mktemp -d); TD=; TD1=
 ID=0
 PAD=128	# hex digits behind the number of a frame
+L3=	# what a frame has between its addresses and its number
 : >"$T/expect"
 
 cleanup() {
 	trap "" INT TERM
-	[ -n "$TD" ] && kill "$TD" 2>/dev/null
+	for p in $TD $TD1; do kill "$p" 2>/dev/null; done
 	tc qdisc del dev "$S1" clsact 2>/dev/null
 	for n in 1 2; do ip netns del tcr_$n 2>/dev/null; done
 	netns_wait "$H1" "$H2"
@@ -62,16 +65,17 @@ link_save "$H1" "$S1" "$S2" "$H2"
 trap cleanup EXIT
 trap "exit 130" INT TERM
 
-# <VLAN tag or -> <copies at H2> [<frames> [<mausezahn options>]]: one frame out of H1, or several alike
+# <VLAN tag or -> <copies at the other host> [<frames> [<mausezahn options>]]: one frame out of H1, or several alike. FROM=2: out of H2
 frame() {
-	local tag=$1 want=$2 n=${3:-1} hex
+	local tag=$1 want=$2 n=${3:-1} hex from=$H1
+	[ "${FROM:-1}" = 1 ] || from=$H2
 	shift 2; [ $# = 0 ] || shift
 	[ "$tag" = - ] && tag= || tag=8100$(printf %04x "$tag")
 	ID=$((ID + 1))
 	# long enough that nobody pads it
-	hex=${M//:/}0200000c0c01${tag}88b5f10e5b5b$(printf %04x $ID)$(printf "%0${PAD}d" 0)
+	hex=${M//:/}0200000c0c01${tag}${L3}88b5f10e5b5b$(printf %04x $ID)$(printf "%0${PAD}d" 0)
 	colons "$hex"
-	ip netns exec tcr_1 mausezahn "$H1" -q -c "$n" "$@" "$HEX" >/dev/null 2>&1 ||
+	ip netns exec "tcr_${FROM:-1}" mausezahn "$from" -q -c "$n" "$@" "$HEX" >/dev/null 2>&1 ||
 		{ echo "ABORT: mausezahn failed"; exit 1; }
 	echo "$(printf %04x $ID);$CASE;$want;${hex:0:400}" >>"$T/expect"	# as much as the capture holds
 }
@@ -182,6 +186,24 @@ if rule redirect; then
 	wait $P || exit 1
 	ID=$((ID + 1)); sleep 0.4	# the number was used in the background
 fi
+tc filter del dev "$S1" ingress pref 1 2>/dev/null
+# shellcheck disable=SC2086
+if tc filter add dev "$S1" ingress pref 1 protocol ipv6 flower $SKIP dst_ip 2001:db8:5::1 \
+	action mirred egress redirect dev "$S2" 2>"$T/err"; then
+	isolated on; sleep 0.2; isolated off; sleep 0.2
+	# IPv6 and UDP headers for the 8 bytes up to the number and the padding
+	L3=86dd60000000$(printf %04x $((16 + PAD / 2)))114020010db800040000000000000000000120010db8000500000000000000000001
+	L3=${L3}07d00009$(printf %04x $((16 + PAD / 2)))0000
+	try "3f. a rule for an IPv6 address after that" - keep
+	CASE="3g. that address into the other port goes its own way"
+	ip netns exec tcr_1 tcpdump -i "$H1" -Q in -s 200 -w "$T/cap1" 2>"$T/cap1err" & TD1=$!
+	need_cap "$T/cap1err"
+	FROM=2 frame - 1; FROM=2 frame - 1; FROM=2 frame - 1
+	cap_end -w "$TD1" "$T/cap1err"; TD1=
+	L3=
+else
+	echo "NOTE: 3f. 3g. no redirect for an IPv6 address: $(grep -v '^We have an error' "$T/err" | head -1 | cut -c1-90)"
+fi
 
 new_bridge 1; join "$S1" "$S2"
 try "4a. one bridge with VLANs" -
@@ -224,7 +246,7 @@ if rule redirect && slow; then
 fi
 
 cap_end -w "$TD" "$T/caperr"; TD=
-tcpdump -nn -xx -r "$T/cap" 2>/dev/null | awk '
+for c in "$T/cap" "$T/cap1"; do [ ! -s "$c" ] || tcpdump -nn -xx -r "$c" 2>/dev/null; done | awk '
 	/^[ \t]+0x/ { sub(/^[ \t]+0x[0-9a-f]+:/, ""); gsub(/[ \t]/, ""); h = h $0; next }
 	{ if (h != "") print h; h = "" }
 	END { if (h != "") print h }' >"$T/seen"
