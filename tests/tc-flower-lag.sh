@@ -3,21 +3,23 @@
 # Does an offloaded tc flower rule on a member of a bond act on that member, and on no other?
 #
 # A switch may give frames from a bond the number of the bond instead of that of the port, and a rule on the port then
-# matches nothing, or every member. A driver that cannot tell them apart has to refuse the rule, and to leave the bond to the
-# CPU for a port that has rules already. All rules have skip_sw, so only the switch can act.
+# matches nothing, or every member. A driver that cannot tell them apart has to refuse the rule, and a port that has rules
+# already must not leave the bond half in the switch and half with the CPU. All rules have skip_sw, so only the switch can act.
 #
 # Runs ON the switch with three cable loops: R1 <-> P1 and R2 <-> P2 (the bond) and R3 <-> P3. The same frames go into
 # both members, to three addresses X, Y and Z, and are counted at P3.
 #   1  no rules                                    2  drop X on R1
 #   3  and drop Y on R2                            4  R1 loses its link and gets it back
-#   5  R1 leaves the bond, a port of the bridge by itself        6  R1 joins again with its rule
+#   5  R1 leaves the bond, a port of the bridge by itself
+#   6  R1 joins again with its rule: refused, as R2 is in hardware, or the rule acts on R1 only
 #      where the driver refuses rules on a member, R1 gets its rule in 5, and 2 to 4 are left out
 #   7  a rule on the bond itself: refused, or it acts on both members        8  all deleted
 #   9  a rule on R2 with a MAC and an IPv4 address: refused, or it acts on R2 only. A switch may have the real port in some
 #      rules only: RTL838x has no room for it next to these two keys
 #   10 R2 leaves the bond, gets that rule and joins again: refused, as R1 is in hardware, or the rule acts on R2 only. That
 #      the driver keeps R1 in hardware and R2 in software does not show here, look for "Offloading not supported"
-#   11 R2 joins the empty bond first, then R1
+#   11 R2 joins the empty bond first, then R1: refused, or both in the switch, or both with the CPU. "ip" prints a warning for a
+#      port that the driver leaves to the CPU
 #   12 a rule on R2 for an IPv6 destination, 13 for an IPv6 source and destination: refused, or it acts on R2 only
 #
 # Usage: bash tc-flower-lag.sh <r1> <p1> <r2> <p2> <r3> <p3>
@@ -138,12 +140,19 @@ ip link set "$R1" nomaster; ip link set "$R1" master $BR; ip link set "$R1" up; 
 probe "5. $R1 left the bond" "0 $N $N / $INTO2"
 
 ip link set "$R1" nomaster; ip link set "$R1" down
-ip link set "$R1" master $BOND || { echo "ABORT: $R1 does not join the bond again"; exit 1; }
-ip link set "$R1" up; wait_link
-probe "6. $R1 joined again" "0 $N $N / $INTO2"
+X1=0
+if ip link set "$R1" master $BOND 2>"$T/err"; then
+	ip link set "$R1" up; wait_link
+	probe "6. $R1 joined again" "0 $N $N / $INTO2"
+else
+	PASS=$((PASS + 1)); echo "PASS: 6. $R1 may not join $R2 with that rule: $(head -1 "$T/err" | cut -c1-90)"
+	tc filter del dev "$R1" ingress 2>/dev/null; X1=$N
+	ip link set "$R1" master $BOND || { echo "ABORT: $R1 does not join the bond without a rule either"; exit 1; }
+	ip link set "$R1" up; wait_link
+fi
 
 if tc qdisc add dev $BOND clsact 2>"$T/err" && drop $BOND $Z; then
-	probe "7. Z dropped on the bond" "0 $N 0 / ${INTO2% *} 0"
+	probe "7. Z dropped on the bond" "$X1 $N 0 / ${INTO2% *} 0"
 	tc qdisc del dev $BOND clsact
 else
 	echo "NOTE: 7. no rule on the bond itself: $(head -1 "$T/err" | cut -c1-90)"
@@ -170,11 +179,23 @@ else
 fi
 
 ip link set "$R1" nomaster; ip link set "$R1" down
-for p in "$R2" "$R1"; do
-	ip link set "$p" master $BOND || { echo "ABORT: $p does not join the empty bond, $R2 first"; exit 1; }
-done
+: >"$T/r2"
+if ! ip link set "$R2" master $BOND 2>"$T/err"; then
+	PASS=$((PASS + 1)); echo "PASS: 11. $R2 may not join the empty bond with that rule: $(head -1 "$T/err" | cut -c1-90)"
+	tc filter del dev "$R2" ingress 2>/dev/null
+	ip link set "$R2" master $BOND || { echo "ABORT: $R2 does not join the empty bond without a rule either"; exit 1; }
+else
+	echo "$R2" >"$T/r2"; cp "$T/err" "$T/err2"
+fi
+ip link set "$R1" master $BOND 2>"$T/err" || { echo "ABORT: $R1 does not join the bond, $R2 first"; exit 1; }
 for p in "$R1" "$R2"; do ip link set "$p" up; done; wait_link
-probe "11. $R2 joined first, with that rule, then $R1" "$WANT"
+if [ -s "$T/r2" ]; then
+	if [ "$(grep -l Warning "$T/err" "$T/err2" | wc -l)" -eq 1 ]; then
+		FAIL=$((FAIL + 1)); echo "FAIL: 11. $R2 joined first, with that rule, then $R1: one of them is in the switch, the other is not"
+	else
+		probe "11. $R2 joined first, with that rule, then $R1" "$WANT"
+	fi
+fi
 
 tc filter del dev "$R2" ingress 2>/dev/null
 for c in 12 13; do
