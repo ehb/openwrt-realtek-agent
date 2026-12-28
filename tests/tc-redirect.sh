@@ -9,6 +9,7 @@
 # nothing to the target. If the driver takes none of them there is nothing to judge, and they are listed as SKIP.
 # "Unchanged" includes the VLAN tag, also where the target sends that VLAN in another way, or changes how after the rule was
 # made. 3c to 3e, 4h, 4i and 7 change the bridge while the rule stands, 3e with frames on their way.
+# 9a to 9d do the same with a bond: whether a port may get redirected frames can change when it joins one.
 # 3f and 3g use a rule for an IPv6 address after such a change. It may take two entries, one of them for the port: a driver
 # that writes only half of it again redirects the frames of all ports, here those that come in through the target itself.
 # 8 is about congestion: bursts to a port with 10 Mbit/s, which a switch buffers when it forwards. RTL838x makes no copies
@@ -40,7 +41,7 @@ for p in "$H1" "$S1" "$S2" "$H2"; do
 	[ ! -e "/sys/class/net/$p/master" ] || { echo "ABORT: $p is in a bridge"; exit 1; }
 done
 
-BR=br_tcr
+BR=br_tcr; BOND=bo_tcr
 M=02:00:00:00:0d:0d	# where the frames want to go
 SKIP=skip_sw; [ -n "${NOHW:-}" ] && SKIP=skip_hw
 T=$(mktemp -d); TD=; TD1=
@@ -56,6 +57,7 @@ cleanup() {
 	for n in 1 2; do ip netns del tcr_$n 2>/dev/null; done
 	netns_wait "$H1" "$H2"
 	for p in "$S1" "$S2"; do ip link set "$p" nomaster 2>/dev/null; done
+	ip link del $BOND 2>/dev/null
 	ip link del $BR 2>/dev/null
 	link_restore "$H1" "$S1" "$S2" "$H2"
 	ip link set "$S1" promisc off 2>/dev/null
@@ -131,6 +133,18 @@ join() {	# <port> ...
 	for p in "$@"; do ip link set "$p" master $BR; ip link set "$p" up; done
 	case " $* " in *" $S1 "*) bridge fdb replace $M dev "$S1" master static; bridge fdb replace $M dev "$S1" master static vlan 100 2>/dev/null ;; esac
 	sleep 0.5	# forwarding on both
+}
+into_bond() {
+	ip link set "$1" nomaster; ip link set "$1" down
+	ip link set "$1" master $BOND && ip link set "$1" up && ip link set $BOND up || { echo "ABORT: $1 not in the bond"; exit 1; }
+	linked "$S1" "$S2" "tcr_1:$H1" "tcr_2:$H2" || { echo "ABORT: no link in the bond"; exit 1; }
+	join $BOND
+	[ "$1" != "$S1" ] || bridge fdb replace $M dev $BOND master static	# or the bridge floods the frame to the target
+	sleep 0.5	# miimon
+}
+out_of_bond() {
+	ip link set $BOND nomaster; ip link set "$1" nomaster; join "$1"
+	linked "$S1" "$S2" "tcr_1:$H1" "tcr_2:$H2" || { echo "ABORT: no link after the bond"; exit 1; }
 }
 new_bridge() {	# <vlan_filtering>
 	for p in "$S1" "$S2"; do ip link set "$p" nomaster 2>/dev/null; done
@@ -238,6 +252,18 @@ if rule redirect; then
 	join "$S1"
 	try "7a. and joined it again" - keep
 fi
+# A bond takes a port only while that is down and in no bridge. One member: whatever a driver does with the frame, it has one way
+new_bridge 0; join "$S1" "$S2"
+if rule redirect && ip link add $BOND type bond mode balance-xor miimon 100 2>/dev/null; then
+	into_bond "$S2"; try "9a. the target joined a bond after the rule was made" - keep
+	out_of_bond "$S2"; try "9b. and left it again" - keep
+	into_bond "$S1"; try "9c. the port itself joined a bond" - keep
+	out_of_bond "$S1"; try "9d. and left it again" - keep
+	ip link del $BOND
+else
+	echo "NOTE: 9. bond: left out, no rule or no kmod-bonding"
+fi
+new_bridge 0; join "$S1" "$S2"
 if rule redirect && slow; then
 	burst "8a. a burst" 60
 	isolated on
