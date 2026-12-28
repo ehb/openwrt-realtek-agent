@@ -60,6 +60,14 @@ configuration in flash keeps their ports out of it.
 
 ## A new test case: veth first
 
+Whoever works on a red test often finds that it does not cover everything the chip can do. Add the missing cases first and open a pull
+request here, before the one for the driver: then everybody measures with the same test.
+
+1. See whether the case fits into an existing test. A new test starts as a copy of a similar one. `bridge-bad-source.sh` is short and has
+   all the parts: checks of the ports, cleanup, a control case, and verdicts in the format described above.
+2. Enter a new test in `list()` of `run-all.sh`, with the number of loops it needs, and in the table below.
+3. Say in the pull request what you saw: green on veth, red or green on plain main and on which family, green with the fix if there is one.
+
 Source `lib.sh` and call `need_link <port> <namespace>:<port> ...` with **all** cable ends once the far ends are in their
 namespaces. A switch port shows its old link for up to a second after the far end moved, so its own `carrier` is not enough.
 A test that changes the speed or the flow control of a port calls `link_save` before and `link_restore` in its cleanup.
