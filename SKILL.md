@@ -23,7 +23,8 @@ after a reboot, and a flash without a way back (`device-and-agents.md`).
 Not announced anywhere, but the code merged since December 2026 shows it. New code should fit in:
 
 - **One module per topic:** `otto_l2`, `otto_vlan`, `otto_lag`, `otto_pie`, `otto_qos` and so on. `otto_dsa.c` only connects them to DSA.
-- **Each module has a `struct otto_<topic>_cfg`,** one per family next to its functions, and `struct otto_dsa_cfg` ties them together.
+- **A module that differs between the families has a `struct otto_<topic>_cfg`,** one per family next to its functions, and
+  `struct otto_dsa_cfg` ties them together.
   What only one family does is `static` in its module and called through that struct. The code around it does not know the chip.
   L3 is the last one that still finds its struct by itself.
 - **Two kinds of hardware for one job are two files below a common one.** L3 is next (openwrt/openwrt#28045, open): `otto_l3.c` keeps the
@@ -58,8 +59,8 @@ Where a review says something else, the review wins.
 - **Names:** `otto_<module>_` for files, types and functions of the DSA driver (`otto_mac_set_eee()`), `otto_dsa_` for what belongs to no
   module, `rteth_` in the ethernet driver. Then the family, `_838x_`, or `_83xx_` for two of them, none if the function would work on
   the others as it is. Registers keep their name from the SDK.
-- No forward declaration (move the function up in a commit of its own), no helper for a few lines with one caller, nothing left
-  that speaks of the old way.
+- What the maintainers ask for in reviews: no forward declaration (move the function up in a commit of its own), no helper for a few
+  lines with one caller, nothing left that speaks of the old way.
 - **Comments:** none that repeats the code or tells its history, one where the code looks wrong on purpose or falls short of what
   it promises.
 - Style checkpatch misses: local variables longest first, one line per type (`scripts/decl-order.py`); register fields
@@ -84,7 +85,8 @@ Where a review says something else, the review wins.
   do not cover the area, the hardening kernel only when something points at it.
 - Prove a fix right after a cold boot: earlier tests leave tables filled that the driver never writes.
 - Throughput differs by 5-8 % between boots: compare in one boot, with a runtime switch.
-- **A free test device answers questions.** Measure instead of guessing or asking; only design decisions go to the human.
+- **A free test device answers questions.** Measure instead of guessing or asking. What goes to the human: design decisions, and
+  flashing or rebooting a device that you were not given for that.
 - Builds, flashing and test runs go to scripts that run in the background, or to one agent on a cheaper model if you can start one. It
   reports raw results. Judgment, code and texts stay in the main session.
 

@@ -196,7 +196,7 @@ tests of that area are enough, no kernel selftests.
   known `fs_reclaim`/`f->sem` one: for test kernels `lockdep_set_novalidate_class(&f->sem)` in `jffs2_i_init_once()`.
 - Also the kernel's: u64_stats in `tcf_action_update_stats` and in macvlan on 32 bit. Anything else in the driver is a
   bug.
-- A watchdog reset without an oops is a hang and takes dmesg with it: log the serial console.
+- A watchdog reset without an oops takes dmesg with it: log the serial console. It shows whether it was a hang or a flood of messages.
 
 ## Measuring throughput
 

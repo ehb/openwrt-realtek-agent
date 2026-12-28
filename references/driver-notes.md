@@ -140,7 +140,8 @@
 
 ## C details reviewers and compilers catch
 
-- `regmap_set_bits()`/`regmap_clear_bits()` instead of `regmap_update_bits()` with the same mask; the driver's enums
+- `regmap_set_bits()`/`regmap_clear_bits()` instead of `regmap_update_bits()` with the same mask, but plain `regmap_write()` for
+  status bits that a write clears; the driver's enums
   (`enum otto_l2_action`) instead of local defines; no defines left that nobody uses.
 - Guard switchdev callbacks with their change mask (`flags.mask` in `port_bridge_flags()`).
 - A timer that xmit arms under the queue lock reads the ring under that lock too: on SMP a lockless check misses the
