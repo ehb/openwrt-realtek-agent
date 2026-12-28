@@ -18,6 +18,7 @@
 #   10 R2 leaves the bond, gets that rule and joins again: refused, as R1 is in hardware, or the rule acts on R2 only. That
 #      the driver keeps R1 in hardware and R2 in software does not show here, look for "Offloading not supported"
 #   11 R2 joins the empty bond first, then R1
+#   12 a rule on R2 for an IPv6 destination, 13 for an IPv6 source and destination: refused, or it acts on R2 only
 #
 # Usage: bash tc-flower-lag.sh <r1> <p1> <r2> <p2> <r3> <p3>
 #   NOHW=1: rules without skip_sw (reference run on veth pairs)
@@ -64,22 +65,24 @@ trap cleanup EXIT
 trap "exit 130" INT TERM
 
 wait_link() { need_link "$R1" "$R2" "$R3" "tcl_tx:$P1" "tcl_tx:$P2" "tcl_rx:$P3"; bond_ready $BOND; }
-# <name> <want>: N frames to each of X, Y and Z into both members. <want> and what is found: the copies of each at P3,
-# those into R1 first
+# <name> <want> [6]: N frames to each of X, Y and Z into both members, or to 2001:db8:5::1 to 3. <want> and what is found:
+# the copies of each at P3, those into R1 first
 probe() {
-	local got i d
+	local got i d a s=192.0.2. to="$X $Y $Z" v6=
+	[ -z "${3:-}" ] || { s=2001:db8:4:: to="2001:db8:5::1 2001:db8:5::2 2001:db8:5::3" v6=-6; }
 	: >"$T/caperr"	# the last one says "listening" as well
 	ip netns exec tcl_rx tcpdump -l -nn -i "$P3" -Q in "udp and dst port 9" >"$T/cap" 2>"$T/caperr" & TD=$!
 	cap_wait "$T/caperr"
 	for i in 1 2; do
 		d=$P1; [ $i = 2 ] && d=$P2
-		for a in $X $Y $Z; do
-			ip netns exec tcl_tx mausezahn "$d" -q -c $N -d 5m -a 02:00:00:00:0e:0$i -b $M3 -A 192.0.2.$i -B $a \
+		for a in $to; do
+			# shellcheck disable=SC2086
+			ip netns exec tcl_tx mausezahn "$d" $v6 -q -c $N -d 5m -a 02:00:00:00:0e:0$i -b $M3 -A $s$i -B $a \
 				-t udp "sp=2000,dp=9" >/dev/null 2>&1 || { echo "ABORT: mausezahn failed on $d"; exit 1; }
 		done
 	done
 	cap_end "$TD" "$T/caperr"; TD=
-	got=$(for i in 1 2; do for a in $X $Y $Z; do grep -c "192.0.2.$i.2000 > $a.9:" "$T/cap"; done; done | tr '\n' ' ')
+	got=$(for i in 1 2; do for a in $to; do grep -c "$s$i.2000 > $a.9:" "$T/cap"; done; done | tr '\n' ' ')
 	got=$(echo "$got" | awk '{print $1, $2, $3, "/", $4, $5, $6}')
 	if [ "$got" = "$2" ]; then
 		PASS=$((PASS + 1)); printf "PASS: %-58s  %s\n" "$1" "$got"
@@ -172,6 +175,19 @@ for p in "$R2" "$R1"; do
 done
 for p in "$R1" "$R2"; do ip link set "$p" up; done; wait_link
 probe "11. $R2 joined first, with that rule, then $R1" "$WANT"
+
+tc filter del dev "$R2" ingress 2>/dev/null
+for c in 12 13; do
+	src= name="an IPv6 destination"
+	[ $c = 12 ] || src="src_ip 2001:db8:4::2" name="an IPv6 source and destination"
+	# shellcheck disable=SC2086
+	if tc filter add dev "$R2" ingress pref 1 handle 1 protocol ipv6 flower $SW $src dst_ip 2001:db8:5::1 action drop 2>"$T/err"; then
+		probe "$c. $name dropped on $R2" "$WANT" 6
+	else
+		echo "NOTE: $c. no rule for $name on $R2: $(grep -v '^We have an error' "$T/err" | head -1 | cut -c1-90)"
+	fi
+	tc filter del dev "$R2" ingress 2>/dev/null
+done
 
 echo "SUMMARY: PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]
