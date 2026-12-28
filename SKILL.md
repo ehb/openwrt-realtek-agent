@@ -15,6 +15,21 @@ Aims: hardening and refactoring before new features, one solution for all SoC fa
 | `references/device-and-agents.md` | flashing, or briefing a build agent (sheet to fill in: `references/build-agent-template.md`) |
 | `tests/README.md` | running or adding our own hardware tests |
 
+## Where the driver is heading
+
+Not announced anywhere, but the code merged since December 2026 shows it. New code should fit in:
+
+- **One module per topic:** `otto_l2`, `otto_vlan`, `otto_lag`, `otto_pie`, `otto_qos` and so on. `otto_dsa.c` only connects them to DSA.
+- **Each module has a `struct otto_<topic>_cfg`,** one per family next to its functions, and `struct otto_dsa_cfg` ties them together.
+  What only one family does is `static` in its module and called through that struct. The code around it does not know the chip.
+- **Two kinds of hardware for one job are two files below a common one.** L3 is next (openwrt/openwrt#28045, open): `otto_l3.c` keeps the
+  routes of Linux, `otto_l3pie.c` writes them as PIE rules (RTL83xx), `otto_l3tab.c` into the tables of RTL93xx.
+- **A family gets a feature by filling in its struct,** not by a path of its own. RTL931x is the furthest behind: its L3 struct is empty
+  and it takes no flower rules, while the chip has routing tables and a PIE.
+
+If your patch needs a second copy or asks for the family, the struct lacks a field or a callback: add that first, in a commit of its own.
+Where a review says something else, the review wins.
+
 ## 1. Before writing code
 
 1. **Think from the chip, not from the driver.** Read the SDK for all four families. It is in the GPL source of the D-Link DMS-1250,
