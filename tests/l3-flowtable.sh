@@ -190,8 +190,8 @@ if [ -z "${NOHW:-}" ]; then
 	[ -n "$DL" ] || { echo "SKIP: no devlink parameter l3_flow_offload"; exit 0; }
 	OLD_ROUTE=$(param_get "$DL" l3_route_offload)
 	# Otherwise a route in the switch forwards what the firewall never sees
-	param l3_route_offload false || { echo "ABORT: l3_route_offload: $(head -1 "$T/err")"; exit 1; }
-	param l3_flow_offload true || { echo "ABORT: l3_flow_offload: $(head -1 "$T/err")"; exit 1; }
+	param l3_route_offload 0 || { echo "ABORT: l3_route_offload: $(head -1 "$T/err")"; exit 1; }
+	param l3_flow_offload 1 || { echo "ABORT: l3_flow_offload: $(head -1 "$T/err")"; exit 1; }
 fi
 FWD4=$(sysctl -n net.ipv4.ip_forward); sysctl -qw net.ipv4.ip_forward=1
 FWD6=$(sysctl -n net.ipv6.conf.all.forwarding); sysctl -qw net.ipv6.conf.all.forwarding=1
