@@ -21,6 +21,10 @@
 #      (Idea: plappermaul, openwrt/openwrt#27773 and #28019)
 #   9. Packets with IPv4 options (a) or a hop-by-hop header (b) are for the CPU: only Linux writes its address into a recorded route,
 #      refuses a source route or looks at a router alert.
+#  10. With rp_filter on the way in, a packet from a source that Linux would reach another way has to be dropped, also when the
+#      switch routes by itself. Before and after, and from the right source, it passes.
+#  11. A route with two next hops (a), or a group of them (b): flows go to both. A driver may leave such a route to the CPU, but
+#      not take one of the two and forget the other.
 #
 # Runs ON the switch with two cable loops: R1 <-> P1 (gateway) and R2 <-> P2 (client).
 #
@@ -88,6 +92,10 @@ cleanup() {
 	trap "" INT TERM
 	[ -n "${FWD4:-}" ] && sysctl -qw net.ipv4.ip_forward="$FWD4"
 	[ -n "${FWD6:-}" ] && sysctl -qw net.ipv6.conf.all.forwarding="$FWD6"
+	[ -n "${RPF:-}" ] && sysctl -qw net.ipv4.conf.all.rp_filter="$RPF"
+	[ -n "${HASH:-}" ] && sysctl -qw net.ipv4.fib_multipath_hash_policy="$HASH"
+	ip nexthop del id 4243 group 4241/4242 2>/dev/null; ip nexthop del id 4241 2>/dev/null; ip nexthop del id 4242 2>/dev/null
+	ip -4 route del 203.0.113.128/25 2>/dev/null || true
 	[ -n "$TD" ] && kill "$TD" 2>/dev/null
 	rm -f "$CAP" "$CAP.err"
 	[ -n "${NFT:-}" ] && nft delete table inet l3c 2>/dev/null
@@ -338,6 +346,55 @@ if command -v mausezahn >/dev/null 2>&1; then
 	check "9b. IPv6 with a hop-by-hop header" "$ok" "$n of 10 at the gateway, hlim=${hl:-none seen}, the CPU sent $dt"
 else
 	echo "SKIP: 9b. IPv6 with a hop-by-hop header: no mausezahn"
+fi
+
+# 10. rp_filter: 198.51.100.0/24 is behind the gateway, a packet from there that comes from the client is a fake
+RPF=$(sysctl -n net.ipv4.conf.all.rp_filter); sysctl -qw net.ipv4.conf.all.rp_filter=0 "net.ipv4.conf.$BR/20.rp_filter=0"
+ip -n l3c_cl addr add 198.51.100.99/32 dev lo
+from() {	# <source>: how many of 10 requests reach the gateway
+	cap_start "icmp[icmptype] = icmp-echo and src $1 and dst 203.0.113.1"
+	ip netns exec l3c_cl ping -I "$1" -c 10 -i 0.05 -W 1 203.0.113.1 >/dev/null 2>&1
+	cap_ttl "ttl" >/dev/null; grep -c "echo request" "$CAP"
+}
+route_wait -4 203.0.113.0/24
+before=$(from 198.51.100.99)
+sysctl -qw "net.ipv4.conf.$BR/20.rp_filter=1"; sleep 0.5
+during=$(from 198.51.100.99); right=$(from 192.0.20.2)
+sysctl -qw "net.ipv4.conf.$BR/20.rp_filter=0"; sleep 0.5
+route_wait -4 203.0.113.0/24
+after=$(from 198.51.100.99)
+[ "$before" -eq 10 ] && [ "$during" -eq 0 ] && [ "$right" -eq 10 ] && [ "$after" -eq 10 ] && ok=1 || ok=0
+check "10. rp_filter drops a wrong source" "$ok" "at the gateway: before=$before/10 with rp_filter=$during (want 0), right source $right/10, after=$after/10"
+
+# 11. Two next hops on two MAC addresses of the gateway
+if ip -n l3c_gw link add l3c_mv link "$P1" address 02:00:00:00:10:03 type macvlan mode bridge 2>/dev/null; then
+	ip netns exec l3c_gw sysctl -qw net.ipv4.conf.all.arp_ignore=1 net.ipv4.conf.all.arp_announce=2 net.ipv4.conf.all.rp_filter=0
+	ip -n l3c_gw addr add 198.51.100.3/32 dev l3c_mv; ip -n l3c_gw link set l3c_mv up
+	ip -n l3c_gw addr add 203.0.113.129/32 dev lo
+	HASH=$(sysctl -n net.ipv4.fib_multipath_hash_policy); sysctl -qw net.ipv4.fib_multipath_hash_policy=1	# ports count, too
+	for _ in 1 2 3; do ping -c 1 -W 1 198.51.100.3 >/dev/null && break; done
+	both() {	# <name>: 40 flows, each to one of the two
+		local a b n
+		route_wait -4 203.0.113.128/25 "rt_.*" 2
+		ip netns exec l3c_gw tcpdump -l -n -e -Q in -i "$P1" "udp dst port 4243 and dst 203.0.113.129" >"$CAP" 2>"$CAP.err" & TD=$!
+		need_cap "$CAP.err" "at the gateway"
+		ip netns exec l3c_cl bash -c 'for _ in {1..40}; do echo x >/dev/udp/203.0.113.129/4243; read -rt 0.02 <> <(:); done' 2>/dev/null
+		sleep 0.2; cap_end "$TD" "$CAP.err"; TD=
+		a=$(grep -c "> 02:00:00:00:10:02" "$CAP"); b=$(grep -c "> 02:00:00:00:10:03" "$CAP"); n=$((a + b))
+		[ "$n" -eq 40 ] && [ "$a" -ge 5 ] && [ "$b" -ge 5 ] && ok=1 || ok=0
+		check "$1" "$ok" "$n of 40 flows arrive, $a over the first and $b over the second (want 5 or more over each)"
+	}
+	ip route add 203.0.113.128/25 nexthop via 198.51.100.2 dev $BR.10 nexthop via 198.51.100.3 dev $BR.10
+	both "11a. a route with two next hops"
+	ip route del 203.0.113.128/25
+	if ip nexthop add id 4241 via 198.51.100.2 dev $BR.10 2>/dev/null && ip nexthop add id 4242 via 198.51.100.3 dev $BR.10 &&
+		ip nexthop add id 4243 group 4241/4242 && ip route add 203.0.113.128/25 nhid 4243; then
+		both "11b. a route with a group of next hops"
+	else
+		echo "SKIP: 11b. a route with a group of next hops: ip or the kernel does not know it"
+	fi
+else
+	echo "SKIP: 11. two next hops: no macvlan"
 fi
 
 echo "SUMMARY: PASS=$PASS FAIL=$FAIL"
