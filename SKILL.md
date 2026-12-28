@@ -14,6 +14,7 @@ Aims: hardening and refactoring before features, one path for all families, smal
 | `references/testing.md` | tests, measurements, register reads |
 | `references/device-and-agents.md` | flashing, RAM-boot, build agent (`build-agent-template.md`) |
 | `tests/README.md` | running or adding our tests |
+| `references/chip-support.md` | choosing what to work on: what each chip can do and the driver does not use |
 
 Three mistakes take the switch down: dumping a register range, bridging a cable loop, and flashing without recovery.
 
