@@ -23,9 +23,8 @@ Three mistakes take the switch down: dumping a register range, bridging a cable 
 - Keep one module per topic (`otto_l2`, `otto_vlan`, `otto_lag`, `otto_pie`, `otto_qos`); `otto_dsa.c` only wires them to DSA.
 - Put family code in `static` functions behind `struct otto_<topic>_cfg`, tied by `struct otto_dsa_cfg`. Only L3 finds its config
   itself and keeps those of all families in `otto_l3.c` for now.
-- Split distinct hardware designs below a common file; `openwrt/openwrt#28045` (open) splits L3 into `otto_l3.c`, `otto_l3pie.c`
-  (RTL83xx), and `otto_l3tab.c` (RTL93xx).
-- Modules never call `otto_l3_*()` themselves: they report a change through a helper in `otto_dsa.c` (as in `openwrt/openwrt#28045`), so
+- Split distinct hardware designs below a common file, as L3 is: `otto_l3.c`, `otto_l3pie.c` (RTL83xx), and `otto_l3tbl.c` (RTL93xx).
+- Modules never call `otto_l3_*()` themselves: they report a change through a helper in `otto_dsa.c` (`otto_dsa_fdb_port_changed()`), so
   that L3 can become optional.
 - Enable features by filling a family's config struct (RTL931x still lacks L3 and matching flower rules); add missing fields or
   callbacks in a separate commit first.
