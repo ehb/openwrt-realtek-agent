@@ -180,7 +180,7 @@ without arguments a script prints its usage.
 | `tc-sample.sh` | `<h1> <s1> <s2> <h2>` | `action sample` of a flower rule: how many samples psample gets, port, rate, length and bytes of each, no copy in the stack, forwarding unchanged, frames for the CPU as well, two ports at once, and that deleting ends it. Needs `socat` and `kmod-sched-act-sample` |
 | `tc-rate.sh` | 2 | Police on a port (`matchall` and flower), for one address and for broadcasts, and a root tbf: the rate, that others are not limited, that deleting ends it, and that what the chip cannot do is refused |
 | `lag-hw.sh` | 3 | Bond of the first two loops: both members used, hash policies, failover, joining and leaving, routing |
-| `lag-static-fdb.sh` | 3 | A static FDB entry on a bond that takes no unknown frames, while members go down, leave and join again, and when the entry is moved to a port and back |
+| `lag-static-fdb.sh` | 3 | A static FDB entry on a bond that takes no unknown frames, while members go down, leave and join again, when the entry is moved to a port and back, and with the same address in two VLANs |
 | `lag-multicast.sh` | 3 | A multicast group on that bond: every frame once while members fail, leave and join, and nothing once the group is deleted |
 | `port-congestion.sh` | 3 | Bursts to one port arrive while another port gets twice what it can send |
 | `qos-red.sh` | 3 | RED keeps the queue of a slow port short, and the ports without it stay as they are |
