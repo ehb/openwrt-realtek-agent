@@ -82,9 +82,9 @@ probe() {
 	got=$(for i in 1 2; do for a in $X $Y $Z; do grep -c "192.0.2.$i.2000 > $a.9:" "$T/cap"; done; done | tr '\n' ' ')
 	got=$(echo "$got" | awk '{print $1, $2, $3, "/", $4, $5, $6}')
 	if [ "$got" = "$2" ]; then
-		PASS=$((PASS + 1)); printf "PASS: %-58s %s\n" "$1" "$got"
+		PASS=$((PASS + 1)); printf "PASS: %-58s  %s\n" "$1" "$got"
 	else
-		FAIL=$((FAIL + 1)); printf "FAIL: %-58s %s\n" "$1" "$got (want $2)"
+		FAIL=$((FAIL + 1)); printf "FAIL: %-58s  %s\n" "$1" "$got (want $2)"
 	fi
 }
 drop() {	# <device> <address> [<MAC>]

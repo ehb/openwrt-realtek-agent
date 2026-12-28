@@ -250,7 +250,7 @@ awk -F';' -v seen="$T/seen" -v nohw="${NOHW:-}" '
 			if (c in bad) { f++; printf "FAIL: %-66s%s\n", c, bad[c] }
 			else if (c ~ /: refused, / && !taken && nohw == "") printf "SKIP: %s\n", c
 			else if (c ~ /: refused, /) { p++; printf "PASS: %s\n", c }
-			else { p++; printf "PASS: %-66s %d frames\n", c, n[c] }
+			else { p++; printf "PASS: %-66s  %d frames\n", c, n[c] }
 		}
 		printf "SUMMARY: PASS=%d FAIL=%d\n", p, f
 		exit f > 0

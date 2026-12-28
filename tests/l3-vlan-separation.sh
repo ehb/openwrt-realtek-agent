@@ -65,9 +65,9 @@ check() {	# <name> <want: all|hw|none>; the echo requests the gateway received d
 	esac
 	[ "$SENT" -ge "$N" ] || ok=0	# nothing arrived because nothing was sent
 	if [ "$ok" = 1 ]; then
-		PASS=$((PASS + 1)); printf "PASS: %-62s %s\n" "$name" "gw=$GOT/$N sent=$SENT cpu_tx=$CPU (want $want)"
+		PASS=$((PASS + 1)); printf "PASS: %-62s  %s\n" "$name" "gw=$GOT/$N sent=$SENT cpu_tx=$CPU (want $want)"
 	else
-		FAIL=$((FAIL + 1)); printf "FAIL: %-62s %s\n" "$name" "gw=$GOT/$N sent=$SENT cpu_tx=$CPU (want $want)"
+		FAIL=$((FAIL + 1)); printf "FAIL: %-62s  %s\n" "$name" "gw=$GOT/$N sent=$SENT cpu_tx=$CPU (want $want)"
 	fi
 	if [ -n "${DUMP:-}" ]; then
 		grep -E '203\.0\.113' /sys/kernel/debug/realtek_otto_l3/routes 2>/dev/null | sed 's/^/   pie: /'

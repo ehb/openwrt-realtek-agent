@@ -59,9 +59,9 @@ RMAC=$(cat "/sys/class/net/$R1/address")
 
 check() {	# <name> <ok> <detail>
 	if [ "$2" = 1 ]; then
-		PASS=$((PASS + 1)); printf "PASS: %-58s %s\n" "$1" "$3"
+		PASS=$((PASS + 1)); printf "PASS: %-58s  %s\n" "$1" "$3"
 	else
-		FAIL=$((FAIL + 1)); printf "FAIL: %-58s %s\n" "$1" "$3"
+		FAIL=$((FAIL + 1)); printf "FAIL: %-58s  %s\n" "$1" "$3"
 	fi
 }
 param() { devlink dev param set "$DL" name "$1" value "$2" cmode runtime 2>"$T/err"; }

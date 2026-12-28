@@ -500,7 +500,7 @@ awk -F';' 'FILENAME == ARGV[1] {split($0, x, " "); seen[x[1]] = x[2]; next}
 	 if ($4 ~ /^bad/) {bad[$2] = bad[$2] ", " $3 ": " $4; next}
 	 g = seen[$1] + 0
 	 if (g != $4) bad[$2] = bad[$2] ", " $3 ": " (g ? "arrived" (g > 1 ? " " g " times" : "") : "lost")}
-	END {for (i = 1; i <= k; i++) {c = order[i]; if (c in bad) {f++; printf "FAIL: %-34s %s\n", c, substr(bad[c], 3)} else {p++; printf "PASS: %s\n", c}}
+	END {for (i = 1; i <= k; i++) {c = order[i]; if (c in bad) {f++; printf "FAIL: %-34s  %s\n", c, substr(bad[c], 3)} else {p++; printf "PASS: %s\n", c}}
 	 printf "SUMMARY: PASS=%d FAIL=%d\n", p, f; exit f > 0}' "$T/seen" "$T/expect" >"$T/all"; rc=$?
 grep -v "^SUMMARY" "$T/all"
 sed 's/^/NOTE: /' "$T/notes"

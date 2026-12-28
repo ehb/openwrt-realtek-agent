@@ -120,8 +120,8 @@ check() {	# <name> <all|none> <first> <last> of the VLANs that send() just sent 
 			printf "%d %d of %d VLANs routed", bad, got, b - a + 1
 			if (bad) printf ", wrong (number:frames of %d)%s%s", rounds, l, (bad > 5 ? " .." : "")
 		}' "$W/seen")
-	if [ "${r%% *}" = 0 ]; then PASS=$((PASS + 1)); printf 'PASS: %-58s %s\n' "$1" "${r#* }"
-	else FAIL=$((FAIL + 1)); printf 'FAIL: %-58s %s\n' "$1" "${r#* }"; fi
+	if [ "${r%% *}" = 0 ]; then PASS=$((PASS + 1)); printf 'PASS: %-58s  %s\n' "$1" "${r#* }"
+	else FAIL=$((FAIL + 1)); printf 'FAIL: %-58s  %s\n' "$1" "${r#* }"; fi
 }
 
 share() {	# <VLANs that are routed>: how many of them the switch did

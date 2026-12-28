@@ -141,9 +141,9 @@ shown() {	# <when>: M is only known in VLAN 1, the switch's own VIDs do not show
 }
 result() {	# <name> <failed checks> <of>
 	if [ -z "$2" ]; then
-		PASS=$((PASS + 1)); printf "PASS: %-58s %s\n" "$1" "$3 checks"
+		PASS=$((PASS + 1)); printf "PASS: %-58s  %s\n" "$1" "$3 checks"
 	else
-		FAIL=$((FAIL + 1)); printf "FAIL: %-58s %s\n" "$1" "$(printf "$2" | wc -l) of $3 checks failed"
+		FAIL=$((FAIL + 1)); printf "FAIL: %-58s  %s\n" "$1" "$(printf "$2" | wc -l) of $3 checks failed"
 		printf "$2"
 	fi
 }

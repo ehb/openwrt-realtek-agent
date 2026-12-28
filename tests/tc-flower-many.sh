@@ -103,11 +103,11 @@ compare() {
 		{t++; g = n[$1] + 0; if (g == $2) next; bad++; if (bad <= 5) l = l " " $1 (g > $2 ? ($2 ? " twice" : " got through") : " lost")}
 		END {print bad + 0, t + 0, l}' "$T/got" "$T/want")
 	if [ "${r%% *}" = 0 ]; then
-		PASS=$((PASS + 1)); printf "PASS: %-58s %s\n" "$1" "$2"
+		PASS=$((PASS + 1)); printf "PASS: %-58s  %s\n" "$1" "$2"
 	else
 		# shellcheck disable=SC2086
 		set -- "$1" "$2" $r
-		FAIL=$((FAIL + 1)); printf "FAIL: %-58s %s\n" "$1" "$2; $3 of $4 addresses wrong:"
+		FAIL=$((FAIL + 1)); printf "FAIL: %-58s  %s\n" "$1" "$2; $3 of $4 addresses wrong:"
 		shift 4; echo "      - $*"
 	fi
 }
@@ -204,9 +204,9 @@ sleep 0.2; cap_end "$TD" "$T/caperr"; TD=
 got=$(grep -c "> 198.18.0.1.9" "$T/cap"); left=$(taken | wc -l)
 what="$got of $s frames got through while $(wc -l <"$T/batch") rules went"
 if [ "$got" = 0 ] && [ "$s" -gt 0 ] && [ "$left" = 1 ]; then
-	PASS=$((PASS + 1)); printf "PASS: %-58s %s\n" "F4. one rule drops while all others are deleted" "$what"
+	PASS=$((PASS + 1)); printf "PASS: %-58s  %s\n" "F4. one rule drops while all others are deleted" "$what"
 else
-	FAIL=$((FAIL + 1)); printf "FAIL: %-58s %s\n" "F4. one rule drops while all others are deleted" "$what, $left left"
+	FAIL=$((FAIL + 1)); printf "FAIL: %-58s  %s\n" "F4. one rule drops while all others are deleted" "$what, $left left"
 fi
 
 tc filter del dev "$S1" ingress
@@ -266,7 +266,7 @@ if [ "$have" = 4 ]; then
 	compare "X2. the one for all frames deleted" "32 addresses"
 else
 	FAIL=$((FAIL + 1))
-	printf "FAIL: %-58s %s\n" "X1. IPv4, IPv6, all frames, IPv4" "only $have of 4 rules taken: $(grep -v '^We have an error\|^Command failed' "$T/err" | head -1 | cut -c1-90)"
+	printf "FAIL: %-58s  %s\n" "X1. IPv4, IPv6, all frames, IPv4" "only $have of 4 rules taken: $(grep -v '^We have an error\|^Command failed' "$T/err" | head -1 | cut -c1-90)"
 fi
 
 # --- S: the first rules and 128 others fill a block, so that a later rule for the same frame goes to another one. The first
@@ -313,9 +313,9 @@ read -r a b l < <(tc -s filter show dev "$S1" ingress | awk '
 if ! awk '$1 > 3000 {f = 1} END {exit !f}' "$T/taken"; then
 	echo "SKIP: S5. no later rule was taken"
 elif [ "$a" -gt 0 ] && [ "$b" = 0 ]; then
-	PASS=$((PASS + 1)); printf "PASS: %-58s %s\n" "S5. only the first rule counts the frame" "$a of the first have"
+	PASS=$((PASS + 1)); printf "PASS: %-58s  %s\n" "S5. only the first rule counts the frame" "$a of the first have"
 else
-	FAIL=$((FAIL + 1)); printf "FAIL: %-58s %s\n" "S5. only the first rule counts the frame" "$a of the first have, and $b later ones, of address $l"
+	FAIL=$((FAIL + 1)); printf "FAIL: %-58s  %s\n" "S5. only the first rule counts the frame" "$a of the first have, and $b later ones, of address $l"
 fi
 
 # --- P: IPv6 prefixes that overlap in 2001:db8:2::/122, for a third of the rules also the source, for another third one that
@@ -380,9 +380,9 @@ else
 	got=$(grep -c "> 2001:db8:2::1.9" "$T/cap")
 	what="$got of $s frames got through while $((most - 1)) rules came and went five times"
 	if [ "$got" = 0 ] && [ "$s" -gt 0 ] && [ "$most" -gt 1 ]; then
-		PASS=$((PASS + 1)); printf "PASS: %-58s %s\n" "P4. one rule drops behind pairs that come and go" "$what"
+		PASS=$((PASS + 1)); printf "PASS: %-58s  %s\n" "P4. one rule drops behind pairs that come and go" "$what"
 	else
-		FAIL=$((FAIL + 1)); printf "FAIL: %-58s %s\n" "P4. one rule drops behind pairs that come and go" "$what"
+		FAIL=$((FAIL + 1)); printf "FAIL: %-58s  %s\n" "P4. one rule drops behind pairs that come and go" "$what"
 	fi
 fi
 

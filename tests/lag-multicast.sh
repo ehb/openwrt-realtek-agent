@@ -115,7 +115,7 @@ expect() {
 	[ "${3:-}" != "$P1" ] || [ "$N1" = 0 ] || ok=0
 	[ "${3:-}" != "$P2" ] || [ "$N2" = 0 ] || ok=0
 	if [ $ok = 1 ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); fi
-	printf "%s: %-58s %s=%d %s=%d, want %d in all%s\n" "$([ $ok = 1 ] && echo PASS || echo FAIL)" "$1" \
+	printf "%s: %-58s  %s=%d %s=%d, want %d in all%s\n" "$([ $ok = 1 ] && echo PASS || echo FAIL)" "$1" \
 		"$P1" "$N1" "$P2" "$N2" $((FLOWS * $2)) "$([ "$ODD" = 0 ] || echo ", $ODD of $FLOWS senders wrong")"
 }
 

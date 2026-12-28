@@ -77,11 +77,11 @@ check() {
 		END {print m + 0, w + 0, o + 0, t + 0}' "$T/got" "$2")
 	read -r miss twice other all <<<"$r"
 	if [ "$all" -gt 0 ] && [ $((miss + twice + other)) = 0 ]; then
-		PASS=$((PASS + 1)); printf "PASS: %-52s %s\n" "$1" "all $all, each once"
+		PASS=$((PASS + 1)); printf "PASS: %-52s  %s\n" "$1" "all $all, each once"
 	elif [ -n "${3:-}" ] && [ "$miss" = "$all" ]; then
-		printf "NOTE: %-52s %s\n" "$1" "the driver lists none of $all"
+		printf "NOTE: %-52s  %s\n" "$1" "the driver lists none of $all"
 	else
-		FAIL=$((FAIL + 1)); printf "FAIL: %-52s %s\n" "$1" "of $all: $miss missing, $twice more than once, $other on another port"
+		FAIL=$((FAIL + 1)); printf "FAIL: %-52s  %s\n" "$1" "of $all: $miss missing, $twice more than once, $other on another port"
 	fi
 }
 # <add|del> <port> <third byte> <n> [<seconds>]: static addresses; those the switch has go to $T/want.<port>

@@ -221,8 +221,8 @@ awk -F';' -v seen="$T/seen" -v cases="$T/cases" '
 	END {
 		while ((getline c < cases) > 0) {
 			if (!(c in n)) continue
-			if (c in bad) { f++; k = gsub(/\n/, "\n", bad[c]); printf "FAIL: %-58s %d wrong\n%s", c, k, bad[c] }
-			else { p++; printf "PASS: %-58s %d frames\n", c, n[c] }
+			if (c in bad) { f++; k = gsub(/\n/, "\n", bad[c]); printf "FAIL: %-58s  %d wrong\n%s", c, k, bad[c] }
+			else { p++; printf "PASS: %-58s  %d frames\n", c, n[c] }
 		}
 		printf "SUMMARY: PASS=%d FAIL=%d\n", p, f
 		exit f > 0

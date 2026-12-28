@@ -56,9 +56,9 @@ run() {	# <case> <prefix> <kind> <name>
 	ip link del "$dev" & pid=$!
 	for i in $(seq 1 50); do kill -0 $pid 2>/dev/null || { ok=1; break; }; sleep 0.1; done
 	if [ $ok = 1 ]; then
-		PASS=$((PASS + 1)); printf "PASS: %-58s %s\n" "$1. $4" "$flag"
+		PASS=$((PASS + 1)); printf "PASS: %-58s  %s\n" "$1. $4" "$flag"
 	else
-		FAIL=$((FAIL + 1)); HELD=$((HELD + 1)); printf "FAIL: %-58s %s\n" "$1. $4" "its device cannot be deleted, $flag"
+		FAIL=$((FAIL + 1)); HELD=$((HELD + 1)); printf "FAIL: %-58s  %s\n" "$1. $4" "its device cannot be deleted, $flag"
 	fi
 }
 

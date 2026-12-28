@@ -62,9 +62,9 @@ P1MAC=$(cat "/sys/class/net/$P1/address"); P2MAC=$(cat "/sys/class/net/$P2/addre
 check() {
 	local name=$1 ok=$2 detail=${3:-}
 	if [ "$ok" = 1 ]; then
-		PASS=$((PASS + 1)); printf "PASS: %-58s %s\n" "$name" "$detail"
+		PASS=$((PASS + 1)); printf "PASS: %-58s  %s\n" "$name" "$detail"
 	else
-		FAIL=$((FAIL + 1)); printf "FAIL: %-58s %s\n" "$name" "$detail"
+		FAIL=$((FAIL + 1)); printf "FAIL: %-58s  %s\n" "$name" "$detail"
 	fi
 	if [ -n "${DUMP:-}" ]; then
 		grep -E '203\.0\.113' /sys/kernel/debug/realtek_otto_l3/routes 2>/dev/null | sed 's/^/   pie: /'

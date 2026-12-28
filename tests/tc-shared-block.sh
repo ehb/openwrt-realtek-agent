@@ -64,9 +64,9 @@ trap "exit 130" INT TERM
 
 check() {	# <name> <ok> <detail>
 	if [ "$2" = 1 ]; then
-		PASS=$((PASS + 1)); printf "PASS: %-58s %s\n" "$1" "$3"
+		PASS=$((PASS + 1)); printf "PASS: %-58s  %s\n" "$1" "$3"
 	else
-		FAIL=$((FAIL + 1)); printf "FAIL: %-58s %s\n" "$1" "$3"
+		FAIL=$((FAIL + 1)); printf "FAIL: %-58s  %s\n" "$1" "$3"
 	fi
 }
 reason() { grep -v '^We have an error' "$T/err" | grep . | head -1 | cut -c1-70; }

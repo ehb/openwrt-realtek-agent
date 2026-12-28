@@ -51,10 +51,10 @@ check() {
 	local name=$1 ok=$2 detail=${3:-}
 	if [ "$ok" = 1 ]; then
 		PASS=$((PASS + 1))
-		printf "PASS: %-56s %s\n" "$name" "$detail"
+		printf "PASS: %-56s  %s\n" "$name" "$detail"
 	else
 		FAIL=$((FAIL + 1))
-		printf "FAIL: %-56s %s\n" "$name" "$detail"
+		printf "FAIL: %-56s  %s\n" "$name" "$detail"
 	fi
 	# DUMP=1: the driver's view after every check (rtl_otto debugfs)
 	if [ -n "${DUMP:-}" ]; then

@@ -277,7 +277,7 @@ awk -F';' -v t="$T" -v fail="$AGAIN" -v if1="$(cat "/sys/class/net/$S1/ifindex")
 		if (more) say(more " frames " ($10 ? "more than once" : "at the other host"))
 		if (total < $6 || total > $7) say("expected " ($6 == $7 ? $6 : $6 " to " $7) " samples")
 		if (bad == "") pass++; else fail++
-		printf "%s: %-47s %4d frames, %3d samples%s\n", bad == "" ? "PASS" : "FAIL", name, frames, total, bad
+		printf "%s: %-47s  %4d frames, %3d samples%s\n", bad == "" ? "PASS" : "FAIL", name, frames, total, bad
 	}
 	END {
 		if (ended) exit 1

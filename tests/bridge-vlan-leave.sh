@@ -52,7 +52,7 @@ trap cleanup EXIT
 trap "exit 130" INT TERM
 
 check() {	# <name> <ok> <detail>
-	if [ "$2" = 1 ]; then PASS=$((PASS + 1)); printf "PASS: %-52s %s\n" "$1" "$3"; else FAIL=$((FAIL + 1)); printf "FAIL: %-52s %s\n" "$1" "$3"; fi
+	if [ "$2" = 1 ]; then PASS=$((PASS + 1)); printf "PASS: %-52s  %s\n" "$1" "$3"; else FAIL=$((FAIL + 1)); printf "FAIL: %-52s  %s\n" "$1" "$3"; fi
 }
 # The table of the switch is what the driver dumps, those lines end in "self". Without a switch: the bridge
 fdb() { if [ -n "${NOHW:-}" ]; then bridge fdb show br $BR | grep " dev $S1 "; else bridge fdb show dev "$S1" | grep -w self; fi; }

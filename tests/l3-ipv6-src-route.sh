@@ -28,9 +28,9 @@ DEL=
 
 check() {	# <name> <ok> [<detail>]
 	if [ "$2" = 1 ]; then
-		PASS=$((PASS + 1)); printf "PASS: %-62s %s\n" "$1" "${3:-}"
+		PASS=$((PASS + 1)); printf "PASS: %-62s  %s\n" "$1" "${3:-}"
 	else
-		FAIL=$((FAIL + 1)); printf "FAIL: %-62s %s\n" "$1" "${3:-}"
+		FAIL=$((FAIL + 1)); printf "FAIL: %-62s  %s\n" "$1" "${3:-}"
 	fi
 }
 

@@ -42,6 +42,11 @@ script that waits for a run looks for that file. Run it without and with your pa
 what is red on your family anyway does not get in the way. Post the whole output: it names the tests, the SoC and the
 OpenWrt revision. All tests with three loops take about an hour and a half on an RTL8380M.
 
+For scripts, the log directory holds `info` (device, revision, ports and start, as `NAME='value'`), `results` (one line per finished
+test, the last columns as in the table) and per test `.txt`, `.dmesg` and `.left`. In a `.txt`, `PASS: ` and `FAIL: ` are followed by the
+name of the case and, after two spaces or more, by what was measured. With the same ports the names are the same in every run. Failed
+checks follow below their case, each with six spaces and a dash in front. `SKIP: `, `NOTE: ` and `ABORT: ` are followed by plain text.
+
 `regs.sh` prints a fixed list of settings of the switch, with their names from the SDK: what the driver never writes keeps the value it
 had after power-on or from the boot loader, and that differs between devices. It only reads, no counters and no MAC addresses. Run it right
 after a cold boot and once more after the tests, and post the first output with your results.
@@ -156,7 +161,7 @@ without arguments a script prints its usage.
 | `tc-vs-l3.sh` | 2 | tc flower against routes: drop and trap win whichever came first, counters start at 0, `pref` order, full tables |
 | `tc-flower.sh` | 2 | Every key of a tc flower rule matches what it says and nothing else; pass, trap, mirror and the counter |
 | `tc-flower-lag.sh` | 3 | A tc flower rule on a member of a bond acts on that member only, also after it lost its link, left and joined again |
-| `tc-flower-many.sh` | 2 | tc flower rules until the table is full, deleted and added again; overlapping ones in random order: `pref` decides, never the order of adding; rules for IPv4, IPv6 and all frames on one port; a later rule for the same frame when the first block is full |
+| `tc-flower-many.sh` | 2 | tc flower rules until the table is full, deleted and added again; overlapping ones in random order, for IPv6 also with both addresses: `pref` decides, never the order of adding; rules for IPv4, IPv6 and all frames on one port; a later rule for the same frame when the first block is full |
 | `nft-order.sh` | `<h1> <s1> <s2> <h2>` | Rules nft offloads (`flags offload`) act in the order of their chain, also when they come in several transactions, and match tagged frames too. Needs `kmod-nft-netdev` |
 | `tc-mirror.sh` | `<h1> <s1> <s2> <h2> <s3> <h3>` | Port mirror (`matchall`, `mirred egress mirror`): received, sent and CPU frames, both directions, two ports to one, and what is left once a rule is deleted |
 | `tc-redirect.sh` | `<h1> <s1> <s2> <h2>` | `mirred egress redirect` and `mirror` of a flower rule between two ports in one bridge, in two, in none, isolated, and in VLANs the target is not in: the frame arrives once and unchanged, also while the ports join, leave or get isolated, or the driver leaves the rule to Linux |

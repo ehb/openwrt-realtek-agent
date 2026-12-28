@@ -61,7 +61,7 @@ trap cleanup EXIT
 trap "exit 130" INT TERM
 
 check() {	# <name> <ok> <detail>
-	if [ "$2" = 1 ]; then PASS=$((PASS + 1)); printf "PASS: %-58s %s\n" "$1" "$3"; else FAIL=$((FAIL + 1)); printf "FAIL: %-58s %s\n" "$1" "$3"; fi
+	if [ "$2" = 1 ]; then PASS=$((PASS + 1)); printf "PASS: %-58s  %s\n" "$1" "$3"; else FAIL=$((FAIL + 1)); printf "FAIL: %-58s  %s\n" "$1" "$3"; fi
 }
 
 echo "# port-pause on $S1-$H1 / $S2-$H2 ($(uname -r), $(date '+%F %T'))"

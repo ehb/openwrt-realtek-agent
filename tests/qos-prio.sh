@@ -91,8 +91,8 @@ share() {	# <stream A> <stream B>: sets A to its share in percent, and RATE to b
 	[ $((a + b)) -gt 0 ] && A=$((100 * a / (a + b)))
 }
 result() {	# <name> <ok>
-	if [ "$2" = 1 ]; then PASS=$((PASS + 1)); printf "PASS: %-58s %s\n" "$1" "$A % of $RATE kbit/s"
-	else FAIL=$((FAIL + 1)); printf "FAIL: %-58s %s\n" "$1" "$A % of $RATE kbit/s"; fi
+	if [ "$2" = 1 ]; then PASS=$((PASS + 1)); printf "PASS: %-58s  %s\n" "$1" "$A % of $RATE kbit/s"
+	else FAIL=$((FAIL + 1)); printf "FAIL: %-58s  %s\n" "$1" "$A % of $RATE kbit/s"; fi
 }
 wins() { share "$2" "$3"; result "$1" $((A >= 85)); }	# <name> <stream that has to win> <the other one>
 even() { share "$2" "$3"; result "$1" $((A >= 25 && A <= 75)); }

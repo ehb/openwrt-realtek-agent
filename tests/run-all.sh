@@ -310,6 +310,10 @@ KBAD='WARNING:|BUG:|Oops|Call Trace|refcount|use-after-free|possible (circular|r
 
 echo "# run-all, tests $VER, on $* ${FREE:+free $FREE }($(uname -r), $(sed -n 's/^DISTRIB_REVISION=//p' /etc/openwrt_release 2>/dev/null | tr -d "'\""), $(date '+%F %T'), up $(cut -d. -f1 /proc/uptime) s)"
 grep -m1 -E "^(system type|machine)" /proc/cpuinfo 2>/dev/null | sed 's/^/# /'
+# The same for scripts that read the logs
+printf "%s='%s'\n" TESTS "$VER" PORTS "$PORTS" FREE "$FREE" KERNEL "$(uname -r)" START "$(date -u '+%FT%TZ')" \
+	BOARD "$(cat /tmp/sysinfo/board_name 2>/dev/null)" SOC "$(sed -nE 's/^(system type|machine)[^:]*: *//p' /proc/cpuinfo | head -1)" >"$OUT/info"
+grep -E '^DISTRIB_(REVISION|TARGET)=' /etc/openwrt_release >>"$OUT/info" 2>/dev/null
 [ -z "$miss" ] || echo "# not found (the tests that need it skip or abort):$miss"
 printf "%-28s %5s %5s %5s %5s %7s %5s %5s  %s\n" test PASS FAIL SKIP NOTE kernel left sec result
 # Lockdep checks nothing more after its first report. 1: it is active, 0: it has switched itself off, empty: not built in

@@ -45,9 +45,9 @@ for p in "$S1" "$H1" "$S2" "$H2"; do OLD="$OLD $p:$(cat "/sys/class/net/$p/addre
 
 check() {	# <name> <ok> <detail>
 	if [ "$2" = 1 ]; then
-		PASS=$((PASS + 1)); printf "PASS: %-58s %s\n" "$1" "$3"
+		PASS=$((PASS + 1)); printf "PASS: %-58s  %s\n" "$1" "$3"
 	else
-		FAIL=$((FAIL + 1)); printf "FAIL: %-58s %s\n" "$1" "$3"
+		FAIL=$((FAIL + 1)); printf "FAIL: %-58s  %s\n" "$1" "$3"
 	fi
 }
 cleanup() {

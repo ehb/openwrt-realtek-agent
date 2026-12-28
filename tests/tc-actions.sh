@@ -65,8 +65,8 @@ cleanup() {
 trap cleanup EXIT
 trap "exit 130" INT TERM
 
-pass() { PASS=$((PASS + 1)); printf "PASS: %-60s %s\n" "$1" "${2:-}"; }
-fail() { FAIL=$((FAIL + 1)); printf "FAIL: %-60s %s\n" "$1" "${2:-}"; }
+pass() { PASS=$((PASS + 1)); printf "PASS: %-60s  %s\n" "$1" "${2:-}"; }
+fail() { FAIL=$((FAIL + 1)); printf "FAIL: %-60s  %s\n" "$1" "${2:-}"; }
 why() { grep -v '^We have an error' "$T/err" | head -1 | cut -c1-90; }
 unrule() { tc filter del dev "$S1" ingress pref 1 2>/dev/null; }
 rule() {	# <protocol> <match and actions>: 1 if the driver refuses it

@@ -99,9 +99,9 @@ check() {	# <name> <capture> [<what>=<MAC>[/<EtherType>] ...]: both frames of ea
 		[ "$n" -ge 2 ] || miss="$miss      - ${w%%=*} ($n of 2)\n"
 	done
 	if [ -z "$miss" ]; then
-		PASS=$((PASS + 1)); printf "PASS: %-58s %s\n" "$name" "$#/$#"
+		PASS=$((PASS + 1)); printf "PASS: %-58s  %s\n" "$name" "$#/$#"
 	else
-		FAIL=$((FAIL + 1)); printf "FAIL: %-58s %s\n" "$name" "$(printf "$miss" | wc -l) of $# missing"
+		FAIL=$((FAIL + 1)); printf "FAIL: %-58s  %s\n" "$name" "$(printf "$miss" | wc -l) of $# missing"
 		printf "$miss"
 	fi
 }
@@ -154,9 +154,9 @@ run() {	# <number> <receiving device> <sending device> <name>
 	if [ "$u" -gt 0 ]; then
 		echo "NOTE: $n. unknown unicast reaches the CPU as well: that says nothing about an address that is gone"
 	elif [ "$t" = 2 ] && [ "$s" -le 2 ]; then
-		PASS=$((PASS + 1)); printf "PASS: %-58s %s\n" "${n}e. $name: second address changed, gone" "2/2, then 0"
+		PASS=$((PASS + 1)); printf "PASS: %-58s  %s\n" "${n}e. $name: second address changed, gone" "2/2, then 0"
 	else
-		FAIL=$((FAIL + 1)); printf "FAIL: %-58s %s\n" "${n}e. $name: second address changed, gone" "new one $t (want 2), old one $s (at most 2)"
+		FAIL=$((FAIL + 1)); printf "FAIL: %-58s  %s\n" "${n}e. $name: second address changed, gone" "new one $t (want 2), old one $s (at most 2)"
 	fi
 	u=$(got rcv $UNKNOWN); m=$(($(got rcv 01:00:5e:01:02:04) + $(got rcv 33:33:01:02:03:04)))
 	echo "      others: unicast=$u/2 multicast=$m/4"

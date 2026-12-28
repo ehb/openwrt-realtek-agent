@@ -140,9 +140,9 @@ round() {	# everybody sends everything; sets per direction K12, K21 (files with 
 }
 result() {	# <name> <ok> <detail>
 	if [ "$2" = 1 ]; then
-		PASS=$((PASS + 1)); printf "PASS: %-52s %s\n" "$1" "$3"
+		PASS=$((PASS + 1)); printf "PASS: %-52s  %s\n" "$1" "$3"
 	else
-		FAIL=$((FAIL + 1)); printf "FAIL: %-52s %s\n" "$1" "$3"
+		FAIL=$((FAIL + 1)); printf "FAIL: %-52s  %s\n" "$1" "$3"
 	fi
 }
 nothing() {	# <name>: no frame may have arrived, in either direction

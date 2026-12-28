@@ -64,9 +64,9 @@ check() {	# <name> <port> <wanted at H1> <wanted at H2>
 	local a b
 	a=$(got 1 "$2"); b=$(got 2 "$2")
 	if [ "$a" = "$3" ] && [ "$b" = "$4" ]; then
-		PASS=$((PASS + 1)); printf "PASS: %-52s %s\n" "$1" "$H1=$a $H2=$b"
+		PASS=$((PASS + 1)); printf "PASS: %-52s  %s\n" "$1" "$H1=$a $H2=$b"
 	else
-		FAIL=$((FAIL + 1)); printf "FAIL: %-52s %s\n" "$1" "$H1=$a $H2=$b (want $3, $4)"
+		FAIL=$((FAIL + 1)); printf "FAIL: %-52s  %s\n" "$1" "$H1=$a $H2=$b (want $3, $4)"
 	fi
 }
 

@@ -68,9 +68,9 @@ trap "exit 130" INT TERM
 
 check() {	# <name> <ok> <detail>
 	if [ "$2" = 1 ]; then
-		PASS=$((PASS + 1)); printf "PASS: %-58s %s\n" "$1" "$3"
+		PASS=$((PASS + 1)); printf "PASS: %-58s  %s\n" "$1" "$3"
 	else
-		FAIL=$((FAIL + 1)); printf "FAIL: %-58s %s\n" "$1" "$3"
+		FAIL=$((FAIL + 1)); printf "FAIL: %-58s  %s\n" "$1" "$3"
 	fi
 }
 listen() {	# captures on S1.10 if it is up, H1 and H2 until quiet

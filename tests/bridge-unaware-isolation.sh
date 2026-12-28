@@ -51,9 +51,9 @@ P4MAC=$(cat "/sys/class/net/$P4/address")
 check() {
 	local name=$1 ok=$2 detail=$3
 	if [ "$ok" = 1 ]; then
-		PASS=$((PASS + 1)); printf "PASS: %-56s %s\n" "$name" "$detail"
+		PASS=$((PASS + 1)); printf "PASS: %-56s  %s\n" "$name" "$detail"
 	else
-		FAIL=$((FAIL + 1)); printf "FAIL: %-56s %s\n" "$name" "$detail"
+		FAIL=$((FAIL + 1)); printf "FAIL: %-56s  %s\n" "$name" "$detail"
 	fi
 }
 

@@ -295,7 +295,7 @@ while IFS=';' read -r r name d; do
 	FAIL) FAIL=$((FAIL + 1)) ;;
 	-) echo "      - $d"; continue ;;
 	esac
-	printf "%s: %-50s %s\n" "$r" "$name" "$d"
+	printf "%s: %-50s  %s\n" "$r" "$name" "$d"
 done <"$T/result"
 [ -s "$T/failed" ] && { echo "ABORT: not everything was sent, the result above does not count:"; sort "$T/failed" | uniq -c; FAIL=$((FAIL + 1)); }
 echo "SUMMARY: PASS=$PASS FAIL=$FAIL"

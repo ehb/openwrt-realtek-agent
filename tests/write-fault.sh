@@ -60,9 +60,9 @@ FWD4=$(sysctl -n net.ipv4.ip_forward)
 
 check() {	# <name> <ok> [<detail>]
 	if [ "$2" = 1 ]; then
-		PASS=$((PASS + 1)); printf "PASS: %-58s %s\n" "$1" "${3:-}"
+		PASS=$((PASS + 1)); printf "PASS: %-58s  %s\n" "$1" "${3:-}"
 	else
-		FAIL=$((FAIL + 1)); printf "FAIL: %-58s %s\n" "$1" "${3:-}"
+		FAIL=$((FAIL + 1)); printf "FAIL: %-58s  %s\n" "$1" "${3:-}"
 	fi
 }
 down() {	# everything the test has built, between two set-ups and at the end

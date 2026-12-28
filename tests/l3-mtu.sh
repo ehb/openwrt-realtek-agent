@@ -58,9 +58,9 @@ MAC1=$(cat "/sys/class/net/$P1/address"); MAC2=$(cat "/sys/class/net/$P2/address
 
 check() {	# <name> <ok> <detail>
 	if [ "$2" = 1 ]; then
-		PASS=$((PASS + 1)); printf "PASS: %-58s %s\n" "$1" "$3"
+		PASS=$((PASS + 1)); printf "PASS: %-58s  %s\n" "$1" "$3"
 	else
-		FAIL=$((FAIL + 1)); printf "FAIL: %-58s %s\n" "$1" "$3"
+		FAIL=$((FAIL + 1)); printf "FAIL: %-58s  %s\n" "$1" "$3"
 	fi
 }
 cleanup() {

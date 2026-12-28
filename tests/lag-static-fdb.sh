@@ -79,9 +79,9 @@ round() {	# <name> <frames wanted in all> <at P1, or - for any> <at P2>
 	frames
 	[ $((A + B)) = "$2" ] && { [ "$3" = - ] || [ "$A" = "$3" ]; } && { [ "$4" = - ] || [ "$B" = "$4" ]; } && ok=1
 	if [ $ok = 1 ]; then
-		PASS=$((PASS + 1)); printf "PASS: %-54s %s\n" "$1" "$P1=$A $P2=$B of $N"
+		PASS=$((PASS + 1)); printf "PASS: %-54s  %s\n" "$1" "$P1=$A $P2=$B of $N"
 	else
-		FAIL=$((FAIL + 1)); printf "FAIL: %-54s %s\n" "$1" "$P1=$A $P2=$B of $N, want $2"
+		FAIL=$((FAIL + 1)); printf "FAIL: %-54s  %s\n" "$1" "$P1=$A $P2=$B of $N, want $2"
 	fi
 }
 wait_link() { need_link "$R1" "$R2" "$R3" "lsf_pe:$P1" "lsf_pe:$P2" "lsf_cl:$P3"; bond_ready lsf_bond; }

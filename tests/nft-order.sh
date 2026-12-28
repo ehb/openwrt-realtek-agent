@@ -105,11 +105,11 @@ compare() {	# <name>
 		{t++; g = n[$1] + 0; if (g == $2) next; bad++; l = l " " $1 (g > $2 ? ($2 ? " twice" : " got through") : " lost")}
 		END {print bad + 0, t + 0, l}' "$T/got" "$T/want")
 	if [ "${r%% *}" = 0 ]; then
-		PASS=$((PASS + 1)); printf "PASS: %-52s %s\n" "$1" "$what"
+		PASS=$((PASS + 1)); printf "PASS: %-52s  %s\n" "$1" "$what"
 	else
 		# shellcheck disable=SC2086
 		set -- "$1" $r
-		FAIL=$((FAIL + 1)); printf "FAIL: %-52s %s\n" "$1" "$what; $2 of $3 addresses wrong:"
+		FAIL=$((FAIL + 1)); printf "FAIL: %-52s  %s\n" "$1" "$what; $2 of $3 addresses wrong:"
 		shift 3; echo "      - $*" | cut -c1-150
 	fi
 }

@@ -47,7 +47,7 @@ trap cleanup EXIT
 trap "exit 130" INT TERM
 
 check() {	# <name> <ok> <detail>
-	if [ "$2" = 1 ]; then PASS=$((PASS + 1)); printf "PASS: %-34s %s\n" "$1" "$3"; else FAIL=$((FAIL + 1)); printf "FAIL: %-34s %s\n" "$1" "$3"; fi
+	if [ "$2" = 1 ]; then PASS=$((PASS + 1)); printf "PASS: %-34s  %s\n" "$1" "$3"; else FAIL=$((FAIL + 1)); printf "FAIL: %-34s  %s\n" "$1" "$3"; fi
 }
 get() { cat "/sys/class/net/$E/statistics/$1"; }
 

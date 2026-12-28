@@ -120,11 +120,11 @@ drift() {
 }
 d0=$(drift 0); dp=$(drift 200000); dm=$(drift -200000)
 if [ -z "$d0" ] || [ -z "$dp" ] || [ -z "$dm" ]; then
-	bad "3. change the frequency: phc_ctl shows no offset"
+	bad "3. change the frequency  phc_ctl shows no offset"
 else
 	# 200 ppm are 400 us in 2 s. The time between the commands counts too, so allow a third more.
 	u=$((dp - d0)); v=$((dm - d0)); u1=$((u < 0 ? -u : u)); v1=$((v < 0 ? -v : v))
-	txt="3. frequency +200 ppm: $((u / 1000)) us in 2 s, -200 ppm: $((v / 1000)) us, untouched: $((d0 / 1000)) us"
+	txt="3. change the frequency  +200 ppm: $((u / 1000)) us in 2 s, -200 ppm: $((v / 1000)) us, untouched: $((d0 / 1000)) us"
 	if [ $((u < 0)) != $((v < 0)) ] && [ $u1 -ge 380000 ] && [ $u1 -le 530000 ] && [ $v1 -ge 380000 ] && [ $v1 -le 530000 ]; then
 		ok "$txt"
 	else

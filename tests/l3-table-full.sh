@@ -42,7 +42,7 @@ cleanup() {
 trap cleanup EXIT
 trap "exit 130" INT TERM
 check() {	# <name> <ok> <detail>
-	if [ "$2" = 1 ]; then PASS=$((PASS + 1)); printf "PASS: %-60s %s\n" "$1" "$3"; else FAIL=$((FAIL + 1)); printf "FAIL: %-60s %s\n" "$1" "$3"; fi
+	if [ "$2" = 1 ]; then PASS=$((PASS + 1)); printf "PASS: %-60s  %s\n" "$1" "$3"; else FAIL=$((FAIL + 1)); printf "FAIL: %-60s  %s\n" "$1" "$3"; fi
 }
 end() { echo "SUMMARY: PASS=$PASS FAIL=$FAIL"; [ "$FAIL" -eq 0 ]; exit; }
 FULL=rt_offload_failed
