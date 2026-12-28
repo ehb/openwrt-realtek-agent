@@ -440,7 +440,7 @@ fi
 
 # Within one pref flower goes through its masks in the order it added them, and through those with port ranges in the order
 # of its list, where a changed filter keeps its place. The first filter here is one that no switch takes: it carries no
-# skip_sw, and the third one has its mask.
+# skip_sw, and the third one has its mask. The same with skip_hw: the driver does not even hear of that one.
 add() {	# <handle> <flags> <match and action ...>: one of several filters with pref 1
 	local h=$1 f=$2
 	shift 2
@@ -453,6 +453,13 @@ CASE="A9. order of masks, the first filter not offloaded"
 add 1 "" ip_proto sctp action pass
 if add 2 "$SW" dst_ip 198.51.100.2 action pass && add 3 "$SW" ip_proto tcp action drop; then
 	no proto=6; no proto=6 dip=198.51.100.3; yes; yes dip=198.51.100.3
+fi
+del 1
+CASE="A9. order of masks, the first filter with skip_hw"
+add 1 "${SW:+skip_hw}" dst_ip 198.51.100.9 action pass
+# trap: every driver takes it, and the CPU forwards the frame. In software trap means drop
+if add 2 "$SW" dst_ip 198.51.100.0/24 action drop && add 3 "$SW" dst_ip 198.51.100.2 action "$([ -n "${NOHW:-}" ] && echo pass || echo trap)"; then
+	yes; no dip=198.51.100.3
 fi
 del 1
 CASE="A9. port ranges, the same for two addresses"
