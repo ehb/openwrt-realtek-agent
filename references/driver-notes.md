@@ -73,7 +73,7 @@
   someone else's, leaves it in the table, and all later rows are one off from where the driver counts them.
 - **Write again without waiting for a change that may never come.** A work at a fixed interval is enough. Events use
   `mod_delayed_work(.., 0)`, so that a real change runs at once; the work itself uses `queue_delayed_work()`, which
-  leaves a pending run alone. A growing delay grows with every event that fails, too.
+  leaves a pending run alone. A growing delay grows with every event that fails, too: those that are left in the driver are no template.
 - **List everybody who writes from what the driver remembers**: works, moves, flag reports. The kernel may have moved
   on. The handler of the event that makes it wrong ends the wait before any early return, or the work looks the
   neighbour up again (`l3-write-failure.sh`, `l3-gateway-gone.sh`).
@@ -95,7 +95,8 @@
 
 - **Hardware must not route more than Linux does.** A rule that matches only the destination also routes frames from a
   VLAN that is only bridged, past the VLAN separation. Test what must not be routed as well
-  (`tests/l3-vlan-separation.sh`). RTL930x matches router MACs with a VID mask, RTL83xx needs PIE rules before the routes.
+  (`tests/l3-vlan-separation.sh`). RTL83xx needs PIE rules before the routes. RTL930x can match router MACs by VID, but the driver
+  does not do that yet (openwrt/openwrt#28012).
 - On RTL838x and RTL839x the port isolation mask applies to routed frames too (RTL930x has
   `PORT_ISO_RESTRICT_ROUTE_CTRL`): leave such ingress ports to the CPU, or the route is a black hole.
 - The kernel takes a gateway the switch routes to for an idle one and stops probing it; its L2 entry ages out. Report
@@ -131,8 +132,8 @@
   reports congestion, and every queue of every port loses what exceeds its threshold (`FC_Q_EGR_DROP_THR`, 36 pages): bursts in
   a strict queue, and bursts to other ports (`port-congestion.sh`: 48 % of bursts of 20 frames).
 - `FC_P_EGR_DROP_CTRL` 0xcff applies the threshold of a port at all times, 0xff (the SDK) only under congestion. Four threshold
-  sets, chosen per port; the first word of a set holds queues 7 and 6. The driver has the CPU port drop at all times, so a
-  change of set 0 reaches it as well.
+  sets, chosen per port; the first word of a set holds queues 7 and 6. The driver has the CPU port drop at all times, and gives it
+  set 1, so that a change of set 0 does not reach it.
 - A small limit costs TCP: one stream from 1 Gbit/s to 100 Mbit/s fell from 70 to 53 Mbit/s with 96 pages, to 64 with 255.
 - `FC_GLB_PAGE_CNT`, `FC_P_EGR_PAGE_CNT` and `FC_PQ_EGR_PAGE_CNT*` show the pages in use.
 - What a congested port loses is counted at the port it came in on (`dot1dTpPortInDiscards` in `ethtool -S`), not in `tx_dropped`.

@@ -92,8 +92,8 @@ TEST lines, not rc, and grep the logs for "command not found", "Unknown device t
 - The switch ages by the shortest time of all its ports, also of those in another bridge or in none any more. A test of a long
   time has to raise theirs first, or it is green on every driver.
 - A left `smcrouted` breaks `router` (multicast MAC mismatch): `pkill -x smcrouted` between tests.
-- The kernel adds the `l3mdev` rule with the first VRF and never removes it. While it exists `rtl_otto` offloads no
-  routes; without it later VRF tests fail (`ip -4/-6 rule add pref 1000 l3mdev`). Remove it when no VRF is left.
+- The kernel adds the `l3mdev` rule with the first VRF and never removes it. Leave it there: later VRF tests fail without
+  (`ip -4/-6 rule add pref 1000 l3mdev`). Before openwrt/openwrt#27774 `rtl_otto` offloaded no routes next to it.
 - **A table entry the driver never writes keeps its boot value**, until some test touches it. Frames routed out of
   `lan8.10` left untagged after a cold boot, 0 of 20, and tagged once any bridge had used VID 10. Prove a fix first after
   a cold boot.

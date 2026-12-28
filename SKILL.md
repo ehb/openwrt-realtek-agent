@@ -15,6 +15,9 @@ Aims: hardening and refactoring before new features, one solution for all SoC fa
 | `references/device-and-agents.md` | flashing, or briefing a build agent (sheet to fill in: `references/build-agent-template.md`) |
 | `tests/README.md` | running or adding our own hardware tests |
 
+**Three things take the switch down:** reading a whole range of registers (`testing.md`), a cable loop whose ports end up in a bridge, also
+after a reboot, and a flash without a way back (`device-and-agents.md`).
+
 ## Where the driver is heading
 
 Not announced anywhere, but the code merged since December 2026 shows it. New code should fit in:
@@ -22,10 +25,11 @@ Not announced anywhere, but the code merged since December 2026 shows it. New co
 - **One module per topic:** `otto_l2`, `otto_vlan`, `otto_lag`, `otto_pie`, `otto_qos` and so on. `otto_dsa.c` only connects them to DSA.
 - **Each module has a `struct otto_<topic>_cfg`,** one per family next to its functions, and `struct otto_dsa_cfg` ties them together.
   What only one family does is `static` in its module and called through that struct. The code around it does not know the chip.
+  L3 is the last one that still finds its struct by itself.
 - **Two kinds of hardware for one job are two files below a common one.** L3 is next (openwrt/openwrt#28045, open): `otto_l3.c` keeps the
   routes of Linux, `otto_l3pie.c` writes them as PIE rules (RTL83xx), `otto_l3tab.c` into the tables of RTL93xx.
 - **A family gets a feature by filling in its struct,** not by a path of its own. RTL931x is the furthest behind: its L3 struct is empty
-  and it takes no flower rules, while the chip has routing tables and a PIE.
+  and it takes no flower rule that matches on anything, while the chip has routing tables and a PIE.
 
 If your patch needs a second copy or asks for the family, the struct lacks a field or a callback: add that first, in a commit of its own.
 Where a review says something else, the review wins.
@@ -46,13 +50,14 @@ Where a review says something else, the review wins.
 ## 2. Code
 
 - **One function for all families.** Differences are data or callbacks in the configuration of the module, never `if (family)`.
-  `family_id`, `soc_info` and `sw_r32()`/`sw_w32()` are on their way out: use regmap.
-- **Mainline drivers are the template.** Copy the function if a sister driver has it, and name the driver in the PR.
+  `family_id` and `soc_info` have one user left. Registers go through regmap.
+- **Mainline drivers are the template.** Do it as a sister driver does, and name it in the PR. Check its locks and calls against our
+  kernel before you copy.
 - **Refuse what the hardware cannot do exactly.** Go by what the interface allows, not by what the usual tool sends.
 - **Most review findings are writes that fail and entries somebody else still uses:** `driver-notes.md`.
-- **Names:** `otto_` for files and types, `otto_dsa_*` in the DSA driver, `rteth_*` in the ethernet driver, then the module, for
-  callbacks too (`otto_l2_*`, `mac_set_eee`). Families as `_838x_`, or `_83xx_` for two of them, none if the function would work
-  on the others as it is. Registers keep their name from the SDK.
+- **Names:** `otto_<module>_` for files, types and functions of the DSA driver (`otto_mac_set_eee()`), `otto_dsa_` for what belongs to no
+  module, `rteth_` in the ethernet driver. Then the family, `_838x_`, or `_83xx_` for two of them, none if the function would work on
+  the others as it is. Registers keep their name from the SDK.
 - No forward declaration (move the function up in a commit of its own), no helper for a few lines with one caller, nothing left
   that speaks of the old way.
 - **Comments:** none that repeats the code or tells its history, one where the code looks wrong on purpose or falls short of what
@@ -80,9 +85,8 @@ Where a review says something else, the review wins.
 - Prove a fix right after a cold boot: earlier tests leave tables filled that the driver never writes.
 - Throughput differs by 5-8 % between boots: compare in one boot, with a runtime switch.
 - **A free test device answers questions.** Measure instead of guessing or asking; only design decisions go to the human.
-- Say how long something takes with the clock time as well: "about 15 min, ends around 03:50".
-- Builds, flashing and test runs go to one agent on a cheaper model, which reports raw results. Judgment, code and texts stay in
-  the main session.
+- Builds, flashing and test runs go to scripts that run in the background, or to one agent on a cheaper model if you can start one. It
+  reports raw results. Judgment, code and texts stay in the main session.
 
 ## 5. Pull requests and comments
 
@@ -104,6 +108,7 @@ Where a review says something else, the review wins.
    each point with file and line, not with "done".
 2. Let a different model look for bugs with the whole tree at hand, not only the diff: much of what maintainers still found lay in
    code the diff does not show. Give it the commit text and what was not tested, not your reasoning, and stacked PRs together once.
+   No second model? Take a fresh session that has not seen your reasoning.
    Check every finding against the code or a measurement, and before you take a proposal, what else relied on the old way. A gap you
    know yourself is a finding, too: close it, or name it in the PR. The prompt of the `openwrt-ai` bot is public
    (`openwrt/actions-shared-workflows`, `llm-review-prompts/llm-pr-review.md`, rules in `.github/llm-review-rules.md`).

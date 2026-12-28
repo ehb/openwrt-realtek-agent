@@ -21,9 +21,9 @@ not a red driver" in `references/testing.md`, so that you know what to report.
 | Check before a flash or reboot | `<script>` | exit code 0, else do not go on |
 | Flash | `<script> <name>` | the new version, uptime below 3 min |
 | Copy the tests | `tests/push.sh <address> /tmp/tests <commit>`, the commit the order names | the sum it prints |
-| Run tests | `run-all.sh -p -o <dir> -t "<tests>"`, detached | `<dir>/DONE` is there, also after an abort |
+| Run tests | `run-all.sh -p -o <dir> -t "<tests>" <ports>`, detached | `<dir>/DONE` is there, also after an abort |
 
 **Results** go to `<directory>/<label>-*`, with the kernel log of each test.
 **Time limits without a new line in the log:** build `<10>` min, flash and boot `<8>` min, one test `<10>` min.
-A full run prints a line per test and takes `<40>` min.
+A full run prints a line per test and takes `<90>` min.
 **Known red on this device:** `<results file>`.
