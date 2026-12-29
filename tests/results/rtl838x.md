@@ -6,12 +6,11 @@ RTL8380M (D-Link DGS-1210-10P), three loops, connected to nothing but a PC.
 
 Cases passed of all cases. **Bold** is red, "skip" means that the driver or the image does not have the function, "-" that there is no result.
 
-- **main** is 30e256f72 (2026-12-27). Tests that no merged change concerned since, as far as we can tell, last ran on 1052fed55 (2026-12-23).
-- **WIP stack** is that main with all fixes and features that are not merged yet: branch
+- **main** is 067bb3a00f (2026-12-29, kernel 6.18.71), one run of all tests. openwrt/openwrt#27818 and openwrt/openwrt#28019 went in after
+  that: `bridge-foreign-port` passes with the first one, 8b and 8c of `l3-hw-contract` with the second one.
+- **WIP stack** is that main with all fixes and features that were not merged by then: branch
   [realtek-838x-wip-stack](https://github.com/ehb/openwrt/tree/realtek-838x-wip-stack), whose `STACK.md` names the commits behind each test.
-  One run of all tests, 2026-12-28. The kernel log has no warnings.
-- **The same stack merged onto openwrt/openwrt#28045**, which splits the L3 code (its state of 2026-12-28, 659765b00c): the 23 tests that touch
-  the moved code have the same result, case by case. `tc-redirect` has four new cases there, 37 of 37.
+  One run of all tests, 2026-12-29. The kernel log has no warnings.
 - A test can have more cases with the stack than on main, as it skips what the driver refuses.
 
 Green means that the switch behaves as Linux does. For a few cases that means the frames go to the CPU, because the chip cannot do it by
@@ -22,47 +21,38 @@ itself. A test that is red or skipped on another family, and green here, is wort
 |---|---|---|---|
 | `bridge-ageing` | **1/3** | 3/3 | DSA keeps the shorter ageing time when a longer one is set, fixed in Linux 7.5 |
 | `bridge-ageing-range` | **3/4** | 4/4 | 0 means "never" to the switch |
-| `bridge-bad-source` | **2/8** | 8/8 | the switch forwards frames whose source is a group address, broadcast or all zeros, openwrt#27860 |
 | `bridge-fdb-flush` | **1/3** | 3/3 | Linux flushes its own entries only, openwrt#27759 |
-| `bridge-foreign-port` | **6/15** | 18/18 | unknown unicast does not reach bridge ports of other drivers, openwrt#27818 |
+| `bridge-foreign-port` | **8/18** | 18/18 | unknown unicast does not reach bridge ports of other drivers, openwrt#27818 |
 | `bridge-multicast` | **10/11** | **10/11** | M2: DSA does not count the entries of a user port by MAC address. A kernel series by glavvra4 fixes it |
 | `bridge-port-vlan-upper` | **15/26** | 26/26 | the switch also forwards the frames of `lan1.10` in the bridge that has `lan1` |
-| `bridge-vrrp` | **4/10** | 15/15 | an address that the router shares with a station is known in one place only |
+| `bridge-vrrp` | **5/11** | 15/15 | an address that the router shares with a station is known in one place only |
 | `host-delivery` | **24/40** | 39/39 | a second address (macvlan) and a promiscuous bridge do not reach the hardware |
-| `l3-bridge-vid` | **8/9** | 9/9 | 3a: the driver looks for a gateway 0.0.0.0, openwrt#27823 |
-| `l3-gateway-late` | **5/7** | 7/7 | a route that starts to wait for its gateway can inherit the long pause of an older one, openwrt#27823 |
-| `l3-hw-contract` | **8/12** | 12/12 | broadcast addresses (openwrt#28019) and packets with IP options (openwrt#28032) are routed in hardware |
+| `l3-hw-contract` | **10/15** | 15/15 | broadcast addresses (openwrt#28019) and packets with IP options (openwrt#28032) are routed in hardware |
 | `l3-ipv4-via-ipv6` | **2/5** | 6/6 | IPv4 routes with an IPv6 gateway are refused. **Reboot after it**: the driver holds the bridge of the test for good |
 | `l3-lag` | **5/16** | 16/16 | routes through a LAG stay with the CPU |
 | `l3-mtu` | **16/23** | 23/23 | the MTU of the outgoing device is ignored |
-| `l3-standalone-vlan-routing` | **2/3** | 3/3 | the route traps for good if somebody else had the address of the gateway, openwrt#27823 |
-| `lag-static-fdb` | **4/14** | 19/19 | static entries on a bond are not offloaded |
-| `nft-order` | **6/7** | 7/7 | rules are placed in the order they were added, openwrt#27761 |
+| `lag-static-fdb` | **5/19** | 19/19 | static entries on a bond are not offloaded |
 | `rx-checksum` | **0/5** | 5/5 | the driver calls every TCP and UDP checksum right, but the switch only checks the frame, openwrt#27999 |
-| `tc-flower` | **76/84** | 141/141 | as `nft-order`; `protocol ip` also matches tagged frames; a match on port 0 or on ICMP type 0 leaves out the fragments, which have no header and count as 0 for tc |
-| `tc-flower-lag` | **3/10** | 12/12 | the members of a LAG look alike to a rule, openwrt#27834 |
-| `tc-flower-many` | **14/17** | 21/21 | as `nft-order`, openwrt#27761 |
+| `tc-flower` | **81/89** | **141/142** | `protocol ip` also matches tagged frames; a match on port 0 or on ICMP type 0 leaves out the fragments, which have no header and count as 0 for tc. A9 stays red: a `skip_hw` rule can decide the order of two others of its pref, and the driver never sees it |
 | `tc-mirror` | **12/14** | 15/15 | the switch applies the port mirror and the flower rules side by side, whatever their order |
 | `tc-offload-off` | **5/7** | 6/6 | a rule stays in the switch when it is deleted after `hw-tc-offload off`, all DSA drivers. **Reboot after it** |
-| `tc-redirect` | **16/31** | 33/33 | the redirect obeys port isolation and the VLAN tag of the target |
+| `tc-redirect` | **22/37** | 37/37 | the redirect obeys port isolation and the VLAN tag of the target |
 | `tc-shared-block` | **3/6** | 11/11 | a rule for a block of two ports is refused for the second one |
-| `tc-vs-l3` | **10/12** | 12/12 | as `nft-order`, openwrt#27761 |
 | `two-bridges` | **4/12** | **11/12** | one FDB per VID: VLAN-aware bridges with the same VID share it. 4 stays red: tagged ports in both bridges |
 | `bridge-hairpin` | skip | **39/40** | main refuses hairpin mode. The one red case with the stack, 5b, is a bug of the Linux bridge |
-| `fdb-dump` | - | 9/9 | not run since openwrt#27799 was merged, which fixes it |
 | `l3-flowtable` | skip | skip | the driver offloads no flows on this family |
 | `l3-write-failure` | skip | skip | needs an image with `l3-write-failure.diff` |
-| `port-pause` | - | 6/6 | not run since openwrt#27800 was merged, which fixes it |
 | `ptp-hwtstamp` | skip | skip | no hardware timestamps in the driver |
 | `qos-ets-qtbf` | skip | 13/13 | main offloads no ETS and no TBF here |
 | `qos-prio` | skip | 5/5 | main offloads no ETS here |
 | `qos-red` | skip | 10/10 | main offloads no RED here |
 | `tc-sample` | skip | 15/15 | main does not sample |
-| `write-fault` | - | skip | needs an image with `write-fault.diff` |
+| `write-fault` | skip | skip | needs an image with `write-fault.diff` |
+| `bridge-bad-source` | 8/8 | 8/8 |  |
 | `bridge-basics` | 18/18 | 18/18 |  |
 | `bridge-jumbo` | 6/6 | 6/6 |  |
 | `bridge-leave-vlan-crash` | 1/1 | 1/1 |  |
-| `bridge-qinq` | 10/10 | 17/17 |  |
+| `bridge-qinq` | 17/17 | 17/17 |  |
 | `bridge-unaware-isolation` | 4/4 | 4/4 |  |
 | `bridge-vlan-leave` | 6/6 | 6/6 |  |
 | `bridge-wire-rate` | 5/5 | 5/5 |  |
@@ -70,16 +60,20 @@ itself. A test that is red or skipped on another family, and green here, is wort
 | `conduit-stats` | 2/2 | 2/2 |  |
 | `eth-tx-reclaim` | 3/3 | 3/3 |  |
 | `fdb-cross-db-vlan` | 6/6 | 6/6 |  |
+| `fdb-dump` | 8/8 | 9/9 |  |
 | `l2-bucket` | 9/9 | 9/9 |  |
 | `l3-bridge-port-vlan` | 7/7 | 7/7 |  |
+| `l3-bridge-vid` | 9/9 | 9/9 |  |
 | `l3-forwarding-off` | 10/10 | 10/10 |  |
 | `l3-gateway-gone` | 4/4 | 4/4 |  |
 | `l3-gateway-idle` | 6/6 | 6/6 |  |
+| `l3-gateway-late` | 7/7 | 7/7 |  |
 | `l3-gateway-move` | 2/2 | 2/2 |  |
 | `l3-ipv4-host-route` | 8/8 | 8/8 |  |
 | `l3-ipv6-host-route` | 10/10 | 10/10 |  |
 | `l3-ipv6-src-route` | 3/3 | 3/3 |  |
 | `l3-isolation` | 4/4 | 4/4 |  |
+| `l3-standalone-vlan-routing` | 3/3 | 3/3 |  |
 | `l3-table-full` | 4/4 | 4/4 |  |
 | `l3-vlan-many` | 7/7 | 7/7 |  |
 | `l3-vlan-separation` | 13/13 | 13/13 |  |
@@ -88,12 +82,18 @@ itself. A test that is red or skipped on another family, and green here, is wort
 | `lag-hw` | 16/16 | 16/16 |  |
 | `lag-multicast` | 14/14 | 14/14 |  |
 | `nexthop-conflicts` | 9/9 | 9/9 |  |
+| `nft-order` | 7/7 | 7/7 |  |
 | `port-congestion` | 3/3 | 3/3 |  |
+| `port-pause` | 6/6 | 6/6 |  |
 | `port-separation` | 10/10 | 10/10 |  |
 | `port-speeds` | 15/15 | 15/15 |  |
 | `tc-actions` | 1/1 | 21/21 |  |
-| `tc-lastused` | 5/5 | 3/3 |  |
+| `tc-flower-lag` | 12/12 | 12/12 |  |
+| `tc-flower-many` | 21/21 | 21/21 |  |
+| `tc-lastused` | 3/3 | 3/3 |  |
 | `tc-rate` | 4/4 | 26/26 |  |
+| `tc-stats` | 5/5 | 5/5 |  |
+| `tc-vs-l3` | 12/12 | 12/12 |  |
 <!-- /table -->
 
 `cpu-forward-rate` measures how many packets per second the CPU routes: 10600 on main 1052fed55, 20200 with the stack.

@@ -2,16 +2,16 @@
 
 ## Edgecore ECS4100-28P
 
-RTL8393, OpenWrt main at b1a5dd519, 2026-12-25, three loops. The device itself is not in main yet. Run by plappermaul
-([issue 11](https://github.com/ehb/openwrt-realtek-agent/issues/11)). Of 72 tests 33 pass, 29 have red cases and 10 are skipped. The kernel log has the
-message of `l3-ipv4-via-ipv6`, as on RTL838x, and "IPv6 duplicate address" between the tests: both ends of a loop have the MAC address of the switch.
-That one is harmless, the tests give the far ends addresses of their own.
+RTL8392M, OpenWrt main at 1b64222f86 (kernel 6.18.71), 2026-12-29, three loops. The device itself is not in main yet. Run by plappermaul
+([issue 11](https://github.com/ehb/openwrt-realtek-agent/issues/11)). Of 76 tests 43 pass, 22 have red cases and 11 have no result: 558 cases pass and
+130 are red. On 2026-12-25, with main at b1a5dd519, it was 473 and 161. The kernel log has the message of `l3-ipv4-via-ipv6`, as on RTL838x.
 
-All green: `bridge-basics` 18, `bridge-jumbo` 6, `bridge-leave-vlan-crash` 1, `bridge-qinq` 17, `bridge-unaware-isolation` 4, `bridge-vlan-leave` 6,
-`bridge-wire-rate` 3, `conduit-frames` 4, `conduit-stats` 2, `eth-tx-reclaim` 3, `fdb-cross-db-vlan` 6, `fdb-dump` 8, `l2-bucket` 9, `l3-bridge-vid` 8,
-`l3-forwarding-off` 10, `l3-gateway-gone` 4, `l3-gateway-move` 2, `l3-hw-contract` 7, `l3-ipv4-host-route` 8, `l3-ipv6-host-route` 10,
-`l3-ipv6-src-route` 3, `l3-isolation` 4, `l3-vlan-many` 7, `l3-vlan-separation` 13, `lag-hw` 16, `lag-multicast` 14, `nexthop-conflicts` 9,
-`nft-order` 1, `port-separation` 10, `port-speeds` 15, `tc-actions` 1, `tc-lastused` 3, `tc-rate` 2.
+All green: `bridge-bad-source` 8, `bridge-basics` 18, `bridge-foreign-port` 18, `bridge-jumbo` 6, `bridge-leave-vlan-crash` 1, `bridge-qinq` 17,
+`bridge-unaware-isolation` 4, `bridge-vlan-leave` 6, `bridge-wire-rate` 3, `conduit-frames` 4, `conduit-stats` 2, `eth-tx-reclaim` 3, `fdb-cross-db-vlan` 6,
+`fdb-dump` 8, `l2-bucket` 9, `l3-bridge-vid` 9, `l3-forwarding-off` 10, `l3-gateway-gone` 4, `l3-gateway-idle` 6, `l3-gateway-late` 7, `l3-gateway-move` 2,
+`l3-ipv4-host-route` 8, `l3-ipv6-host-route` 10, `l3-ipv6-src-route` 3, `l3-isolation` 4, `l3-standalone-vlan-routing` 3, `l3-table-full` 4, `l3-vlan-many` 7,
+`l3-vlan-separation` 13, `l3-vrf` 22, `l3-zero-prefix` 9, `lag-hw` 16, `lag-multicast` 14, `nexthop-conflicts` 9, `nft-order` 1, `port-separation` 10,
+`port-speeds` 15, `tc-actions` 1, `tc-flower-lag` 7, `tc-lastused` 3, `tc-rate` 2, `tc-stats` 4, `tc-vs-l3` 12.
 
 **Red here, not on RTL838x:**
 
@@ -19,16 +19,19 @@ All green: `bridge-basics` 18, `bridge-jumbo` 6, `bridge-leave-vlan-crash` 1, `b
 |---|---|---|---|
 | `port-congestion` | 2/3 | 3 | bursts to one port lose 9 % while another port is full. On RTL838x openwrt#27609 fixed that, the thresholds of RTL839x are not looked at yet |
 | `l3-bridge-port-vlan` | 5/7 | 1 | with a VLAN device on a port of a VLAN-aware bridge the router reaches neither side. Not looked at yet |
-| `tc-flower-many` | 7/10 | X1 | the third of four rules with different keys is refused. On RTL930x it is the fourth |
+| `tc-flower` | 66/82 | K, `ip_proto` and the second and last fragment | a rule for a protocol alone (`ip_proto udp`) misses the IP fragments behind the first one. They have no L4 header, and the driver matches the type of that. On RTL838x they are matched |
+| `tc-flower-many` | 10/11 | X1 | the third of four rules with different keys is refused. On RTL930x it is the fourth |
+| `tc-redirect` | 23/37 | 9c | a redirect to a port that joined a bond after that sends nothing. Not looked at yet |
 
-**Red as on [RTL838x](rtl838x.md), for the reasons given there:** `bridge-ageing` 2, 3, `bridge-ageing-range` 2, `bridge-bad-source` 1, 2, `bridge-fdb-flush` 1,
-2, `bridge-foreign-port` 1, 2, `bridge-multicast` M2, `bridge-port-vlan-upper` 1 to 5, `bridge-vrrp` 1, 3, 5, `host-delivery` a, b, e, `l3-gateway-idle` 2, 5,
-`l3-gateway-late` 2, `l3-ipv4-via-ipv6` 2, 3, 5, `l3-lag` 1, 3, 6 to 11, `l3-mtu` 2, 4, 6, 8a, `l3-standalone-vlan-routing` 3, `l3-vrf` 2, 4 to 6,
-`lag-static-fdb` 1 to 9, 11, `rx-checksum`, `tc-flower` A6 and K, `tc-flower-lag`, `tc-flower-many` O1, O2, `tc-mirror` 12, 14, `tc-offload-off` 3, 4,
-`tc-redirect` 1, 3 to 7, `tc-shared-block` 1, 7, 9, `tc-vs-l3` 9, 10, `two-bridges` 3, 4, 7 to 11.
+`tc-flower-many` S1 to S5, whether two blocks act as one, are skipped: the driver takes at most 128 rules for a port here.
 
-Skipped, as main or the image does not have the function: `bridge-hairpin`, `cpu-forward-rate`, `l3-flowtable`, `l3-write-failure`, `port-pause`,
-`ptp-hwtstamp`, `qos-ets-qtbf`, `qos-prio`, `qos-red`, `tc-sample`.
+**Red as on [RTL838x](rtl838x.md), for the reasons given there:** `bridge-ageing` 2, 3, `bridge-ageing-range` 2, `bridge-fdb-flush` 1, 2, `bridge-multicast` M2,
+`bridge-port-vlan-upper` 1 to 5, `bridge-vrrp` 1, 3, 5, `host-delivery` 3 to 8, `l3-hw-contract` 9, 10, `l3-ipv4-via-ipv6` 2, 3, 5, `l3-lag` 1, 3, 6 to 11,
+`l3-mtu` 2, 6, 8a, `lag-static-fdb` 1 to 9, 11, 15 to 18, `rx-checksum`, `tc-flower` A9 and the rest of K, `tc-mirror` 12, 14, `tc-offload-off` 3, 4,
+`tc-redirect` 1, 3 to 8, `tc-shared-block` 1, 7, 9, `two-bridges` 3, 4, 7 to 12.
+
+No result, as main or the image does not have the function: `bridge-hairpin`, `cpu-forward-rate`, `l3-flowtable`, `l3-write-failure`, `port-pause`,
+`ptp-hwtstamp`, `qos-ets-qtbf`, `qos-prio`, `qos-red`, `tc-sample`, `write-fault`.
 
 The runs below are from an older main, and much of what is red there is fixed since.
 
