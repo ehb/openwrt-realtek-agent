@@ -98,6 +98,7 @@ load() {
 	P=$(($(frames "$S1" tx) - P)); Q=$(($(frames "$H1" rx) - Q))
 	if [ -n "$HW" ]; then hw_stop; K=$((a * 10000 / t / w)); else kill "$LOAD"; wait "$LOAD" 2>/dev/null; LOAD=; fi
 	sleep 0.5	# the buffer drains, or the next case starts with a full one
+	[ -z "$HW" ] || hw_heal
 }
 D() { echo "$S1 sent $P, $H1 got $Q$([ "$K" = - ] || echo ", $H1 sent at $K %")"; }
 paused() { [ "$P" -ge 20 ] && [ "$Q" -ge 20 ] && { [ "$K" = - ] || [ "$K" -le 50 ]; }; }	# S1 sends them and H1 obeys

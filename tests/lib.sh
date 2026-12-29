@@ -199,6 +199,7 @@ link_restore() {
 #   hw_route ...                   the same with IPv6 packets for the CPU to route
 #   hw_wait / hw_hold / hw_stop    until all are out / some seconds while it sends / now
 #   hw_rx, hw_tx <port>            unicast frames so far, read from the port: sysfs may be 3 s behind
+#   hw_heal                        after a stream, before a case that needs every port to send: the buffer has to be empty
 #   hw_end                         belongs into the cleanup of the test, before the ports go
 HW_MAX=20000000	# frames for one start, 13 s of the smallest
 HW_PORTS=; HW_OLD=; HW_TRIED=; HW_WHY=; HW_FROM=; HW_N=0; HW_X=0; HW_CPU=
@@ -237,13 +238,14 @@ hw_sink() {
 # The ports may only change while there is no command, or the new one goes on with the old. Never use the stop command (9): after it
 # the next start ignores its count and goes on for ever. Taking the start back and the ports out stops it as well
 hw_stop() { hw_w 0xce60 1; hw_w 0xce64 0; hw_w 0xce60 0; }
+# Now and then a port takes frames and sends none after the generator ran. Resetting the queues of the switch helps
+hw_heal() { hw_w 0x3c 4; sleep 0.1; }
 hw_end() {
 	local r
 	[ -n "$HW_OLD" ] || return 0
 	hw_stop
 	for r in $HW_OLD; do hw_w "${r%=*}" "${r#*=}"; done
-	# Now and then a port takes frames and sends none after the generator ran. Resetting the queues of the switch helps
-	[ "$HW_N" = 0 ] || { sleep 0.2; hw_w 0x3c 4; sleep 0.1; HW_N=0; }
+	[ "$HW_N" = 0 ] || { sleep 0.2; hw_heal; HW_N=0; }
 	HW_PORTS=; HW_OLD=
 }
 hw_go() {	# <ports as bits> <frames>

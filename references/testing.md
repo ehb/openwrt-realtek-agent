@@ -110,8 +110,9 @@
 - Switch CPUs send slowly: lower rate limits, schedule streams from one process, use uneven burst gaps (30 ms RTL838x congestion
   period), and measure via `/proc/uptime` and port MIBs instead of `sleep` (`tc | jq` stalls under load).
 - On RTL838x, generate wire-rate L2 frames with `hw_send`, `hw_sink`, and `hw_end` (`tests/lib.sh`): count frames instead of polling
-  done, never send stop (breaks later counts), and run `devmem 0x1b00003c 32 4` (`hw_end`) if a port stops sending
-  (`tx_BroadcastPkts`). Turn off flow control at both ends for priority tests (`link_save`/`link_restore`).
+  done, and never send stop (breaks later counts). Now and then a port stops sending after it (`tx_BroadcastPkts`): reset the
+  queues with `hw_heal` between cases (`hw_end` does it at the end). Turn off flow control at both ends for priority tests
+  (`link_save`/`link_restore`).
 
 ## Reading registers and counters
 
