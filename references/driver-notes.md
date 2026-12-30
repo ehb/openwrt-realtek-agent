@@ -107,6 +107,11 @@
 - On 32 bits jiffies wrap five minutes after boot, a 64-bit counter takes two reads, and a product overflows before the shift.
 - Use `dev_err()` for what must not happen, `dev_dbg()` for normal work, and tell the user when a chip limit changes their value.
 - A stack frame above 1024 bytes is an error that only a compile shows; `struct pie_rule` takes a few hundred, so pass one in.
+- Fill and read table rows with `pack_fields()` and `unpack_fields()` (`linux/packing.h`) and one table per family with the bit
+  numbers of the SDK, not with shifts by hand: all 188 wrong bits of the PIE were in such shifts.
+- Keep the values and the masks of a match in two instances of one struct, not as `x` and `x_m`.
+- Give a function no range and no parameter that no caller uses.
+- Write the setup steps that families share once, and put what only one family needs in a callback after them.
 - `guard(mutex)` holds the lock until function exit; any call added below it runs under that lock and deadlocks if it takes the same
   lock.
 - When `xmit` arms a timer under the TX queue lock, read the ring under that lock in the timer handler, or SMP misses frames.
