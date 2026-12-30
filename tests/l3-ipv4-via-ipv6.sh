@@ -12,9 +12,11 @@
 #   3  one out of a device that is no switch port     4  a shorter route in the switch leads nowhere: the longer one counts
 #   5  a better route to nowhere is deleted: the route with the IPv6 gateway follows it
 #   6  the routes are gone: nothing arrives any more
+#   7  the switch forwards by such a route, not the CPU (skipped where the driver leaves them to the CPU)
+#   8  the gateway is a link-local address     9  the gateway gets another MAC address
 #
 # Usage: bash l3-ipv4-via-ipv6.sh <r1> <p1> <r2> <p2>
-#   Runs on veth pairs as well (NOHW=1 changes nothing: who forwards does not matter here)
+#   Runs on veth pairs as well (NOHW=1 leaves out case 7)
 set -u
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 . "$(dirname "$0")/lib.sh" || exit 1
@@ -43,7 +45,7 @@ N=20
 PASS=0
 FAIL=0
 BR=br_l46
-A4=198.51.100.2; A6=2001:db8:10::2	# host A
+A4=198.51.100.2; A6=2001:db8:10::2; ALL=fe80::a	# host A
 NOWHERE=198.51.100.77; NOMAC=02:00:00:00:10:77	# a gateway nobody is: host A drops what goes to its address
 NET=203.0.113.0/24; BEHIND=203.0.113.1	# behind host A
 WIDE=203.0.112.0/20
@@ -168,6 +170,33 @@ fi
 
 while ip route del $NET 2>/dev/null; do :; done
 judge "6. the routes are gone" 0
+
+ip route add $NET via inet6 $A6 dev $BR.10 2>/dev/null
+[ -n "${NOHW:-}" ] || route_wait -4 $NET rt_offload 5
+if [ "$(flags $NET)" = rt_offload ]; then
+	c=$(cat "/sys/class/net/$BR.10/statistics/tx_packets"); r=$(rx)
+	c=$(($(cat "/sys/class/net/$BR.10/statistics/tx_packets") - c))
+	[ "$r" = $N ] && [ $c -le $((N / 4)) ] && ok=1 || ok=0
+	check "7. the switch forwards" $ok "rx=$r/$N, the CPU sent $c"
+else
+	echo "SKIP: 7. the switch forwards: the driver leaves the route to the CPU ($(flags $NET))"
+fi
+ip route del $NET 2>/dev/null
+
+ip -n l46_a addr add $ALL/64 dev "$P1" nodad
+if ip route add $NET via inet6 $ALL dev $BR.10 2>"$T/err"; then
+	ping -c 1 -W 1 "$ALL%$BR.10" >/dev/null	# resolves it
+	judge "8. a link-local gateway" $N
+	ip -n l46_a link set "$P1" address 02:00:00:00:10:12
+	# Its next neighbour solicitation tells the router
+	ip -n l46_a neigh flush dev "$P1" 2>/dev/null
+	ip netns exec l46_a ping -c 3 -i 0.2 -W 1 -I "$P1" 2001:db8:10::1 >/dev/null 2>&1
+	ip netns exec l46_a ping -c 3 -i 0.2 -W 1 "$(ip -6 addr show dev $BR.10 scope link | awk '/inet6/{sub(/\/.*/, "", $2); print $2; exit}')%$P1" >/dev/null 2>&1
+	judge "9. the gateway gets another MAC address" $N
+else
+	check "8. a link-local gateway" 0 "refused: $(why)"
+fi
+while ip route del $NET 2>/dev/null; do :; done
 
 echo "SUMMARY: PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]
