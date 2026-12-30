@@ -154,7 +154,7 @@ without arguments a script prints its usage.
 | `l3-vlan-many.sh` | 2 | The same with 300 VLANs, more than the switch has entries for: the CPU routes the rest, and what is only bridged stays so. Needs `socat` |
 | `l3-switch-macs.sh` | 2 | Routes out of 20 devices with an address each: every frame leaves with the right one, and when a device goes, a route that waited takes its place in the switch |
 | `l3-bridge-vid.sh` | 2, `[port]` | Routes through a bridge while its VID changes, and added before its first port; the flag has to match what happens |
-| `l3-bridge-port-vlan.sh` | 2 | Routing between VLAN devices on a bridge port, with a VLAN-aware and a VLAN-unaware bridge |
+| `l3-bridge-port-vlan.sh` | 2 | Routing between VLAN devices on a bridge port or a bond in a bridge, with a VLAN-aware and a VLAN-unaware bridge |
 | `l3-isolation.sh` | 2 | Routing against port isolation: between standalone ports, from a bridge, out of the same port |
 | `l3-gateway-gone.sh` | 2 | A route that waits for the switch to learn its gateway goes to hardware by itself, and lets go of the address when the neighbour goes |
 | `l3-gateway-idle.sh` | 2 | A gateway that only receives stays in hardware: the driver reports it in use while the switch routes to it, and the CPU routes no more than 2 % of a one-way stream, IPv4 and IPv6 |

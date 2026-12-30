@@ -22,7 +22,7 @@ All green: `bridge-ageing` 3, `bridge-bad-source` 8, `bridge-basics` 18, `bridge
 | `bridge-vrrp` | 5/11 | 1, 3, 5 | as on RTL838x: an address that the router shares with a station is known in one place only |
 | `host-delivery` | 24/40 | a, b, e | as on RTL838x: a second address (macvlan) and a promiscuous bridge do not reach the hardware |
 | `l2-bucket` | 6/9 | 5, 6, 8 | a static address whose hash bucket is full goes into the CAM, where this family does not look: a port in no bridge gets no frames for it. A [fix](https://github.com/ehb/openwrt/tree/realtek-931x-wip-l2-cam) exists, not tested on this family |
-| `l3-bridge-port-vlan` | 5/7 | 1a, 1b | as on RTL839x: with a VLAN device on a port of a VLAN-aware bridge the router reaches neither side. Not looked at yet |
+| `l3-bridge-port-vlan` | 5/7 | 1a, 1b | as on RTL839x: with a VLAN device on a port of a VLAN-aware bridge the router reaches neither side: the switch has no L2 entry for the MAC address of the port in the VLAN of the device. On RTL838x a fix makes it pass, it is not on main yet |
 | `lag-hw` | 15/16 | 11b | open, as on [RTL930x](rtl930x.md): with layer3+4, which the driver does not offload here, nothing arrives. There a patch that forgets the addresses behind the bond gets the frames to the CPU, but they do not leave the bond |
 | `lag-static-fdb` | 5/19 | 1 to 9, 11, 15 to 18 | as on RTL838x: static entries on a bond are not offloaded |
 | `port-congestion` | 2/3 | 3 | bursts to one port lose 10 % while another port is full (4.7 % on 2026-12-24), [issue 23](https://github.com/ehb/openwrt-realtek-agent/issues/23) |

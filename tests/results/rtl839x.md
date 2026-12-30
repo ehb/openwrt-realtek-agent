@@ -18,7 +18,7 @@ All green: `bridge-bad-source` 8, `bridge-basics` 18, `bridge-foreign-port` 18, 
 | Test | Passed | Red cases | Reason |
 |---|---|---|---|
 | `port-congestion` | 2/3 | 3 | bursts to one port lose 9 % while another port is full. On RTL838x openwrt#27609 fixed that, the thresholds of RTL839x are not looked at yet |
-| `l3-bridge-port-vlan` | 5/7 | 1 | with a VLAN device on a port of a VLAN-aware bridge the router reaches neither side. Not looked at yet |
+| `l3-bridge-port-vlan` | 5/7 | 1 | with a VLAN device on a port of a VLAN-aware bridge the router reaches neither side: the switch has no L2 entry for the MAC address of the port in the VLAN of the device. On RTL838x a fix makes it pass, it is not on main yet |
 | `tc-flower` | 66/82 | K, `ip_proto` and the second and last fragment | a rule for a protocol alone (`ip_proto udp`) misses the IP fragments behind the first one. They have no L4 header, and the driver matches the type of that. On RTL838x they are matched |
 | `tc-flower-many` | 10/11 | X1 | the third of four rules with different keys is refused. On RTL930x it is the fourth |
 | `tc-redirect` | 23/37 | 9c | a redirect to a port that joined a bond after that sends nothing. Not looked at yet |
