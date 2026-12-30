@@ -14,6 +14,10 @@
 #   6  the routes are gone: nothing arrives any more
 #   7  the switch forwards by such a route, not the CPU (skipped where the driver leaves them to the CPU)
 #   8  the gateway is a link-local address     9  the gateway gets another MAC address
+#   10 an IPv6 route through the same gateway comes and goes
+#   11 the gateway is gone: the switch stops, nothing goes to its old address     12  it is back
+#   13 the route is replaced by one with an IPv4 gateway     14  and that by one with the IPv6 gateway
+#   From 7 on, where the switch has the route, the CPU may not be the one that forwards.
 #
 # Usage: bash l3-ipv4-via-ipv6.sh <r1> <p1> <r2> <p2>
 #   Runs on veth pairs as well (NOHW=1 leaves out case 7)
@@ -48,6 +52,8 @@ BR=br_l46
 A4=198.51.100.2; A6=2001:db8:10::2; ALL=fe80::a	# host A
 NOWHERE=198.51.100.77; NOMAC=02:00:00:00:10:77	# a gateway nobody is: host A drops what goes to its address
 NET=203.0.113.0/24; BEHIND=203.0.113.1	# behind host A
+NET6=2001:db8:99::/64
+HW=	# 1: the switch takes such routes
 WIDE=203.0.112.0/20
 T=$(mktemp -d)
 MAC1=$(cat "/sys/class/net/$P1/address"); MAC2=$(cat "/sys/class/net/$P2/address")
@@ -72,6 +78,7 @@ cleanup() {
 	for _ in $(seq 1 60); do kill -0 $DEL 2>/dev/null || break; sleep 0.2; done
 	kill -0 $DEL 2>/dev/null && echo "NOTE: $BR cannot be deleted, the driver still holds a route through it. Reboot before the next test"
 	[ -n "${FWD4:-}" ] && sysctl -qw net.ipv4.ip_forward="$FWD4"
+	[ -n "${FWD6:-}" ] && sysctl -qw net.ipv6.conf.all.forwarding="$FWD6"
 	rm -rf "${T:?}"
 }
 trap cleanup EXIT
@@ -90,6 +97,15 @@ judge() {	# <name> <answers wanted>
 	r=$(rx)
 	[ "$r" = "$2" ] && ok=1
 	check "$1" $ok "rx=$r/$N$([ "$2" = 0 ] && echo ", none wanted") $(flags $NET)"
+}
+
+hw() {	# <name>: all arrive, and if the switch takes such routes, the CPU sends next to none
+	local c r ok=0
+	if [ -n "$HW" ]; then route_wait -4 $NET rt_offload 5; else decided $NET; fi
+	c=$(cat "/sys/class/net/$BR.10/statistics/tx_packets"); r=$(rx)
+	c=$(($(cat "/sys/class/net/$BR.10/statistics/tx_packets") - c))
+	[ "$r" = $N ] && { [ -z "$HW" ] || [ $c -le $((N / 4)) ]; } && ok=1
+	check "$1" $ok "rx=$r/$N, the CPU sent $c $(flags $NET)"
 }
 
 echo "# l3-ipv4-via-ipv6 on $R1-$P1 / $R2-$P2 ($(uname -r), $(date '+%F %T'))"
@@ -174,10 +190,7 @@ judge "6. the routes are gone" 0
 ip route add $NET via inet6 $A6 dev $BR.10 2>/dev/null
 [ -n "${NOHW:-}" ] || route_wait -4 $NET rt_offload 5
 if [ "$(flags $NET)" = rt_offload ]; then
-	c=$(cat "/sys/class/net/$BR.10/statistics/tx_packets"); r=$(rx)
-	c=$(($(cat "/sys/class/net/$BR.10/statistics/tx_packets") - c))
-	[ "$r" = $N ] && [ $c -le $((N / 4)) ] && ok=1 || ok=0
-	check "7. the switch forwards" $ok "rx=$r/$N, the CPU sent $c"
+	HW=1; hw "7. the switch forwards"
 else
 	echo "SKIP: 7. the switch forwards: the driver leaves the route to the CPU ($(flags $NET))"
 fi
@@ -186,13 +199,32 @@ ip route del $NET 2>/dev/null
 ip -n l46_a addr add $ALL/64 dev "$P1" nodad
 if ip route add $NET via inet6 $ALL dev $BR.10 2>"$T/err"; then
 	ping -c 1 -W 1 "$ALL%$BR.10" >/dev/null	# resolves it
-	judge "8. a link-local gateway" $N
+	hw "8. a link-local gateway"
 	ip -n l46_a link set "$P1" address 02:00:00:00:10:12
 	# Its next neighbour solicitation tells the router
 	ip -n l46_a neigh flush dev "$P1" 2>/dev/null
 	ip netns exec l46_a ping -c 3 -i 0.2 -W 1 -I "$P1" 2001:db8:10::1 >/dev/null 2>&1
 	ip netns exec l46_a ping -c 3 -i 0.2 -W 1 "$(ip -6 addr show dev $BR.10 scope link | awk '/inet6/{sub(/\/.*/, "", $2); print $2; exit}')%$P1" >/dev/null 2>&1
-	judge "9. the gateway gets another MAC address" $N
+	hw "9. the gateway gets another MAC address"
+
+	FWD6=$(sysctl -n net.ipv6.conf.all.forwarding); sysctl -qw net.ipv6.conf.all.forwarding=1
+	ip -6 route add $NET6 via $ALL dev $BR.10
+	[ -z "$HW" ] || route_wait -6 $NET6 rt_offload 5 || echo "NOTE: 10. the switch does not have the IPv6 route"
+	ip -6 route del $NET6; sleep 0.3
+	hw "10. an IPv6 route through the same gateway comes and goes"
+
+	ip -n l46_a addr del $ALL/64 dev "$P1"; ip neigh del $ALL dev $BR.10
+	if [ -n "$HW" ]; then route_wait -4 $NET rt_trap 5; fi
+	r=$(rx); f=$(flags $NET)
+	[ "$r" = 0 ] && [ "$f" != rt_offload ] && ok=1 || ok=0
+	check "11. the gateway is gone" $ok "rx=$r/$N, none wanted $f"
+	ip -n l46_a addr add $ALL/64 dev "$P1" nodad
+	for _ in $(seq 1 10); do ping -c 1 -W 1 "$ALL%$BR.10" >/dev/null && break; done
+	hw "12. the gateway is back"
+
+	ip neigh del $A4 dev $BR.10; ping -c 1 -W 1 $A4 >/dev/null	# its address has changed for ARP as well
+	ip route replace $NET via $A4 dev $BR.10; hw "13. replaced by a route with an IPv4 gateway"
+	ip route replace $NET via inet6 $ALL dev $BR.10; hw "14. and that by one with the IPv6 gateway"
 else
 	check "8. a link-local gateway" 0 "refused: $(why)"
 fi
