@@ -130,6 +130,7 @@ without arguments a script prints its usage.
 | `bridge-qinq.sh` | 2 | 802.1ad: S-tag pushed and popped, C-tag left alone, no leaks between S-VLANs, the port back on an 802.1Q bridge |
 | `bridge-unaware-isolation.sh` | 2 | Two VLAN-unaware bridges learn the same MAC address separately, keep 802.1Q tags, and `bridge fdb` shows no VID of the driver |
 | `two-bridges.sh` | 3 | Two bridges with a host of the same MAC address each, also after the twin has spoken; VLAN-unaware, VLAN-aware with different and with the same VLAN; a static entry that both have and one deletes; mixed tagged and untagged ports, the router in both, routes between the VLANs of one, and broadcasts that the CPU gets as well |
+| `bridge-mst.sh` | 3 | Multiple spanning trees: an instance blocks its own VLANs in its own bridge and nothing else, with a second bridge that has the same VLAN, without MST or with it; a port that joins a LAG later (iproute2 6.11 or later) |
 | `bridge-jumbo.sh` | 2 | Jumbo frames of many sizes between ports and to and from the CPU, compared byte by byte, and MTU 1500 afterwards |
 | `bridge-vrrp.sh` | 2 | VRRP with a virtual MAC address: this switch and another router on the bridge take turns, without and with VLAN filtering |
 | `bridge-leave-vlan-crash.sh` | `<port>` | Leaving a VLAN-unaware bridge while a VLAN upper exists does not crash the kernel |

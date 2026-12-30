@@ -10,7 +10,7 @@
 # on S1 drops one IPv4 destination that nothing else uses: a kernel that fails case 3 keeps it until the next reboot.
 #   0  no rule (control)                      1  the rule drops and counts
 #   2  a new rule while the feature is off    3  the old rule is deleted while it is off
-#   4  the feature is on again, the same rule once more, then deleted
+#   4  the feature is on again, the same rule once more, then deleted (left out if 3 fails)
 #
 # Usage: bash tc-offload-off.sh <h1> <s1> <s2> <h2>
 #   NOHW=1: rules with skip_hw (reference run on veth pairs)
@@ -39,6 +39,7 @@ HIT=203.0.113.215; MISS=203.0.113.216
 SKIP=skip_sw; [ -n "${NOHW:-}" ] && SKIP=skip_hw
 PASS=0
 FAIL=0
+LEFT=0
 TD=
 WAS=$(ethtool -k "$S1" 2>/dev/null | awk '/^hw-tc-offload:/ {print $2}')
 [ -n "${NOHW:-}" ] || [ "$WAS" = on ] || { echo "ABORT: hw-tc-offload of $S1 is ${WAS:-unknown}, not on"; exit 1; }
@@ -88,6 +89,11 @@ judge() {	# <name> <1 if the rule drops>
 	[ $a = $(($2 ? 0 : N)) ] && [ $b = $N ] && ok=1
 	check "$1" $ok "arrived of $N: $a, others $b"
 }
+gone() {	# <name>: the deleted rule must not drop any more
+	local f=$FAIL
+	judge "$1" 0
+	[ "$FAIL" = "$f" ] || LEFT=1
+}
 rule() {	# <pref> <address>: 1 if it is refused
 	tc filter add dev "$S1" ingress pref "$1" handle 1 protocol ip flower $SKIP dst_ip "$2" action drop 2>"$T/err"
 }
@@ -124,17 +130,21 @@ if [ -n "${NOHW:-}" ] || ethtool -K "$S1" hw-tc-offload off 2>"$T/err"; then
 		tc filter del dev "$S1" ingress pref 2 2>/dev/null
 	fi
 	tc filter del dev "$S1" ingress pref 1
-	judge "3. the old rule is deleted while it is off" 0
+	gone "3. the old rule is deleted while it is off"
 	[ -n "${NOHW:-}" ] || ethtool -K "$S1" hw-tc-offload on
 else
 	echo "NOTE: 2. the feature stays on while there is a rule, which is an answer: $(reason)"
 	tc filter del dev "$S1" ingress pref 1
-	judge "3. the old rule is deleted" 0
+	gone "3. the old rule is deleted"
 fi
-rule 1 $HIT || echo "NOTE: 4. refused: $(reason)"
-judge "4a. on again: the same rule once more" 1
-tc filter del dev "$S1" ingress pref 1 2>/dev/null
-judge "4b. and deleted" 0
+if [ "$LEFT" = 1 ]; then	# what comes now depends on whether the kernel gives the new rule the address of the old one
+	echo "NOTE: 4. left out, the rule of case 3 is still in the switch"
+else
+	rule 1 $HIT || echo "NOTE: 4. refused: $(reason)"
+	judge "4a. on again: the same rule once more" 1
+	tc filter del dev "$S1" ingress pref 1 2>/dev/null
+	judge "4b. and deleted" 0
+fi
 
 cap_end "$TD" "$T/caperr"; TD=
 echo "SUMMARY: PASS=$PASS FAIL=$FAIL"
