@@ -61,11 +61,11 @@ check() {	# <name> <ok> [<detail>]
 }
 
 TBL=-1
-fail() {	# <n>: the next n writes of a PIE rule fail, 0: no more
+fail() {	# <n> [<nth>]: the next n writes of a PIE rule fail, or n from the nth on, 0: no more
 	echo 0 >$PF/fault_nth
 	[ "$1" -gt 0 ] || return 0
 	echo "$1" >$PF/fault_len; echo -1 >$PF/fault_idx; echo "$TBL" >$PF/fault_tbl
-	echo 0 >$PF/fault_hits; echo 0 >$PF/fault_count; echo 1 >$PF/fault_nth
+	echo 0 >$PF/fault_hits; echo 0 >$PF/fault_count; echo "${2:-1}" >$PF/fault_nth
 }
 hits() { cat $PF/fault_hits; }
 
@@ -252,6 +252,37 @@ wait_hw 40 203.0.114.1 && ok=1 || ok=0
 check "7b. the other route still works" $ok "after $T s gw=$GOT/$N cpu=$CPU"
 wait_hw 40 203.0.115.1 && ok=1 || ok=0
 check "7c. and so does a new one" $ok "after $T s gw=$GOT/$N cpu=$CPU"
+
+# 9: l3_route_offload is switched off and on, and one write of all that this takes fails, each in turn. Off only means that the
+# CPU routes, and the driver can get there after any of them. On may fail, but then all frames still arrive and a second attempt does it
+offload() { devlink dev param set "$DL" name l3_route_offload value "$1" cmode runtime 2>/dev/null; }
+writes() {	# <0 or 1>: how many writes of a PIE rule it takes to switch
+	echo 0 >$PF/fault_count; offload "$1"
+	awk -v t="$TBL" '$NF == t {n++} END {print n + 0}' $DBG/log
+}
+DL=$(devlink dev param show 2>/dev/null | awk '/^[^ ]/ {d = $1; sub(/:$/, "", d)} $1 == "name" && $2 == "l3_route_offload" {print d; exit}')
+if [ -n "$DL" ]; then
+	off=$(writes 0); on=$(writes 1); wait_hw 10 203.0.114.1
+	bad=; lost=
+	for n in $(seq "$off"); do
+		fail 1 "$n"; offload 0 || bad="$bad $n"
+		h=$(hits); fail 0; [ "$h" = 1 ] || lost="$lost $n(no write failed)"
+		send 203.0.114.1; [ "$GOT" -ge $N ] && [ "$CPU" -ge $N ] || lost="$lost $n(gw=$GOT cpu=$CPU)"
+		offload 0; offload 1; wait_hw 10 203.0.114.1 || lost="$lost $n(not back)"
+	done
+	[ "$off" -gt 0 ] && [ -z "$bad$lost" ] && ok=1 || ok=0
+	check "9a. l3_route_offload goes off whichever write fails" $ok "$off writes, refused after:${bad:- none} wrong after:${lost:- none}"
+	bad=; lost=
+	for n in $(seq "$on"); do
+		offload 0; fail 1 "$n"; offload 1 || bad="$bad $n"
+		fail 0; send 203.0.114.1; [ "$GOT" -ge $N ] || lost="$lost $n(gw=$GOT)"
+		offload 1 && wait_hw 10 203.0.114.1 || lost="$lost $n(not back)"
+	done
+	[ "$on" -gt 0 ] && [ -z "$lost" ] && ok=1 || ok=0
+	check "9b. and on again, if need be with a second attempt" $ok "$on writes, second attempt after:${bad:- none} wrong after:${lost:- none}"
+else
+	echo "SKIP: 9. no devlink parameter l3_route_offload"
+fi
 
 # 8: gateway and client are in a bridge without VLAN filtering, in two subnets. The bridge turns VLAN filtering on and its
 # frames move to another VID, but the trap that should replace the route meanwhile is not written. The kernel confirms the
