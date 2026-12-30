@@ -283,6 +283,7 @@ list() {
 	echo "lag-static-fdb 3 $R1 $P1 $R2 $P2 $R3 $P3"
 	echo "tc-flower-lag 3 $R1 $P1 $R2 $P2 $R3 $P3"
 	echo "lag-multicast 3 $R1 $P1 $R2 $P2 $R3 $P3"
+	echo "l3-prefix-order 2 $R1 $P1 $R2 $P2"
 	# A driver with the bugs some of these look for keeps a rule or a route, which spoils every test after them
 	echo "l3-zero-prefix 0"
 	echo "l3-table-full 0"

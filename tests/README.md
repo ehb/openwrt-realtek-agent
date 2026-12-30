@@ -140,6 +140,7 @@ without arguments a script prints its usage.
 | `l3-ipv6-host-route.sh` | 2 | IPv6 host routes to a device, without a gateway: forwarded by the switch in both directions, and nothing left once deleted |
 | `l3-ipv4-host-route.sh` | 2 | The same for IPv4 (openwrt#27702), and a host route that moves from one device to another |
 | `l3-ipv4-via-ipv6.sh` | 2 | IPv4 routes with an IPv6 gateway are taken and work, also after a better route is deleted. Reboot when it fails: the driver may hold the bridge of the test for good |
+| `l3-prefix-order.sh` | 2 | IPv4 and IPv6 routes that cover each other come and go in random order: the switch takes the same one as Linux |
 | `l3-zero-prefix.sh` | 0 | A route to 0.0.0.0/8 (as VPN clients use 0.0.0.0/1) or 127.77.0.0/16 that needs the CPU is replaced by a plain one: the driver lets go of the old one and its device |
 | `l3-table-full.sh` | 0 | The route table is full and a route waits: it gets the row that a deleted or a replaced route leaves, 0.0.0.0/8 again among them |
 | `l3-mtu.sh` | 2 | Routed packets larger than the MTU of the way out: fragmented, or refused with ICMP, and forwarded by the switch again once the MTU is back; jumbo frames into a network with 1500; also with an IPv6 MTU of its own |
