@@ -74,7 +74,7 @@
 
 ## Writing our own tests
 
-- Inject write faults via a module parameter (`tests/l3-write-failure.diff`, `tests/write-fault.diff`), verify the fault fired, and
+- Inject write faults via a module parameter (`tests/write-fault.diff`), verify the fault fired, and
   match by table and row instead of call count; fail all writes briefly rather than counting injections.
 - Judge by arrived packets, not flags; pair "no loss" with a queue-filling control, check under- and over-delivery, and check
   persistent entries mid-test.

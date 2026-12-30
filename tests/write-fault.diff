@@ -1,5 +1,5 @@
 diff --git a/target/linux/realtek/files-6.18/drivers/soc/realtek/otto_table.c b/target/linux/realtek/files-6.18/drivers/soc/realtek/otto_table.c
-index 72d4ad3..bfbf90d 100644
+index 72d4ad3..3ce1d34 100644
 --- a/target/linux/realtek/files-6.18/drivers/soc/realtek/otto_table.c
 +++ b/target/linux/realtek/files-6.18/drivers/soc/realtek/otto_table.c
 @@ -2,12 +2,16 @@
@@ -52,7 +52,7 @@ index 72d4ad3..bfbf90d 100644
  
  	return 0;
  }
-@@ -420,6 +429,160 @@ static bool otto_table_index_ok(int handle, int idx)
+@@ -420,6 +429,163 @@ static bool otto_table_index_ok(int handle, int idx)
  			  idx, otto_table_handle_to_id(handle), rows);
  }
  
@@ -63,7 +63,7 @@ index 72d4ad3..bfbf90d 100644
 +static unsigned int fault_count;	/* writes since somebody set it to 0 */
 +static unsigned int fault_nth;		/* the first one to fail, 0: none */
 +static int fault_tbl = -1;		/* fault_nth counts only the writes to this table (last column of "log"), -1: all */
-+static int fault_idx;			/* and to this row of it */
++static int fault_idx;			/* and to this row of it, -1: to all, and then no other table fails */
 +static unsigned int fault_len = 1;	/* how many fail from there on, 0: all of them until fault_nth is 0 */
 +static unsigned int fault_hits;		/* how many have failed */
 +static unsigned int fault_seen;		/* writes fault_nth has counted */
@@ -85,7 +85,7 @@ index 72d4ad3..bfbf90d 100644
 +static bool otto_table_fault(int handle, int idx, unsigned long caller)
 +{
 +	unsigned int n, nth, len, first;
-+	bool hit;
++	bool hit, only, mine;
 +
 +	spin_lock_bh(&fault_lock);
 +	fault_writes[handle]++;
@@ -99,11 +99,14 @@ index 72d4ad3..bfbf90d 100644
 +	len = READ_ONCE(fault_len);
 +	if (!nth || n == 1)
 +		fault_seen = fault_first = 0;
-+	if (nth && !fault_first &&
-+	    (fault_tbl < 0 || (handle == fault_tbl && idx == fault_idx)) && ++fault_seen == nth)
++	only = fault_tbl >= 0 && fault_idx < 0;
++	mine = fault_tbl < 0 || (handle == fault_tbl && (only || idx == fault_idx));
++	if (only)
++		n = fault_seen + mine;
++	if (nth && mine && (only || !fault_first) && ++fault_seen == nth)
 +		fault_first = n;
 +	first = fault_first;
-+	hit = first && (!len || n - first < len);
++	hit = first && (!only || mine) && (!len || n - first < len);
 +	fault_hits += hit;
 +	spin_unlock_bh(&fault_lock);
 +
@@ -213,7 +216,7 @@ index 72d4ad3..bfbf90d 100644
  int otto_table_rows(enum otto_table_id id)
  {
  	int handle = otto_table_id_to_handle(id);
-@@ -540,7 +703,8 @@ int __otto_table_read_bytes(int handle, int idx, void *buf, int word_offset,
+@@ -540,7 +706,8 @@ int __otto_table_read_bytes(int handle, int idx, void *buf, int word_offset,
  }
  EXPORT_SYMBOL_GPL(__otto_table_read_bytes);
  
@@ -223,7 +226,7 @@ index 72d4ad3..bfbf90d 100644
  {
  	struct otto_table *r = otto_table_reg(handle);
  	unsigned int words;
-@@ -556,12 +720,20 @@ int __otto_table_write_bytes(int handle, int idx, const void *buf, size_t size)
+@@ -556,12 +723,20 @@ int __otto_table_write_bytes(int handle, int idx, const void *buf, size_t size)
  		      size, otto_table_handle_to_id(handle), words))
  		return -EINVAL;
  
@@ -244,7 +247,7 @@ index 72d4ad3..bfbf90d 100644
  EXPORT_SYMBOL_GPL(__otto_table_write_bytes);
  
  int otto_table_read_bytes(enum otto_table_id id, int idx, void *buf,
-@@ -590,7 +762,7 @@ int otto_table_write_bytes(enum otto_table_id id, int idx, const void *buf, size
+@@ -590,7 +765,7 @@ int otto_table_write_bytes(enum otto_table_id id, int idx, const void *buf, size
  	if (handle < 0)
  		return handle;
  

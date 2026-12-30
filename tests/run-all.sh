@@ -190,9 +190,10 @@ have_mod bonding || lack kmod-bonding "lag-hw, lag-multicast, bridge-basics, por
 command -v ptp4l >/dev/null 2>&1 || lack linuxptp "ptp-hwtstamp"
 have_mod macvlan || lack kmod-macvlan "host-delivery, fdb-cross-db-vlan, bridge-vrrp, bridge-port-vlan-upper, l2-bucket, tc-rate, qos-prio, tc-actions (8a, 8b)"
 have_mod dummy || lack kmod-dummy "bridge-foreign-port, l3-bridge-vid, l3-ipv6-host-route, l3-ipv4-via-ipv6"
-have_mod cls_flower || lack kmod-sched-flower "bridge-vrrp (6), bridge-port-vlan-upper (3c, 3d), tc-flower, tc-flower-many, tc-flower-lag, tc-lastused, tc-stats, tc-redirect, tc-offload-off, tc-rate, tc-vs-l3, bridge-basics"
+have_mod cls_flower || lack kmod-sched-flower "bridge-vrrp (6), bridge-port-vlan-upper (3c, 3d), tc-flower, tc-flower-many, tc-flower-lag, tc-lastused, tc-stats, tc-redirect, tc-offload-off, tc-rate, tc-vs-l3, tc-mirror (12 to 14, 16 to 22), tc-vlan-modify, bridge-basics"
 command -v socat >/dev/null 2>&1 || lack socat "tc-sample l3-vlan-many"
 have_mod act_sample || lack kmod-sched-act-sample "tc-sample"
+have_mod act_vlan || lack kmod-sched-act-vlan "tc-mirror (16 to 22), tc-vlan-modify"
 command -v devlink >/dev/null 2>&1 || lack devlink "l3-flowtable"
 command -v iperf3 >/dev/null 2>&1 || lack iperf3 "l3-flowtable (8)"
 command -v nft >/dev/null 2>&1 || lack nftables "l3-flowtable, nft-order"
@@ -248,6 +249,7 @@ list() {
 	echo "l3-vrf 2 $R1 $P1 $R2 $P2"
 	echo "l3-vlan-separation 2 $R1 $P1 $R2 $P2"
 	echo "l3-vlan-many 2 $R1 $P1 $R2 $P2"
+	echo "l3-switch-macs 2 $R1 $P1 $R2 $P2"
 	echo "l3-bridge-vid 2 $R1 $P1 $R2 $P2 $FREE"
 	echo "l3-bridge-port-vlan 2 $P1 $R1 $R2 $P2"
 	echo "nexthop-conflicts 2 $R1 $P1 $R2 $P2 $FREE"
@@ -262,6 +264,7 @@ list() {
 	echo "tc-stats 2 $P1 $R1 $R2 $P2"
 	echo "tc-sample 2 $P1 $R1 $R2 $P2"
 	echo "tc-actions 2 $P1 $R1 $R2 $P2"
+	echo "tc-vlan-modify 3 $P1 $R1 $R2 $P2 $R3 $P3"
 	echo "tc-shared-block 2 $R1 $P1 $R2 $P2"
 	echo "tc-rate 2 $P1 $R1 $R2 $P2"
 	echo "l3-write-failure 2 $R1 $P1 $R2 $P2"
@@ -328,6 +331,8 @@ wanted() { [ -z "$ONLY" ] || ( set -f; for o in $ONLY; do case $1 in $o) exit 0 
 	while read -r t _; do case $t in $o) continue 2 ;; esac; done <"$OUT/list"
 	echo "ABORT: no test $o"; exit 1
 done ) || exit 2
+# For somebody who watches from elsewhere: how many there are to run
+while read -r t need _; do wanted "$t" && [ "$need" -le "$LOOPS" ] && echo; done <"$OUT/list" | wc -l >"$OUT/total"
 # One line per finished test: <name> <checksum of the test, lib.sh and its ports> <kernel> <the row of the table>
 KID=$(md5sum </sys/kernel/notes 2>/dev/null | cut -c1-8); KID=${KID:-unknown}
 [ -n "$GOON" ] || rm -f "$OUT/results"

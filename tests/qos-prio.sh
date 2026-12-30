@@ -41,7 +41,7 @@ cleanup() {
 	for i in $PIDS; do kill "$i" 2>/dev/null; done
 	# shellcheck disable=SC2086
 	[ -n "$TRUST" ] && dcb apptrust set dev "$S1" order $TRUST 2>/dev/null
-	[ -n "$MAP" ] && dcb app replace dev "$S1" dscp-prio "$MAP" 2>/dev/null
+	[ -n "$MAP" ] && for i in 5 7; do dcb app del dev "$S1" dscp-prio 10:$i 2>/dev/null; done
 	[ -n "$DEF" ] && dcb app del dev "$S1" default-prio 7 2>/dev/null
 	tc qdisc del dev "$S2" root 2>/dev/null
 	for n in qpr_1 qpr_2; do ip netns del $n 2>/dev/null; done
@@ -153,25 +153,32 @@ if ! command -v dcb >/dev/null 2>&1; then
 	echo "SKIP: 4. to 10.: no dcb (package dcb)"
 	echo "SUMMARY: PASS=$PASS FAIL=$FAIL"; [ "$FAIL" -eq 0 ]; exit
 fi
-MAP=$(dcb -N app show dev "$S1" dscp-prio 2>"$T/err" | tr ' ' '\n' | grep '^10:')
+# DSA fills the table once, when it creates the port, and the kernel empties it when the port changes its network namespace, which
+# other tests have it do. The switch goes on with its own map. A switch with one map for all ports also takes no entry that another
+# port still has. So add an entry that no port has, and delete it again
+if dcb app add dev "$S1" dscp-prio 10:7 2>"$T/err" && dcb app del dev "$S1" dscp-prio 10:7 2>"$T/err"; then
+	MAP=1
+fi
 if [ -z "$MAP" ]; then
 	asis
-	echo "SKIP: 4. to 8.: the driver has no DSCP map to set (dcb app, CONFIG_DCB) $(head -1 "$T/err")"
+	echo "SKIP: 4. to 8.: the driver has no DSCP map to set (dcb app, CONFIG_DCB): $(head -1 "$T/err")"
 else
 	wins "4. DSCP 56 before DSCP 0" "dscp=56" "dscp=0"
 	wins "5. DSCP 48 before DSCP 10" "dscp=48" "dscp=10"
-	if dcb app replace dev "$S1" dscp-prio 10:7 2>"$T/err"; then
-		wins "6. DSCP 10 mapped to 7: before DSCP 48" "dscp=10" "dscp=48"
-		dcb app replace dev "$S1" dscp-prio "$MAP"
-		wins "7. mapped back: behind it again" "dscp=48" "dscp=10"
-		# A second entry for the DSCP, then without it: the first one counts again
-		if dcb app add dev "$S1" dscp-prio 10:7 2>"$T/err" && dcb app del dev "$S1" dscp-prio 10:7 2>"$T/err"; then
-			wins "7b. another entry added and deleted: still behind" "dscp=48" "dscp=10"
-		else
-			FAIL=$((FAIL + 1)); echo "FAIL: 7b. an entry added and deleted: $(head -1 "$T/err")"
-		fi
+	dcb app add dev "$S1" dscp-prio 10:7 2>"$T/err" || echo "NOTE: 6. an entry is refused: $(head -1 "$T/err")"
+	wins "6. DSCP 10 mapped to 7 as well: before DSCP 48" "dscp=10" "dscp=48"
+	dcb app del dev "$S1" dscp-prio 10:7 2>"$T/err" || echo "NOTE: 7. an entry is not deleted: $(head -1 "$T/err")"
+	wins "7. that entry deleted: behind it again" "dscp=48" "dscp=10"
+	# The new entry is added before the old one goes, so a driver must not fall back to the default for the DSCP. "dcb app replace"
+	# does it in this order as well, but it would delete an entry that a port in a namespace has lost: then DSA writes the old
+	# priority into the switch, and dcb reports no error
+	if dcb app add dev "$S1" dscp-prio 10:5 2>"$T/err" && dcb app add dev "$S1" dscp-prio 10:7 2>"$T/err" &&
+	   dcb app del dev "$S1" dscp-prio 10:5 2>"$T/err"; then
+		wins "7b. an entry replaced by a higher one: before DSCP 48" "dscp=10" "dscp=48"
+		dcb app del dev "$S1" dscp-prio 10:7 2>/dev/null
+		wins "7c. and back" "dscp=48" "dscp=10"
 	else
-		echo "NOTE: 6. and 7. the driver refuses to map a DSCP: $(head -1 "$T/err")"
+		echo "NOTE: no case 7b, an entry is refused: $(head -1 "$T/err")"
 	fi
 	wins "8. a tag counts more than the DSCP" "pcp=6 dscp=0" "pcp=0 dscp=56"
 fi

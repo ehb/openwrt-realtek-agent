@@ -11,6 +11,8 @@
 # The last case mirrors to a device that is no port of the switch, such as a tunnel to an analyser. The switch copies to the CPU, and
 # tc passes the copies on. A veth stands for the device, and what comes out of it counts as seen at host 3.
 #
+# From case 16 on the copies get a VLAN tag in front, which takes them through other switches to an analyser.
+#
 # Usage: bash tc-mirror.sh <h1> <s1> <s2> <h2> <s3> <h3>
 #   NOHW=1: rules without skip_sw (reference run on veth pairs)
 set -u
@@ -35,6 +37,8 @@ BR=br_tcm
 SW=skip_sw; [ -n "${NOHW:-}" ] && SW=
 T=$(mktemp -d); TDS=
 ID=0
+AT3=		# a tag in hex that the copies at host 3 have in front
+ZEROS=128	# hex digits behind the number of a frame, long enough that nobody pads it
 : >"$T/expect"; : >"$T/cases"
 
 cleanup() {
@@ -56,13 +60,13 @@ name() { CASE=$1; echo "$1" >>"$T/cases"; }
 # <from: host 1, host 2 or cpu, which sends out of S1> <unicast|broadcast> <VLAN tag or -> <copies at 1> <at 2> <at 3>
 # The destination is unknown on purpose: a driver may look it up again where the far ends of the loops come in.
 frame() {
-	local dst=0200000000dd src=0200000c0b0$1 tag=$3 hex rc
+	local dst=0200000000dd src=0200000c0b0$1 tag=$3 hex at3 rc
 	[ "$2" = broadcast ] && dst=ffffffffffff
 	[ "$1" = cpu ] && src=0200000c0b09
 	[ "$tag" = - ] && tag= || tag=8100$(printf %04x "$tag")
 	ID=$((ID + 1))
-	# long enough that nobody pads it
-	hex=$dst$src${tag}88b5f10e5a5a$(printf %04x $ID)$(printf "%0128d" 0)
+	hex=${tag}88b5f10e5a5a$(printf %04x $ID)$(printf "%0${ZEROS}d" 0)
+	at3=$dst$src$AT3$hex; hex=$dst$src$hex
 	colons "$hex"; set -- "$@" "$HEX"
 	case $1 in
 	cpu) mausezahn "$S1" -q -c 1 "$7" >/dev/null 2>&1; rc=$? ;;
@@ -70,7 +74,7 @@ frame() {
 	2) ip netns exec tcmi_2 mausezahn "$H2" -q -c 1 "$7" >/dev/null 2>&1; rc=$? ;;
 	esac
 	[ $rc = 0 ] || { echo "ABORT: mausezahn failed"; exit 1; }
-	echo "$(printf %04x $ID);$CASE;$2, tag $3, from $1;$4;$5;$6;$hex" >>"$T/expect"
+	echo "$(printf %04x $ID);$CASE;$2, tag $3, from $1;$4;$5;$6;$hex;$at3" >>"$T/expect"
 }
 mirror() {	# <port> <ingress|egress>: 1 if the driver refuses it
 	# shellcheck disable=SC2086
@@ -97,7 +101,7 @@ for p in "$S1" "$S2"; do tc qdisc add dev "$p" clsact || { echo "ABORT: no clsac
 for x in "1 $H1" "2 $H2" "3 $H3"; do
 	n=${x%% *}
 	: >"$T/err$n"	# the last one says "listening" as well
-	ip netns exec tcmi_$n tcpdump -i "${x#* }" -Q in -s 200 -w "$T/cap$n" 2>"$T/err$n" & TDS="$TDS $!"
+	ip netns exec tcmi_$n tcpdump -i "${x#* }" -Q in -s 1600 -w "$T/cap$n" 2>"$T/err$n" & TDS="$TDS $!"
 done
 ip link add tcm_v0 type veth peer name tcm_v1 netns tcmi_3 || { echo "SKIP: no veth device (kmod-veth)"; exit 0; }
 echo 1 >/proc/sys/net/ipv6/conf/tcm_v0/disable_ipv6 2>/dev/null
@@ -192,6 +196,47 @@ else
 fi
 unmirror "$S1" ingress
 
+# tc pushes the tag before the copy leaves. Behind a mirror the frame goes on and needs a pop to be as it was
+tagged() {	# <VLAN protocol> <vid> <priority> <mirror|redirect> [pop]: for all frames of this test
+	# shellcheck disable=SC2086
+	tc filter add dev "$S1" ingress pref 1 handle 1 protocol all flower $SW dst_mac 02:00:00:00:00:dd \
+		action vlan push id "$2" protocol "$1" priority "$3" pipe action mirred egress "$4" dev "$S3" ${5:+pipe action vlan pop} 2>"$T/err" && {
+		AT3=$([ "$1" = 802.1ad ] && echo 88a8 || echo 8100)$(printf %04x $(($3 << 13 | $2)))
+		return 0
+	}
+	echo "${6:-SKIP}: $CASE: not offloaded: $(grep -v '^We have an error' "$T/err" | head -1 | cut -c1-90)"
+	return 1
+}
+untagged() { unmirror "$S1" ingress; AT3=; }
+
+name "16. a mirror with a VLAN tag in front"
+if tagged 802.1Q 200 5 mirror pop; then
+	frame 1 unicast - 0 1 1; frame 1 unicast 100 0 1 1; frame 1 unicast 101 0 0 1
+	name "17. frames of full size"
+	ZEROS=2984; frame 1 unicast - 0 1 1; frame 1 unicast 100 0 1 1; ZEROS=128
+	name "18. frames that have this tag already"
+	frame 1 unicast 200 0 0 1
+	name "19. another port mirrors to the same port without a tag"
+	if mirror "$S2" ingress; then
+		frame 1 unicast - 0 1 1; AT3=; frame 2 unicast - 1 0 1; frame 2 broadcast 100 1 0 1
+		untagged
+		name "20. the one with the tag deleted, the other stays"
+		frame 1 unicast - 0 1 0; frame 2 unicast - 1 0 1; frame 2 broadcast 100 1 0 1
+		unmirror "$S2" ingress
+	fi
+	untagged
+fi
+name "21. a redirect with a VLAN tag in front, here 802.1ad"
+if tagged 802.1ad 300 0 redirect; then
+	frame 1 unicast - 0 0 1; frame 1 unicast 100 0 0 1; frame 2 unicast - 1 0 0
+	untagged
+fi
+name "22. without the pop the frame itself has the tag as well"
+if tagged 802.1Q 200 0 mirror "" NOTE; then	# the bridge has no VLAN 200 there and drops the frame
+	frame 1 unicast - 0 0 1; frame 1 unicast 100 0 0 1
+	untagged
+fi
+
 cap_end -w "$TDS" "$T/err1" "$T/err2" "$T/err3" "$T/err4"; TDS=
 # One line per frame, "<host> <the whole frame in hex>"
 for n in 1 2 3 4; do
@@ -215,7 +260,7 @@ awk -F';' -v seen="$T/seen" -v cases="$T/cases" '
 			g = got[h, $1] + 0; want = $(3 + h)
 			if (g != want) bad[$2] = bad[$2] sprintf("      - %s: %d at host %d, want %d\n", $3, g, h, want)
 			# with a tag it did not come with, without the one it had, or cut off
-			else if (g && bytes[h, $1] != $7) bad[$2] = bad[$2] sprintf("      - %s: changed at host %d: %s\n", $3, h, substr(bytes[h, $1], 1, 48))
+			else if (g && bytes[h, $1] != (h == 3 ? $8 : $7)) bad[$2] = bad[$2] sprintf("      - %s: changed at host %d: %s\n", $3, h, substr(bytes[h, $1], 1, 48))
 		}
 	}
 	END {

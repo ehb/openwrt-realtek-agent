@@ -129,7 +129,7 @@ without arguments a script prints its usage.
 | `host-delivery.sh` | 1 | The CPU gets what is meant for it, in eight set-ups: own and second address, broadcast, groups, promiscuous, STP, LLDP, 802.1X, PTP (as `local_termination`) |
 | `bridge-qinq.sh` | 2 | 802.1ad: S-tag pushed and popped, C-tag left alone, no leaks between S-VLANs, the port back on an 802.1Q bridge |
 | `bridge-unaware-isolation.sh` | 2 | Two VLAN-unaware bridges learn the same MAC address separately, keep 802.1Q tags, and `bridge fdb` shows no VID of the driver |
-| `two-bridges.sh` | 3 | Two bridges with a host of the same MAC address each, also after the twin has spoken; VLAN-unaware, VLAN-aware with different and with the same VLAN; a static entry that both have and one deletes |
+| `two-bridges.sh` | 3 | Two bridges with a host of the same MAC address each, also after the twin has spoken; VLAN-unaware, VLAN-aware with different and with the same VLAN; a static entry that both have and one deletes; mixed tagged and untagged ports, the router in both, routes between the VLANs of one, and broadcasts that the CPU gets as well |
 | `bridge-jumbo.sh` | 2 | Jumbo frames of many sizes between ports and to and from the CPU, compared byte by byte, and MTU 1500 afterwards |
 | `bridge-vrrp.sh` | 2 | VRRP with a virtual MAC address: this switch and another router on the bridge take turns, without and with VLAN filtering |
 | `bridge-leave-vlan-crash.sh` | `<port>` | Leaving a VLAN-unaware bridge while a VLAN upper exists does not crash the kernel |
@@ -150,6 +150,7 @@ without arguments a script prints its usage.
 | `l3-standalone-vlan-routing.sh` | 1, `[port]` | Routing between VLAN uppers of one standalone port, received tagged. First after a cold boot. With another port also after a bridge had the address of the gateway |
 | `l3-vlan-separation.sh` | 2 | Routing only from VLANs Linux routes, also while VLANs, uppers and the PVID change |
 | `l3-vlan-many.sh` | 2 | The same with 300 VLANs, more than the switch has entries for: the CPU routes the rest, and what is only bridged stays so. Needs `socat` |
+| `l3-switch-macs.sh` | 2 | Routes out of 20 devices with an address each: every frame leaves with the right one, and when a device goes, a route that waited takes its place in the switch |
 | `l3-bridge-vid.sh` | 2, `[port]` | Routes through a bridge while its VID changes, and added before its first port; the flag has to match what happens |
 | `l3-bridge-port-vlan.sh` | 2 | Routing between VLAN devices on a bridge port, with a VLAN-aware and a VLAN-unaware bridge |
 | `l3-isolation.sh` | 2 | Routing against port isolation: between standalone ports, from a bridge, out of the same port |
@@ -164,18 +165,20 @@ without arguments a script prints its usage.
 | `rx-checksum.sh` | 1 | The CPU notices UDP, TCP and ICMP packets with a wrong checksum, IPv4 and IPv6, instead of trusting the switch, which checks only the frame |
 | `cpu-forward-rate.sh` | 2, `[file]` | How many packets per second the CPU routes, without a second machine: a number to compare, no verdict. With a file, such as a module parameter, for 0 and 1 written to it in turns. RTL838x only, whose packet generator is the load |
 | `l3-ipv6-src-route.sh` | 0 | A route next to a source-specific one is let go once deleted: its network device can be removed |
-| `l3-write-failure.sh` | 2 | Routes recover from a table write that fails, and no old gateway comes back. Needs a test kernel with `l3-write-failure.diff`, skipped without |
-| `write-fault.sh` | 2, 3 for the bond | What is left when any table write fails: a route, a tc rule and a port that joins a bond, done and undone, with one write that fails or all from one on. 8 minutes, needs a test kernel with `write-fault.diff`, skipped without. Reboot afterwards |
+| `l3-write-failure.sh` | 2 | Routes recover from a table write that fails, and no old gateway comes back. Needs a test kernel with `write-fault.diff`, skipped without |
+| `write-fault.sh` | 2, 3 for the bond | What is left when any table write fails: a route, a tc rule, a VLAN device of a bridge and a port that joins a bond, done and undone, with one write that fails or all from one on. 8 minutes, needs a test kernel with `write-fault.diff`, skipped without. Reboot afterwards |
 | `tc-vs-l3.sh` | 2 | tc flower against routes: drop and trap win whichever came first, counters start at 0, `pref` order, full tables |
 | `tc-flower.sh` | 2 | Every key of a tc flower rule matches what it says and nothing else; pass, trap, mirror and the counter |
 | `tc-flower-lag.sh` | 3 | A tc flower rule on a member of a bond acts on that member only, also after it lost its link, left and joined again |
 | `tc-flower-many.sh` | 2 | tc flower rules until the table is full, deleted and added again; overlapping ones in random order, for IPv6 also with both addresses: `pref` decides, never the order of adding; rules for IPv4, IPv6 and all frames on one port; a later rule for the same frame when the first block is full |
 | `nft-order.sh` | `<h1> <s1> <s2> <h2>` | Rules nft offloads (`flags offload`) act in the order of their chain, also when they come in several transactions, and match tagged frames too. Needs `kmod-nft-netdev` |
-| `tc-mirror.sh` | `<h1> <s1> <s2> <h2> <s3> <h3>` | Port mirror (`matchall`, `mirred egress mirror`): received, sent and CPU frames, both directions, two ports to one, and what is left once a rule is deleted |
+| `tc-mirror.sh` | `<h1> <s1> <s2> <h2> <s3> <h3>` | Port mirror (`matchall`, `mirred egress mirror`): received, sent and CPU frames, both directions, two ports to one, and what is left once a rule is deleted. Copies with a VLAN tag in front for an analyser behind another switch need `kmod-sched-act-vlan` |
 | `tc-redirect.sh` | `<h1> <s1> <s2> <h2>` | `mirred egress redirect` and `mirror` of a flower rule between two ports in one bridge, in two, in none, isolated, and in VLANs the target is not in: the frame arrives once and unchanged, also while the ports join, leave or get isolated, or the driver leaves the rule to Linux |
 | `tc-lastused.sh` | `<h> <s>` | When an offloaded rule was last used, as `tc -s` shows it. Run it by itself in the first five minutes after boot as well: only then it sees whether that survives jiffies starting again at 0 |
+| `tc-stats.sh` | `<h1> <s1> <s2> <h2>` | A flower rule counts every packet it acts on and no other, from 0 after it is added again, also when it is added at wire rate (RTL838x) |
 | `tc-offload-off.sh` | `<h1> <s1> <s2> <h2>` | A tc rule leaves the switch when it is deleted after `hw-tc-offload off`. Reboot when it fails: the rule stays in the switch |
 | `tc-actions.sh` | `<h1> <s1> <s2> <h2>` | Flower rules that change a frame: a rewritten DSCP with the ECN bits and the checksum right, and `skbedit priority` at a full port, alone and with police. Needs `kmod-sched` and `kmod-sched-ets` |
+| `tc-vlan-modify.sh` | `<h1> <s1> <s2> <h2> <s3> <h3>` | `action vlan modify id` on a bridge port: the frame is filtered, learnt, looked up and sent in the new VLAN only, and the host gets it there. Needs `kmod-sched-act-vlan` |
 | `tc-shared-block.sh` | 2 | A rule for a tc block or an nft chain of two ports acts on both, counts both, and stays on one when the other leaves; two rules of one pref keep their order for a port that joins later |
 | `tc-sample.sh` | `<h1> <s1> <s2> <h2>` | `action sample` of a flower rule: how many samples psample gets, port, rate, length and bytes of each, no copy in the stack, forwarding unchanged, frames for the CPU as well, two ports at once, and that deleting ends it. Needs `socat` and `kmod-sched-act-sample` |
 | `tc-rate.sh` | 2 | Police on a port (`matchall` and flower), for one address and for broadcasts, and a root tbf: the rate, that others are not limited, that deleting ends it, and that what the chip cannot do is refused |

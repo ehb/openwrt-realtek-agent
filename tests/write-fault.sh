@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: GPL-2.0-only
 # What is left when a table write fails? Every write of an action fails once, for a few actions of different modules.
 #
-# Each action (a route, a flower rule, a port that joins a bond) is done and undone once to count its table writes. Then it is
+# Each action (a route, a flower rule, a port that joins a bond, a VLAN device of a bridge that comes up) is done and undone once
+# to count its table writes. Then it is
 # repeated, and each time another write fails: once only that one, once all from there on until the driver has settled, so that
 # its fallback fails as well. After each round:
 #   - frames arrive, through the switch or the CPU, and by the way the kernel has chosen
@@ -17,12 +18,15 @@
 # A healthy switch does not fail, so this needs a kernel with write-fault.diff (next to this file) applied. Without it the
 # test is skipped. Not for a kernel anybody uses.
 #
+# A driver may answer an entry it cannot clear by taking the whole block out of service until the next boot (rtl_otto does). The rule
+# no longer acts then, but 2d finds its entry in the table, and once no block is left tc takes no rule and 3f is skipped.
+#
 # Limits: rows that change by themselves (ageing, hit bits) are left out of the comparison, for the bond all of the L2 table, as the
 # stations are learnt again with every link. Only writes through otto_table.c
 # fail, no plain registers and no memory allocations.
 #
 # Usage: bash write-fault.sh <r1> <p1> <r2> <p2> [<r3> <p3>]     cable loops r1-p1, r2-p2, r3-p3; the bond needs all three
-#   ACTIONS="route flower lag"   only these     MAX=12   at most so many writes per round
+#   ACTIONS="route flower vlan lag"   only these     MAX=12   at most so many writes per round
 set -u
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 . "$(dirname "$0")/lib.sh" || exit 1
@@ -31,7 +35,7 @@ R1=${1:-}; P1=${2:-}; R2=${3:-}; P2=${4:-}; R3=${5:-}; P3=${6:-}
 if [ -z "$R1" ] || [ -z "$P1" ] || [ -z "$R2" ] || [ -z "$P2" ]; then
 	echo "Usage: $0 <r1> <p1> <r2> <p2> [<r3> <p3>]"; exit 2
 fi
-ACTIONS=${ACTIONS:-route flower lag}; MAX=${MAX:-12}
+ACTIONS=${ACTIONS:-route flower vlan lag}; MAX=${MAX:-12}
 PF=/sys/module/otto_table/parameters
 DBG=/sys/kernel/debug/otto_tables
 [ -w $PF/fault_nth ] || { echo "SKIP: the table driver has no fault_nth parameter (write-fault.diff)"; exit 0; }
@@ -68,13 +72,13 @@ check() {	# <name> <ok> [<detail>]
 down() {	# everything the test has built, between two set-ups and at the end
 	echo 0 >$PF/fault_nth
 	for p in $R2 $R3; do tc qdisc del dev "$p" clsact 2>/dev/null; done
-	ip route del 10.77.0.0/16 2>/dev/null; ip route del 10.78.0.0/16 2>/dev/null
+	for r in 77 78 79; do ip route del 10.$r.0.0/16 2>/dev/null; done
 	ip -n $GWNS link del bond_gw 2>/dev/null
 	for ns in $GWNS $CLNS; do ip netns del $ns 2>/dev/null; done
 	# shellcheck disable=SC2086
 	netns_wait $P1 $P2 $P3
 	for p in $R1 $R2 $R3; do ip link set "$p" nomaster 2>/dev/null; done
-	ip link del $BR.10 2>/dev/null; ip link del $BR.20 2>/dev/null
+	for v in 10 20 30; do ip link del $BR.$v 2>/dev/null; done
 	ip link del $BR 2>/dev/null; ip link del $BOND 2>/dev/null
 	for p in $PORTS; do ip link set "$p" address "${MAC[$p]}" 2>/dev/null; ip link set "$p" up 2>/dev/null; done
 }
@@ -171,6 +175,17 @@ flower_done() {
 	[ "$GOT" -eq $N ] || echo "another address: $GOT of $N frames pass"
 }
 flower_undone() { send 10.78.$K.9; [ "$GOT" -eq $N ] || echo "the rule is deleted, but only $GOT of $N frames pass"; }
+# While it is down Linux takes no frame of VLAN 30, so the switch may not route one either
+vlan_do() { ip link set $BR.30 up && ip neigh replace 203.0.113.2 lladdr 02:00:00:00:00:07 dev $BR.30 nud permanent; }
+vlan_undo() { ip link set $BR.30 down; }
+vlan_done() {
+	send 10.79.0.1; [ "$GOT" -eq $N ] || echo "$GOT of $N frames arrive"
+	send 10.78.0.1; [ "$GOT" -eq $N ] || echo "another VLAN: $GOT of $N frames arrive"
+}
+vlan_undone() {
+	send 10.79.0.1; [ "$GOT" -eq 0 ] || echo "the device is down, but $GOT of $N frames are routed"
+	send 10.78.0.1; [ "$GOT" -eq $N ] || echo "another VLAN: $GOT of $N frames arrive"
+}
 lag_do() { ip link set "$R3" down; ip link set "$R3" master $BOND || return; linked "$R1" "$R3" "$GWNS:$P3"; bond_ready $BOND $GWNS:bond_gw; return 0; }
 lag_undo() { ip link set "$R3" nomaster; ip link set "$R3" down; bond_ready $BOND $GWNS:bond_gw; }
 lag_done() {
@@ -210,20 +225,26 @@ positions() {
 		END {print 1; for (k in lo) {print w[k, lo[k]]; print w[k, hi[k]]}}' "$1" | sort -nu | head -n "$MAX"
 }
 
+learn() {	# <action>: note its writes anew. An entry that a failure has left in use is not taken again, so the rows can be others
+	K=$((K + 1)); arm 0 1; run "$1_do"; cat $DBG/log >"$T/do"
+	echo 0 >$PF/fault_count; run "$1_undo"; cat $DBG/log >"$T/undo"
+}
 round() {	# <no> <action> <do|undo> <1: one write fails, 0: all from there on> <log of its writes>
-	local n first at tbl row nth tried=0 bad=0 miss=0 late=0 left text t0 why took all
+	local n first at tbl row nth try tried=0 bad=0 miss=0 late=0 left text t0 why took all
 	all=$(wc -l <"$5")
 	[ "$4" = 1 ] && text="one write fails" || text="all fail from one on"
 	for n in $(positions "$5"); do
 		[ $bad -lt 3 ] || { echo "  three are wrong, the rest of this round is left out"; break; }
-		K=$((K + 1))
-		[ "$3" = do ] || { run "$2_do"; [ "$RC" = 0 ] || { echo "ABORT: $2 no longer works without a failure"; exit 1; }; }
-		read -r tbl row nth at < <(where "$5" "$n")
-		arm "$nth" "$4" "$tbl" "$row"; run "$2_$3"; first=$(cat $PF/fault_hits); echo 0 >$PF/fault_nth
-		if [ "$first" = 0 ]; then
-			miss=$((miss + 1)); [ "$3" = undo ] || run "$2_undo"
-			continue
-		fi
+		for try in 1 2; do
+			K=$((K + 1))
+			[ "$3" = do ] || { run "$2_do"; [ "$RC" = 0 ] || { echo "ABORT: $2 no longer works without a failure"; exit 1; }; }
+			read -r tbl row nth at < <(where "$5" "$n")
+			arm "$nth" "$4" "$tbl" "$row"; run "$2_$3"; first=$(cat $PF/fault_hits); echo 0 >$PF/fault_nth
+			[ "$first" = 0 ] || break
+			[ "$3" = undo ] || run "$2_undo"
+			[ $try = 2 ] || learn "$2"
+		done
+		[ "$first" != 0 ] || { miss=$((miss + 1)); continue; }
 		tried=$((tried + 1))
 		again 12 "$2_${3}ne"; why=$WHY; took=$LATE
 		if [ "$3" = do ] && [ "$RC" = 0 ]; then run "$2_undo"; fi
@@ -311,7 +332,7 @@ MARK="write-fault $$"; echo "$MARK" >/dev/kmsg
 echo "# write-fault on $R1-$P1 / $R2-$P2${R3:+ / $R3-$P3} ($(uname -r), $(date '+%F %T'))"
 START=$(hw_now)
 
-if want route || want flower; then
+if want route || want flower || want vlan; then
 	# with an l3mdev rule the driver may offload no routes
 	if [ -z "$(ip -d link show type vrf 2>/dev/null)" ]; then
 		for f in -4 -6; do ip $f rule del pref 1000 l3mdev 2>/dev/null && L3MDEV="$L3MDEV $f"; done
@@ -333,6 +354,7 @@ if want route || want flower; then
 	ip netns exec $GWNS sysctl -qw net.ipv4.conf.all.arp_ignore=1 net.ipv4.conf.all.rp_filter=0 net.ipv4.conf.gw2.rp_filter=0
 	ip -n $GWNS link set gw2 up; ip -n $GWNS addr add 198.51.100.2/24 dev "$P1"; ip -n $GWNS addr add 198.51.100.3/32 dev gw2
 	ip -n $GWNS route add local 10.77.0.0/16 dev lo; ip -n $GWNS route add local 10.78.0.0/16 dev lo
+	ip -n $GWNS route add local 10.79.0.0/16 dev lo
 	ip -n $GWNS route add default via 198.51.100.1
 	ip -n $CLNS link set "$P2" address 02:00:00:00:00:07 up
 	ip -n $CLNS addr add 192.0.2.2/24 dev "$P2"; ip -n $CLNS route add default via 192.0.2.1
@@ -343,7 +365,14 @@ if want route || want flower; then
 	ip neigh replace 198.51.100.2 lladdr 02:00:00:00:00:06 dev $BR.10 nud permanent
 	ip neigh replace 198.51.100.3 lladdr 02:00:00:00:00:16 dev $BR.10 nud permanent
 	ip neigh replace 192.0.2.2 lladdr 02:00:00:00:00:07 dev $BR.20 nud permanent
-	for r in 77 78; do ip route add 10.$r.0.0/16 via 198.51.100.3 dev $BR.10; done
+	for r in 77 78 79; do ip route add 10.$r.0.0/16 via 198.51.100.3 dev $BR.10; done
+	# VLAN 30: the client sends to 10.79.0.0/16 there, with a tag
+	bridge vlan add dev "$R2" vid 30; bridge vlan add dev $BR vid 30 self
+	ip link add link $BR name $BR.30 type vlan id 30; ip addr add 203.0.113.1/24 dev $BR.30
+	bridge fdb replace 02:00:00:00:00:07 dev "$R2" vlan 30 master static
+	ip -n $CLNS link add link "$P2" name v30 type vlan id 30; ip -n $CLNS link set v30 up; ip -n $CLNS addr add 203.0.113.2/24 dev v30
+	ip -n $CLNS neigh replace 203.0.113.1 lladdr "${MAC[$R1]}" dev v30 nud permanent
+	ip -n $CLNS route add 10.79.0.0/16 via 203.0.113.1
 	cpu_calm $BR.10
 	if [ -z "$(route_flag -4 10.77.0.0/16)" ] && ! route_wait -4 10.77.0.0/16; then
 		echo "SKIP: 1. the driver offloads no routes"
@@ -353,6 +382,7 @@ if want route || want flower; then
 	if want flower; then
 		if tc qdisc add dev "$R2" clsact 2>/dev/null; then action 2 flower; else echo "SKIP: 2. no clsact qdisc (tc-full, kmod-sched-core)"; fi
 	fi
+	if want vlan; then action 5 vlan; fi
 	down
 fi
 

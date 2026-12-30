@@ -184,6 +184,11 @@ try "2b. the same with a VLAN tag" 100
 if bridge link set dev "$S2" state 4 2>/dev/null; then	# 4: blocking
 	try "2c. the target is blocked, as STP does it" -
 	bridge link set dev "$S2" state 3
+	# tc comes before the bridge: neither the state of the port nor its VLANs (4j, 4k) keep a frame from the rule
+	bridge link set dev "$S1" state 4
+	try "2d. the port with the rule is blocked" -
+	try "2e. the port with the rule is blocked, a copy" - mirror
+	bridge link set dev "$S1" state 3
 fi
 isolated on
 try "3a. both isolated" -
@@ -222,6 +227,8 @@ fi
 new_bridge 1; join "$S1" "$S2"
 try "4a. one bridge with VLANs" -
 try "4g. with the tag of the untagged VLAN" 1
+try "4j. a VLAN neither port is in" 200
+try "4k. a VLAN neither port is in, a copy" 200 mirror
 bridge vlan add dev "$S1" vid 100
 bridge fdb replace $M dev "$S1" master static vlan 100
 try "4b. a VLAN the target is not in" 100

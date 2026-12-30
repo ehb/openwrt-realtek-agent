@@ -6,9 +6,8 @@
 # the CPU instead of being lost or routed to an old gateway, and the driver has to write the rules again without
 # waiting for a change that may never come.
 #
-# A healthy switch does not fail, so this needs a kernel with l3-write-failure.diff (next to this file) applied: the
-# module parameter pie_fail makes the next n writes of a valid PIE rule fail. Without it the test is skipped. Not for
-# a kernel anybody uses.
+# A healthy switch does not fail, so this needs a kernel with write-fault.diff (next to this file) applied, which makes the
+# next n writes to the table of the PIE rules fail. Without it the test is skipped. Not for a kernel anybody uses.
 #
 # Runs ON the switch with two cable loops: R1 <-> P1 (gateway) and R2 <-> P2 (client). R1 and R2 are access ports of a
 # VLAN-aware bridge, in VLAN 10 and 20.
@@ -24,9 +23,11 @@ if [ -z "$R1" ] || [ -z "$P1" ] || [ -z "$R2" ] || [ -z "$P2" ]; then
 	echo "  Cable loops required: r1-p1 and r2-p2 (all 4 outside any bridge)"
 	exit 2
 fi
-PF=
-for f in /sys/module/*/parameters/pie_fail; do [ -w "$f" ] && PF=$f; done
-[ -n "$PF" ] || { echo "SKIP: the driver has no pie_fail parameter (l3-write-failure.diff)"; exit 0; }
+PF=/sys/module/otto_table/parameters
+DBG=/sys/kernel/debug/otto_tables
+[ -w $PF/fault_nth ] || { echo "SKIP: the table driver has no fault_nth parameter (write-fault.diff)"; exit 0; }
+[ -r $DBG/log ] || mount -t debugfs none /sys/kernel/debug 2>/dev/null
+[ -r $DBG/log ] || { echo "ABORT: no $DBG/log (debugfs)"; exit 1; }
 
 # A firewall (fw4) rejects input and forwarding on ports outside its zones: every case then fails
 if nft list ruleset 2>/dev/null | grep -q "hook forward"; then
@@ -59,9 +60,18 @@ check() {	# <name> <ok> [<detail>]
 	fi
 }
 
+TBL=-1
+fail() {	# <n>: the next n writes of a PIE rule fail, 0: no more
+	echo 0 >$PF/fault_nth
+	[ "$1" -gt 0 ] || return 0
+	echo "$1" >$PF/fault_len; echo -1 >$PF/fault_idx; echo "$TBL" >$PF/fault_tbl
+	echo 0 >$PF/fault_hits; echo 0 >$PF/fault_count; echo 1 >$PF/fault_nth
+}
+hits() { cat $PF/fault_hits; }
+
 cleanup() {
 	trap "" INT TERM
-	echo 0 >"$PF"
+	fail 0; echo 0 >$PF/fault_idx; echo -1 >$PF/fault_tbl; echo 1 >$PF/fault_len
 	for r in 113 114 115 116; do ip route del 203.0.$r.0/24 2>/dev/null; done
 	for ns in wf_gw wf_cl; do ip netns del $ns 2>/dev/null; done
 	netns_wait "$P1" "$P2"
@@ -141,63 +151,69 @@ wait_hw 10 && ok=1 || ok=0
 check "1. the switch routes" $ok "gw=$GOT/$N cpu=$CPU"
 [ $ok = 1 ] || exit 1
 
-# 2: one write of the gate fails. The trap in its place sends everything to the CPU until the gate is written again
-mark 2; echo 1 >"$PF"
+echo 0 >$PF/fault_count; add_vlan 30; sleep 0.5
+TBL=$(awk '$2 ~ /_IACL$/ {print $NF; exit}' $DBG/log)
+[ -n "$TBL" ] || { echo "SKIP: another VLAN of the bridge takes no PIE rule"; exit 0; }
+
+# 2: one write of the gate fails. Either the driver writes it again at once, or a trap in its place sends everything to the CPU
+# until it does
+mark 2; fail 1
 add_vlan 31; sleep 0.2
+[ "$(hits)" -gt 0 ] || { echo "ABORT: no write has failed (an old write-fault.diff?)"; exit 1; }
 f=$(failed); send
-[ "$f" -ge 1 ] && [ "$GOT" -ge $N ] && ok=1 || ok=0
+[ "$GOT" -ge $N ] && ok=1 || ok=0
 check "2a. nothing is lost after a failed write of the gate" $ok "gw=$GOT/$N cpu=$CPU failures=$f"
-wait_hw 12 && [ "$f" -ge 1 ] && ok=1 || ok=0
+wait_hw 12 && ok=1 || ok=0
 check "2b. the switch routes again without another change" $ok "after $T s gw=$GOT/$N cpu=$CPU"
 
-# 3: the trap in its place fails as well. A failure that nobody takes after the success stays in the parameter
-mark 3; echo 1000 >"$PF"
+# 3: the trap in its place fails as well. After the success nobody writes, so a failure set up then hits nothing
+mark 3; fail 1000
 add_vlan 32; sleep 17
 l=$(later)
 [ "$l" -ge 2 ] && ok=1 || ok=0
 check "3a. the driver tries again while writes fail" $ok "$l attempts from 3 to 17 s"
-echo 0 >"$PF"; sleep 7
-echo 1 >"$PF"; sleep 7
-p=$(cat "$PF"); echo 0 >"$PF"; send
-hw && [ "$l" -ge 1 ] && [ "$p" = 1 ] && ok=1 || ok=0
-check "3b. and stops once they succeed" $ok "left=$p (want 1) gw=$GOT/$N cpu=$CPU"
+fail 0; sleep 7
+fail 1; sleep 7
+p=$(hits); fail 0; send
+hw && [ "$l" -ge 1 ] && [ "$p" = 0 ] && ok=1 || ok=0
+check "3b. and stops once they succeed" $ok "$p writes afterwards gw=$GOT/$N cpu=$CPU"
 
 # 4: several changes fail in a row, which must not put off the next attempt
-mark 4; echo 1000 >"$PF"
+mark 4; fail 1000
 for v in 33 34 35; do add_vlan $v; done
 sleep 12
 f=$(failed); l=$(later)
 [ "$l" -ge 1 ] && ok=1 || ok=0
 check "4a. the next attempt comes soon after several failures" $ok "$f failures, $l of them after 3 s"
-echo 0 >"$PF"; add_vlan 36; sleep 0.5; echo 1 >"$PF"; sleep 7
-p=$(cat "$PF"); echo 0 >"$PF"; send
-hw && [ "$p" = 1 ] && ok=1 || ok=0
-check "4b. a change is written at once while an attempt waits" $ok "left=$p (want 1) gw=$GOT/$N cpu=$CPU"
+fail 0; add_vlan 36; sleep 0.5; fail 1; sleep 7
+p=$(hits); fail 0; send
+hw && [ "$p" = 0 ] && ok=1 || ok=0
+check "4b. a change is written at once while an attempt waits" $ok "$p writes afterwards gw=$GOT/$N cpu=$CPU"
 
 # 5: both ports are isolated, so the CPU routes. As one is no longer, the route is written again, and that fails
 bridge link set dev "$R1" isolated on; bridge link set dev "$R2" isolated on; sleep 2
-mark 5; echo 1 >"$PF"
+mark 5; fail 1
 bridge link set dev "$R1" isolated off; sleep 0.2
 f=$(failed)
 wait_hw 12 && [ "$f" -ge 1 ] && ok=1 || ok=0
 check "5. a route that was not written comes back" $ok "after $T s gw=$GOT/$N cpu=$CPU failures=$f"
 
 # 6: the gateway goes, and the trap that should replace its route is not written, nor anything the driver writes instead for
-# 0.2 s (the kernel reports a deleted neighbour twice). With both ports isolated a second rule traps
+# 0.2 s (the kernel reports a deleted neighbour twice, the driver may try once or twice). With both ports isolated a second rule traps
 # what the first one leaves out, so the CPU gets the frames. The next change of isolation must not bring the old route
 # back: the gateway has another MAC address by then, and frames to the old one are lost
 state() { route_flag -4 "203.0.$1.0/24"; }
-gateway_gone() {	# <last byte of its new MAC address>: sets f, how many attempts failed
+gateway_gone() {	# <last byte of its new MAC address>: sets f, how many attempts failed, and w, how many writes
 	ip -n wf_gw link set "$P1" address "02:00:00:00:00:$1"
-	echo 1000 >"$PF"; ip neigh del $GW dev $BR.10; sleep 0.2
-	echo 0 >"$PF"; f=$(since | grep -c "not trapped")
+	fail 1000; ip neigh del $GW dev $BR.10; sleep 0.2
+	w=$(hits); fail 0; f=$(since | grep -c "not trapped")
 }
 bridge link set dev "$R1" isolated on; sleep 2
 mark 6; gateway_gone 66
 bridge link set dev "$R2" isolated off; sleep 0.3
 send
-[ "$f" -ge 2 ] && [ "$GOT" -ge $N ] && ok=1 || ok=0
-check "6a. a change does not bring the route to the old gateway back" $ok "gw=$GOT/$N cpu=$CPU failed traps=$f"
+[ "$f" -ge 1 ] && [ "$GOT" -ge $N ] && ok=1 || ok=0
+check "6a. a change does not bring the route to the old gateway back" $ok "gw=$GOT/$N cpu=$CPU failed traps=$f ($w writes)"
 wait_hw 40 && ok=1 || ok=0
 check "6b. the switch routes to the new address of the gateway" $ok "after $T s gw=$GOT/$N cpu=$CPU"
 # the same without any change and without traffic: the driver gets rid of the old address by itself, with a trap or by
@@ -205,7 +221,7 @@ check "6b. the switch routes to the new address of the gateway" $ok "after $T s 
 bridge link set dev "$R2" isolated on; ping -c 2 -W 1 $GW >/dev/null; sleep 3
 mark 6c; gateway_gone 67; sleep 7
 s=$(state 113); send
-[ "$f" -ge 2 ] && [ "$GOT" -ge $N ] && ok=1 || ok=0
+[ "$f" -ge 1 ] && [ "$GOT" -ge $N ] && ok=1 || ok=0
 check "6c. the driver gets rid of the old address by itself" $ok "gw=$GOT/$N cpu=$CPU route=$s failed traps=$f"
 # and with the old address turning up on another port before that, which has the driver place the routes of the first port
 # again. This one must not come back with the old address. R2 joins VLAN 10 well before, as a change of the VLANs has the
@@ -216,7 +232,7 @@ s=$(state 113)
 mark 6d; gateway_gone 69
 bridge fdb replace 02:00:00:00:00:67 dev "$R2" vlan 10 master static; sleep 7
 s="$s, then $(state 113)"; send
-[ "${s%%,*}" = rt_offload ] && [ "$f" -ge 2 ] && [ "$GOT" -ge $N ] && ok=1 || ok=0
+[ "${s%%,*}" = rt_offload ] && [ "$f" -ge 1 ] && [ "$GOT" -ge $N ] && ok=1 || ok=0
 check "6d. also when the old address moves to another port" $ok "gw=$GOT/$N cpu=$CPU route=$s failed traps=$f"
 bridge fdb del 02:00:00:00:00:67 dev "$R2" vlan 10 master 2>/dev/null
 bridge vlan del dev "$R2" vid 10; sleep 1
@@ -228,7 +244,7 @@ ip route add 203.0.114.0/24 via $GW dev $BR.10; sleep 3
 mark 7; gateway_gone 68
 ip route del 203.0.113.0/24; sleep 1
 m=$(since | grep -c "holds another route\|was not in hardware")
-[ "$f" -ge 4 ] && [ "$m" -eq 0 ] && ok=1 || ok=0
+[ "$f" -ge 2 ] && [ "$m" -eq 0 ] && ok=1 || ok=0
 check "7a. the row of a route that was not written is found" $ok "failed traps=$f rows not found=$m"
 ip route add 203.0.115.0/24 via $GW dev $BR.10
 bridge link set dev "$R2" isolated off; bridge link set dev "$R1" isolated off; sleep 7
@@ -253,9 +269,9 @@ ip -n wf_gw neigh flush dev "$P1"; ip -n wf_cl neigh flush dev "$P2"; sleep 3
 ping -c 2 -W 1 $GW >/dev/null
 ip route add 203.0.116.0/24 via $GW dev $BR
 if wait_hw 40 203.0.116.1; then
-	mark 8; echo 1000 >"$PF"
+	mark 8; fail 1000
 	ip link set $BR type bridge vlan_filtering 1; sleep 1
-	echo 0 >"$PF"; f=$(since | grep -c "not trapped"); sleep 7
+	fail 0; f=$(since | grep -c "not trapped"); sleep 7
 	m=$(ip netns exec wf_gw cat "/sys/class/net/$P1/address")
 	ip neigh replace $GW lladdr "$m" dev $BR nud stale; ping -c 2 -W 1 $GW >/dev/null; sleep 1
 	send 203.0.116.1

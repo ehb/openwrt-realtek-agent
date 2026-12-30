@@ -52,8 +52,13 @@ done
 cp "$DIR"/*.diff "$W/tests/" 2>/dev/null
 git -C "$DIR" log -1 --format=%h -- . >"$W/tests/VERSION" 2>/dev/null || rm -f "$W/tests/VERSION"
 REAL_IP=$(command -v ip); REAL_TCPDUMP=$(command -v tcpdump)
-# A namespace that is deleted takes its veth devices with it, where a switch port would come back: move them out first
+# A namespace that is deleted takes its veth devices with it, where a switch port would come back: move them out first.
+# A new one forwards IPv4, as on OpenWrt
 printf '%s\n' '#!/bin/bash' \
+	'if [ "${1:-} ${2:-}" = "netns add" ]; then' \
+	'	"$REAL_IP" "$@" && exec "$REAL_IP" netns exec "$3" sh -c "echo 1 >/proc/sys/net/ipv4/ip_forward"' \
+	'	exit 1' \
+	'fi' \
 	'case "${1:-} ${2:-}" in "netns del"|"netns delete")' \
 	'	for d in $("$REAL_IP" -n "$3" -o link 2>/dev/null | sed -n "s/^[0-9]*: \([rp][0-9]\)@.*/\1/p"); do' \
 	'		"$REAL_IP" -n "$3" link set "$d" netns 1' \

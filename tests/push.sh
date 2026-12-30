@@ -9,6 +9,7 @@
 # Usage: bash push.sh <ssh target> [<directory on the switch> [<commit>]]     e.g. bash push.sh root@switch /tmp/tests HEAD
 #   <commit>: the tests as they are in that commit; without it, as they are in this directory now
 set -u
+SSH=${SSH:-ssh}	# with options, if need be
 TARGET=${1:-}; DEST=${2:-/root/tests}; COMMIT=${3:-}
 [ -n "$TARGET" ] || { sed -n '9s/^# \{0,1\}//p' "$0"; exit 2; }
 case "$DEST" in /*/?*) ;; *) echo "ABORT: $DEST is no directory of its own (say /root/tests)"; exit 2 ;; esac
@@ -26,9 +27,9 @@ fi
 # in the same order here and there: without LC_ALL=C the shells may sort a.sh and a-b.sh differently
 SUM=$(LC_ALL=C; cat "$DIR"/*.sh | md5sum | cut -c1-8)
 tar -C "$DIR" -cf - --exclude=VERSION . |
-	ssh "$TARGET" "rm -rf '$DEST' && mkdir -p '$DEST' && tar -C '$DEST' -xf - &&
+	$SSH "$TARGET" "rm -rf '$DEST' && mkdir -p '$DEST' && tar -C '$DEST' -xf - &&
 		echo '${VER:-unknown}' > '$DEST/VERSION'" ||
 	{ echo "ABORT: copying to $TARGET:$DEST failed"; exit 1; }
-THERE=$(ssh "$TARGET" "LC_ALL=C; cat '$DEST'/*.sh | md5sum" | cut -c1-8)
+THERE=$($SSH "$TARGET" "LC_ALL=C; cat '$DEST'/*.sh | md5sum" | cut -c1-8)
 [ "$THERE" = "$SUM" ] || { echo "ABORT: $TARGET:$DEST has sum $THERE, here $SUM"; exit 1; }
 echo "tests ${VER:-of unknown version} (sum $SUM) in $TARGET:$DEST"

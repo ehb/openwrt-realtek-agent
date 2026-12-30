@@ -14,7 +14,7 @@ Aims: hardening and refactoring before features, one path for all families, smal
 | `references/testing.md` | tests, measurements, register reads |
 | `references/device-and-agents.md` | flashing, RAM-boot, build agent (`build-agent-template.md`) |
 | `tests/README.md` | running or adding our tests |
-| `references/chip-support.md` | choosing what to work on: what each chip can do and the driver does not use |
+| `references/chip-support.md` | choosing what to work on: what each chip can do, what the driver lacks, and which commits show how |
 
 Three mistakes take the switch down: dumping a register range, bridging a cable loop, and flashing without recovery.
 
@@ -60,7 +60,10 @@ Three mistakes take the switch down: dumping a register range, bridging a cable 
 - Submit bug fixes in their own PR. Order refactors before features, split above 200 lines, and never fix an earlier commit later.
 - Explain what and why in two to four sentences, listing tested SoCs, before/after results, untested areas, hot-path numbers, and
   limit changes.
-- After the last rework check every statement and number in the text against code and log.
+- Start the subject of a bug fix with "fix" and name the commit it repairs in `Fixes:`. End a refactor with "No functional change.", or
+  name what does change. No tags in brackets.
+- After the last rework check every statement and number in the commit texts, the PR text and the comments near the change against
+  code and log. Over half of what the review bot found in our PRs was one that no longer fit.
 - Wrap text and trailers at 100 chars (except URLs), use 12-digit `Fixes:`, add `Assisted-by: agent:model`, put human `Signed-off-by`
   last, and cite commits by subject.
 

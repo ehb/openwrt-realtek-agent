@@ -27,11 +27,17 @@
 #  11  as 5, but the other bridge has a static entry for M: without a VLAN in the command Linux enters it for all VLANs of the
 #      port, also while the bridge does not filter VLANs. Then the filtering changes, and the bridge loses the VLAN
 #  12  as 4, both have the same static entry and group, and the other bridge deletes its own: those of this bridge have to stay
+#  13  as 4, but M is on an access port of the VLAN, and both ports of bridge A have VLAN 1 without a tag as well: are the tags right,
+#      in both directions, also after the link went down, and does a frame in a VLAN that its port is not in stay outside?
+#  14  as 13, the router answers in the VLAN of both bridges, with one address, and routes between them
+#  15  as 4, routes between the VLANs of bridge A, one untagged and one tagged at its gateway: are the tags right, and does the
+#      switch still route where it says so? NOHW=1 leaves out the last question
+#  16  as 4, bridge A itself is in the VLANs, so the CPU gets their broadcasts too: does each arrive once? A driver that takes a
+#      frame which hit a rule for one the switch did not forward has Linux send it a second time
 #
 # A switch with one table per VID can pass 3 if it keeps the VLAN of one bridge in another VID. Then entries have to
-# move with it: 6 to 10. "bridge fdb show" must not show that VID. To pass 4 it has to put the tagged frames of
-# one bridge into the other VID on the way in as well. By hand that works on RTL8380M (a PIE rule that keeps the tag), but not when
-# the bridge also has untagged ports in the VLAN. rtl_otto does not do it.
+# move with it: 6 to 10. "bridge fdb show" must not show that VID. To pass 4 it has to look up the tagged frames of
+# one bridge in the other VID without showing it. RTL838x can do that in the VID of an outer tag that no frame leaves with.
 #
 # Usage: bash two-bridges.sh <r1> <p1> <r2> <p2> <r3> <p3>
 set -u
@@ -47,6 +53,9 @@ fi
 for cmd in ip bridge ping awk tcpdump mausezahn; do
 	command -v "$cmd" >/dev/null 2>&1 || { echo "ABORT: missing $cmd"; exit 1; }
 done
+if nft list ruleset 2>/dev/null | grep -q "hook forward"; then
+	echo "ABORT: a firewall is active (hook forward)"; exit 1
+fi
 # busybox ping takes no intervals below a second and no -b or -M
 ping -V 2>&1 | grep -q iputils || { echo "ABORT: needs ping from iputils"; exit 1; }
 for p in "$R1" "$P1" "$R2" "$P2" "$R3" "$P3"; do
@@ -79,6 +88,7 @@ cleanup() {
 	ip link set "$P2" address "$OLD2" 2>/dev/null || true
 	ip link set "$P3" address "$OLD3" 2>/dev/null || true
 	apart
+	[ -n "${FWD4:-}" ] && sysctl -qw net.ipv4.ip_forward="$FWD4"
 	rm -rf "${T:?}"
 }
 trap cleanup EXIT
@@ -86,7 +96,8 @@ trap "exit 130" INT TERM
 
 host() {	# <number> <port> <MAC>
 	ip netns add "tb_$1"; ip link set "$2" netns "tb_$1"
-	ip netns exec "tb_$1" sh -c 'echo 1 > /proc/sys/net/ipv6/conf/all/disable_ipv6; echo 1 > /proc/sys/net/ipv6/conf/default/disable_ipv6'
+	# OpenWrt forwards, and a namespace takes that over: the host would send back what is not for it
+	ip netns exec "tb_$1" sh -c 'echo 0 > /proc/sys/net/ipv4/ip_forward; echo 1 > /proc/sys/net/ipv6/conf/all/disable_ipv6; echo 1 > /proc/sys/net/ipv6/conf/default/disable_ipv6'
 	ip -n "tb_$1" link set "$2" down; ip -n "tb_$1" link set "$2" address "$3"; ip -n "tb_$1" link set "$2" up
 }
 send() {	# <host> <port> <source> <destination> <count> [tag bytes]
@@ -130,6 +141,40 @@ pinned() {	# <when> <expected>: M and G have entries for the port of the sender,
 		g=$(count 2 $d); [ "$g" -eq "$2" ] || BAD="$BAD      - $1: $g of $N to $d arrived, not $2\n"
 	done
 	[ "$(count 2 $BC)" -eq 2 ] || BAD="$BAD      - $1: $(count 2 $BC) of 2 broadcasts arrived\n"
+}
+way() {	# <when> <host> <port> <source> <destination> <tag bytes> <host> <port> <what arrives there: "vlan <id>", untagged or nothing>
+	local got want="$N $9"
+	[ "$9" != nothing ] || want=
+	: >"$T/e$7"
+	ip netns exec "tb_$7" tcpdump -l -n -e -i "$8" -Q in "ether src $4" >"$T/$7" 2>"$T/e$7" & TDS=$!
+	need_cap "$T/e$7"
+	send "$2" "$3" "$4" "$5" $N "$6"
+	cap_end "$TDS" "$T/e$7"; TDS=
+	got=$(tags "$4 > $5," "$T/$7")
+	[ "$got" = "$want" ] || BAD="$BAD      - $1: ${got:-nothing} arrived, not ${want:-nothing}\n"
+}
+tags() {	# <pattern> <capture>: how many of these frames came with which tag
+	grep "$1" "$2" | awk '{ t = "untagged"; if (match($0, /vlan [0-9]+/)) t = substr($0, RSTART, RLENGTH); n[t]++ }
+		END { for (t in n) { printf "%s%d %s", s, n[t], t; s = ", " } }'
+}
+routed() {	# <when> <host> <network> <device it leaves by> <gateway's host> <port> <what arrives there>
+	local got cpu flag
+	flag=$(route_flag -4 "$3.0/24")
+	: >"$T/e$5"
+	ip netns exec "tb_$5" tcpdump -l -n -e -i "$6" -Q in "ether src $MAC" >"$T/$5" 2>"$T/e$5" & TDS=$!
+	need_cap "$T/e$5"
+	cpu=$(cat "/sys/class/net/$4/statistics/tx_packets")
+	ip netns exec "tb_$2" ping -q -c $N -i 0.05 -W 0.1 "$3.9" >/dev/null 2>&1
+	cap_end "$TDS" "$T/e$5"; TDS=
+	cpu=$(($(cat "/sys/class/net/$4/statistics/tx_packets") - cpu))
+	got=$(tags "> $3.9: ICMP echo request" "$T/$5")
+	[ "$got" = "$N $7" ] || BAD="$BAD      - $1: ${got:-nothing} arrived, not $N $7\n"
+	[ -n "${NOHW:-}" ] || ROUTES="${ROUTES:-}$1: ${flag:-no flag}, $cpu of $N by the CPU; "
+	[ -n "${NOHW:-}" ] || [ "$flag" != rt_offload ] || [ "$cpu" -lt $N ] || BAD="$BAD      - $1: rt_offload, but the CPU sent $cpu of $N\n"
+}
+mixed() {	# VLAN 10: tagged at the sender and the twin of M, untagged at M, whose port stays in VLAN 1
+	bridge vlan add dev "$R1" vid 10; bridge vlan add dev "$R3" vid 10; bridge vlan add dev "$R2" vid 10 pvid untagged
+	sleep 0.25
 }
 shown() {	# <when>: M is only known in VLAN 1, the switch's own VIDs do not show
 	local x
@@ -290,6 +335,85 @@ bridge fdb del $M dev "$R1" master static vlan 10; bridge mdb del dev $A port "$
 sleep 0.4; pinned "deleted in both" $N
 TAG=
 result "$CASE" "$BAD" 9
+apart
+
+V10="81:00 00:0a"
+CASE="13. as 4, M is on an access port"; BAD=
+bridges 1 1; mixed
+speak 2 "$P2"; TAG=$V10 speak 3 "$P3"
+way "to the access port" 1 "$P1" $FROM $M "$V10" 2 "$P2" untagged
+send 1 "$P1" $FROM $BC 2 "$V10"; send 3 "$P3" $FROM $BC 2 "$V10"; sleep 0.15
+way "from the access port" 2 "$P2" $M $FROM "" 1 "$P1" "vlan 10"
+way "VLAN 1" 1 "$P1" $FROM $BC "" 2 "$P2" untagged
+way "VLAN 1, sent with a tag" 2 "$P2" $M $BC "$V1" 1 "$P1" untagged
+bridge fdb show dev "$R2" | grep -q "^$M .*vlan 1 " || BAD="$BAD      - VLAN 1, sent with a tag: Linux saw it in another VLAN\n"
+way "VLAN 20, which nobody has" 1 "$P1" $FROM $BC "81:00 00:14" 2 "$P2" nothing
+way "into the other bridge" 1 "$P1" $FROM $BC "$V10" 3 "$P3" nothing
+ip link set "$R2" down; ip link set "$R2" up; need_link "$R2" "tb_2:$P2"
+speak 2 "$P2"; TAG=$V10 speak 3 "$P3"
+way "after the link was down" 1 "$P1" $FROM $M "$V10" 2 "$P2" untagged
+result "$CASE" "$BAD" 8
+apart
+
+CASE="14. as 13, the router in both"; BAD=
+FWD4=$(sysctl -n net.ipv4.ip_forward); sysctl -qw net.ipv4.ip_forward=1
+bridges 1 1
+for i in "$A 1" "$B 2"; do
+	b=${i% *}
+	ip link set $b address "$MAC"; bridge vlan add dev $b vid 10 self
+	ip link add link $b name $b.10 type vlan id 10; ip link set $b.10 up; ip addr add 198.18.${i#* }.1/24 dev $b.10
+done
+mixed
+for i in "1 $P1 1.2" "3 $P3 2.2"; do
+	read -r n p x <<<"$i"
+	ip -n "tb_$n" link add link "$p" name v10 type vlan id 10; ip -n "tb_$n" link set v10 up
+	ip -n "tb_$n" addr add 198.18.$x/24 dev v10; ip -n "tb_$n" route add default via "198.18.${x%.*}.1"
+done
+ip -n tb_2 addr add 198.18.1.3/24 dev "$P2"; ip -n tb_2 route add default via 198.18.1.1
+for i in "1 1.1" "2 1.1" "3 2.1" "1 1.3" "1 2.2" "2 2.2" "3 1.2" "3 1.3"; do
+	g=$(ip netns exec "tb_${i% *}" ping -c 5 -i 0.2 -W 1 "198.18.${i#* }" 2>/dev/null | awk -F', ' '/received/{split($2, f, " "); print f[1]}')
+	[ "${g:-0}" -eq 5 ] || BAD="$BAD      - host ${i% *} to 198.18.${i#* }: ${g:-0} of 5 answers\n"
+done
+result "$CASE" "$BAD" 8
+for n in tb_1 tb_3; do ip -n $n link del v10; done
+apart
+
+CASE="15. as 4, routes between the VLANs of one bridge"; BAD=
+bridges 1 1
+ip link set $A address "$MAC"
+bridge vlan add dev "$R3" vid 10; bridge vlan add dev "$R2" vid 20 pvid untagged; bridge vlan add dev "$R1" vid 30
+for v in 10 20 30; do
+	bridge vlan add dev $A vid $v self
+	ip link add link $A name $A.$v type vlan id $v; ip link set $A.$v up; ip addr add 198.18.$v.1/24 dev $A.$v
+done
+bridge vlan add dev "$R1" vid 10	# the last one, as rtl_otto moves the VLAN of the bridge that changes
+for v in 10 30; do
+	ip -n tb_1 link add link "$P1" name v$v type vlan id $v; ip -n tb_1 link set v$v up; ip -n tb_1 addr add 198.18.$v.2/24 dev v$v
+done
+ip -n tb_1 route add 203.0.113.0/24 via 198.18.10.1
+ip -n tb_2 addr flush dev "$P2"; ip -n tb_2 addr add 198.18.20.2/24 dev "$P2"; ip -n tb_2 route add default via 198.18.20.1
+for i in "1 10" "1 30" "2 20"; do
+	ip netns exec "tb_${i% *}" ping -c 3 -i 0.2 -W 1 "198.18.${i#* }.1" >/dev/null 2>&1 || BAD="$BAD      - the router does not answer in VLAN ${i#* }\n"
+done
+ip route add 203.0.113.0/24 via 198.18.20.2; ip route add 203.0.114.0/24 via 198.18.30.2; ip route add 203.0.115.0/24 via 198.18.10.2
+for i in 113 114; do route_wait -4 203.0.$i.0/24 "rt_offload|rt_trap" 5; done; sleep 0.5
+routed "VLAN 10 to 20, untagged" 1 203.0.113 $A.20 2 "$P2" untagged
+routed "VLAN 20 to 30, tagged" 2 203.0.114 $A.30 1 "$P1" "vlan 30"
+routed "VLAN 20 to 10, tagged" 2 203.0.115 $A.10 1 "$P1" "vlan 10"
+way "bridged, after the routes" 1 "$P1" $FROM $BC "$V10" 3 "$P3" nothing
+result "$CASE" "$BAD" 7
+[ -z "${ROUTES:-}" ] || echo "NOTE: ${ROUTES%; }"
+apart
+
+CASE="16. as 4, the CPU gets the broadcasts as well"; BAD=
+bridges 1 1
+for p in "$R3" "$R1" "$R2"; do bridge vlan add dev "$p" vid 10; done	# bridge A last, see 15
+for p in "$R1" "$R2"; do bridge vlan add dev "$p" vid 30; done
+for v in 10 30; do bridge vlan add dev $A vid $v self; done; sleep 0.25
+way "in the VLAN of both bridges" 1 "$P1" $FROM $BC "$V10" 2 "$P2" "vlan 10"
+way "in a VLAN of this bridge" 1 "$P1" $FROM $BC "81:00 00:1e" 2 "$P2" "vlan 30"
+way "without a tag" 1 "$P1" $FROM $BC "" 2 "$P2" untagged
+result "$CASE" "$BAD" 3
 apart
 
 [ -s "$T/failed" ] && { echo "ABORT: not everything was sent, the result above does not count:"; sort "$T/failed" | uniq -c; FAIL=$((FAIL + 1)); }

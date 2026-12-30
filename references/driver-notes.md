@@ -86,6 +86,8 @@
   RTL838x). Keep overlapping port rules in one block and test a full block (`tc-flower-many.sh` S1 to S5).
 - Match PIE ingress ports with SPM over SPN when available: in a LAG, SPN and SPMM hold the lowest member while SPM holds the real
   port (`tests/tc-flower-lag.sh`). The lookup enable per port follows the LAG as well.
+- RTL931x has no source port among the fixed fields of a PIE entry, and the driver never writes `rule.spn` there. Match the port through a
+  template field, SPM (templates 0, 1, 4) or SLP (2, 3; by the SDK a trunk ID for LAG members), or every flower rule acts on all ports.
 - Manuals swap TCP ECE and CWR in the PIE; RTL8380 matches the TCP header.
 - On RTL93xx, `MIR_MODE` applies the mirror port's VLAN tag status; at 0 (like RTL838x) copies keep the original frame.
 - Do not substitute mirroring for forwarding: RTL83xx mirrors dropped frames, but drops mirrors under target congestion.

@@ -50,6 +50,16 @@ count_v100() {
 	grep -i -c "vid 100 " "$FDB" || true
 }
 
+# rtl_otto can keep VLAN 100 of one bridge in another VID, to have its addresses apart from those of the other bridge. The entry
+# of br_fdb_b is there if it goes with the VLAN
+held_by_b() {
+	a=$(grep -i -c "mac $M_BR vid " "$FDB" || true)
+	bridge vlan del dev br_fdb_b vid 100 self; sleep 1
+	b=$(grep -i -c "mac $M_BR vid " "$FDB" || true)
+	bridge vlan add dev br_fdb_b vid 100 self; sleep 1
+	[ "$b" -lt "$a" ]
+}
+
 cleanup() {
 	trap "" INT TERM
 	ip link del mv_test0 2>/dev/null || true
@@ -110,8 +120,8 @@ sleep 1
 # 4a. Delete DSA_DB_PORT side -> M_BR must stay (held by DSA_DB_BRIDGE), M_MV must go
 ip link del br_fdb_a
 sleep 1
-has_v100 "$M_BR" && ! has_v100 "$M_MV" && ok=1 || ok=0
-check "4a. del DSA_DB_PORT preserves shared M_BR in DSA_DB_BRIDGE" "$ok" "vid100_count=$(count_v100)"
+held_by_b && ! has_v100 "$M_MV" && ok=1 || ok=0
+check "4a. del DSA_DB_PORT preserves shared M_BR in DSA_DB_BRIDGE" "$ok" "entries of M_BR: $a, without the VLAN $b"
 
 # 4b. Re-add DSA_DB_PORT side, then delete DSA_DB_BRIDGE side -> M_BR must stay (held by DSA_DB_PORT)
 ip link add br_fdb_a type bridge vlan_filtering 1
