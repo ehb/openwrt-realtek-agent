@@ -12,6 +12,7 @@
 #   2  0: forgotten after 5 s
 #   3  6872 s: known after 5 s
 #   4  two hours: known after 5 s (328 s on RTL838x with the overflow, so this only fails if it gets worse)
+#   5  300 s, and then 0 on another bridge of the switch: known after 5 s (needs a port without a bridge)
 #
 # Each time is set twice: up to Linux 7.4 DSA counts the old time of the port it is changing (bridge-ageing.sh tests that).
 # It uses the shortest time of all ports, also of those that have left their bridge. So the test gives the other ports of the
@@ -42,7 +43,7 @@ BR=br_agr
 PASS=0
 FAIL=0
 IDS=0
-T=$(mktemp -d); TD=; OTHER=
+T=$(mktemp -d); TD=; OTHER=; SPARE=
 
 age() { for _ in 1 2; do ip link set $BR type bridge ageing_time $(($1 * 100)) || return 1; sleep 0.5; done; }	# <seconds>
 cleanup() {
@@ -67,9 +68,10 @@ send() {	# <from host> <destination> <source> <count>
 		{ echo "ABORT: not sent: $(head -1 "$T/err")"; exit 1; }
 }
 ask() { send 2 "$A" 02:0a:00:00:02:fe 3; sleep 1; N=$(grep -c "> $A" "$T/h1"); }	# N: how many of three arrive
-round() {	# <name> <seconds> <known|forgotten>
+round() {	# <name> <seconds> <known|forgotten> [<port that then goes to a bridge with 0>]
 	local is=forgotten
 	age "$2" 2>"$T/err" || { echo "SKIP: $1: refused: $(head -1 "$T/err")"; return; }
+	[ -z "${4:-}" ] || { ip link add br_agr_o type bridge ageing_time 0; ip link set "$4" master br_agr_o; }
 	new; send 1 ff:ff:ff:ff:ff:ff "$A" 1; sleep 5; ask
 	[ "$N" -gt 0 ] && is=known
 	if [ "$is" = "$3" ]; then
@@ -94,6 +96,7 @@ others() {	# take the other ports of this switch out of the way of a long time
 				continue
 			fi
 			ip link set "$p" nomaster
+			case " $S1 $H1 $S2 $H2 " in *" $p "*) ;; *) SPARE=$p ;; esac
 			continue
 		fi
 		m=$(readlink "/sys/class/net/$p/master"); m=${m##*/}
@@ -130,6 +133,11 @@ round "1. 300 s (control)" 300 known
 round "2. an ageing time of 0" 0 forgotten
 round "3. 6872 s" 6872 known
 round "4. 7200 s" 7200 known
+if [ -n "$SPARE" ]; then
+	round "5. 300 s, another bridge has 0" 300 known "$SPARE"
+else
+	echo "SKIP: 5. another bridge has 0: no port left for it"
+fi
 
 cap_end "$TD" "$T/h1err"; TD=
 echo "SUMMARY: PASS=$PASS FAIL=$FAIL"

@@ -17,7 +17,7 @@
 #   NOTE  whether the gateway went stale once the stream stopped (a driver that reads no activity keeps it in use)
 #
 # Usage: bash l3-gateway-idle.sh <r1> <p1> <r2> <p2>
-#   AGE=<s>: ageing time of the bridge (default 20)
+#   AGE=<s>: ageing time of the bridge (default 20)     DUR=<s>: length of a stream (default three times that)
 #   NOHW=1: accept forwarding by the CPU (reference run on veth pairs)
 set -u
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
@@ -44,7 +44,7 @@ for p in "$R1" "$P1" "$R2" "$P2"; do
 done
 
 AGE=${AGE:-20}
-DUR=$((3 * AGE))
+DUR=${DUR:-$((3 * AGE))}
 PASS=0
 FAIL=0
 L3MDEV=

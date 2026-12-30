@@ -107,8 +107,9 @@
 - On 32 bits jiffies wrap five minutes after boot, a 64-bit counter takes two reads, and a product overflows before the shift.
 - Use `dev_err()` for what must not happen, `dev_dbg()` for normal work, and tell the user when a chip limit changes their value.
 - A stack frame above 1024 bytes is an error that only a compile shows; `struct pie_rule` takes a few hundred, so pass one in.
-- Fill and read table rows with `pack_fields()` and `unpack_fields()` (`linux/packing.h`) and one table per family with the bit
-  numbers of the SDK, not with shifts by hand: all 188 wrong bits of the PIE were in such shifts.
+- Fill and read table rows with `pack_fields_u16()` and `unpack_fields_u16()` (`linux/packing.h`) and one table per family with the
+  bit numbers of the SDK, not with shifts by hand: all 188 wrong bits of the PIE were in such shifts. The macros without `_u16` also
+  check for overlaps, but each call costs the compiler 1 s and 300 MB: 23 of them took 26 s and 7.6 GB.
 - Keep the values and the masks of a match in two instances of one struct, not as `x` and `x_m`.
 - Give a function no range and no parameter that no caller uses.
 - Write the setup steps that families share once, and put what only one family needs in a callback after them.
