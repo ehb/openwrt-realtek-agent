@@ -2,6 +2,9 @@
 
 ## Connecting callbacks and reading kernel events
 
+- Compare scopes first: Linux sets most things per bridge, port, VLAN, or queue, while the chip has one address table by VID, one
+  ageing time, and mostly one map from priority to queue. Give each bridge an ID of its own, take the value that is safe for all, or
+  refuse the second one, and test two bridges or ports that want different things.
 - Check what DSA already forwards and which `ds->` flags gate it first: `port_set_host_flood()` runs on promiscuous ports only when
   `dsa_switch_supports_uc_filtering()` is true.
 - DSA does not forward flag-only changes on a bridge's own VLANs (PVID or untagged); catch them in a switchdev blocking notifier and
