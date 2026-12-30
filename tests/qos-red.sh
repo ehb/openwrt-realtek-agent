@@ -97,23 +97,32 @@ qdisc() {
 in_hw() { [ -n "$NOHW" ] || tc qdisc show dev "$1" | grep "qdisc red $2: " | grep -q offloaded; }	# <port> <handle>
 
 rx() { ip netns exec "qred_$1" cat "/sys/class/net/$2/statistics/rx_bytes"; }
-now() { awk '{print $1 * 1000}' /proc/uptime; }
+# rx_now <n> <port>: "<bytes> <ms>" just after the counter has moved: RTL931x reads its counters only every 3 s, and a window
+# that starts and ends anywhere in between is wrong by up to 3 s
+rx_now() {
+	local a b i=0
+	a=$(rx "$1" "$2")
+	while b=$(rx "$1" "$2"); [ "$b" = "$a" ] && [ $i -lt 40 ]; do sleep 0.1; i=$((i + 1)); done
+	echo "$b $(awk '{printf "%d", $1 * 1000}' /proc/uptime)"
+}
 # measure [2|3]: fills both slow ports, or only one, and sets D2, D3 (ms, 0 if nothing came back) and K2, K3 (kbit/s that arrive).
 # The load is one large ping per port to an address nobody has. The kernel cuts it into fragments, which costs a slow CPU less
 # than single frames, and a tbf on P1 sends both loads on evenly, 11.5 Mbit/s each. The pings that measure pass it in a prio: in
 # step with the bursts of the load they would always meet the same end of the queue
 measure() {
-	local a b t i
+	local a b t i p was=() since=()
 	for i in ${1:-2 3}; do
 		ip netns exec qred_1 ping -q -n -S 400000 -s $((LEN * 1480 - 100)) -i 0.005 $NET.1$i >/dev/null 2>&1 &
 		PIDS="$PIDS $!"
 	done
 	sleep 3
-	a=$(rx 2 "$P2"); b=$(rx 3 "$P3"); t=$(now)
+	for i in ${1:-2 3}; do p=P$i; read -r a t < <(rx_now "$i" "${!p}"); was[i]=$a since[i]=$t; done
 	ip netns exec qred_1 ping -q -n -Q 0x10 -c 40 -i 0.15 -W 1 $NET.2 >"$T/2" 2>/dev/null & i=$!
 	ip netns exec qred_1 ping -q -n -Q 0x10 -c 40 -i 0.15 -W 1 $NET.3 >"$T/3" 2>/dev/null; wait $i
-	a=$(($(rx 2 "$P2") - a)); b=$(($(rx 3 "$P3") - b)); t=$(awk -v n="$(now)" -v t="$t" 'BEGIN {print int(n - t)}')
-	K2=$((a * 8 / t)); K3=$((b * 8 / t))
+	for i in ${1:-2 3}; do
+		p=P$i; read -r b t < <(rx_now "$i" "${!p}")
+		printf -v "K$i" %d $(((b - was[i]) * 8 / (t - since[i])))
+	done
 	D2=$(awk -F/ '/^rtt|^round-trip/ {d = $5} END {print int(d)}' "$T/2"); D3=$(awk -F/ '/^rtt|^round-trip/ {d = $5} END {print int(d)}' "$T/3")
 	# shellcheck disable=SC2086
 	{ kill $PIDS; wait $PIDS; } 2>/dev/null
