@@ -45,7 +45,7 @@ itself. A test that is red or skipped on another family, and green here, is wort
 | `qos-prio` | skip | 17/17 | main offloads no ETS here |
 | `qos-red` | skip | 10/10 | main offloads no RED here |
 | `tc-sample` | skip | 15/15 | main does not sample |
-| `tc-vlan-modify` | - | - | the driver refuses `vlan modify`, a draft is being tested |
+| `tc-vlan-modify` | - | 27/27 | the driver refuses `vlan modify` |
 | `write-fault` | skip | skip | needs an image with `write-fault.diff` |
 | `bridge-bad-source` | 8/8 | 8/8 |  |
 | `bridge-basics` | 18/18 | 18/18 |  |

@@ -101,7 +101,8 @@
 ## Measuring throughput
 
 - Boots vary 5 to 8 %, so compare variants inside one boot with a runtime switch; measure RTL838x CPU pps with
-  `tests/cpu-forward-rate.sh` (within 5 %).
+  `tests/cpu-forward-rate.sh` (within 5 %). Never credit a patch with less than 10 % between two images: leaving out PTP alone, which
+  was not in use, cost 9 % in three boots of three.
 - On MIPS 4KEc, `perf` misses interrupt-off code; time paths with `get_cycles()` (half CPU clock on RTL838x, calibrated via
   `/proc/uptime`), verify counters hit the active path (`__skb_get_hash_net()` skips `___skb_get_hash()`), and avoid per-packet calls
   because cold caches dominate arithmetic.
