@@ -229,6 +229,7 @@ list() {
 	echo "bridge-hairpin 2 $R1 $P1 $R2 $P2"
 	echo "bridge-fdb-flush 2 $R1 $P1 $R2 $P2"
 	echo "bridge-port-vlan-upper 2 $P1 $R1 $P2 $R2"
+	echo "port-vlan-bridge 3 $R1 $P1 $R2 $P2 $R3 $P3"
 	echo "bridge-ageing 2 $R1 $P1 $R2 $P2 $FREE"
 	echo "bridge-bad-source 2 $P1 $R1 $R2 $P2"
 	echo "bridge-foreign-port 2 $R1 $P1 $R2 $P2"

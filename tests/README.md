@@ -120,6 +120,7 @@ without arguments a script prints its usage.
 | `bridge-fdb-flush.sh` | 2 | Flushing the FDB of a bridge port, of one of its VLANs or of the whole bridge also makes the switch forget what it learnt, and nothing else (RSTP daemons rely on it) |
 | `bridge-hairpin.sh` | 2 | `hairpin on` of a bridge port: known, unknown, broadcast and multicast frames come back out of the port they came in on, once, with and without VLANs; not when it is off, isolated or out of the bridge; a LAG does it or refuses |
 | `bridge-port-vlan-upper.sh` | `<s1> <h1> <s2> <h2>` | A VLAN device on a port of a VLAN-unaware bridge gets its frames and the bridge does not, whichever came first; also with a MAC of its own, in a second bridge, down and gone |
+| `port-vlan-bridge.sh` | 3 | VLAN devices of two ports of a VLAN-unaware bridge are in a second bridge: the switch forwards between them, broadcast and unknown addresses arrive once and at no other port; a station that moves to a WLAN and back, isolated ports, STP state, a device that is down or has left |
 | `bridge-ageing.sh` | 2, `[port]` | A longer ageing time after a short one reaches the switch, on the same bridge and on the next one, also while a port that left with the short time stays out |
 | `bridge-ageing-range.sh` | 2 | An ageing time of 0 and very long ones: forgotten at once, and not too early |
 | `bridge-bad-source.sh` | `<h1> <s1> <s2> <h2>` | A frame whose source is a group address, broadcast or all zeros goes to no other port and is not learnt, as in a Linux bridge, with and without VLAN filtering |
