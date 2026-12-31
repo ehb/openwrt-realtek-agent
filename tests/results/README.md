@@ -3,7 +3,7 @@
 What passes on plain OpenWrt main, and why the rest does not. One file per family, always the latest run; older ones are in the
 git history.
 
-**The suite has 79 tests** since 2026-12-30 18:12 UTC.
+**The suite has 80 tests** since 2026-12-31 04:47 UTC.
 
 It grows every few hours: 19 tests on 2026-12-16, 33 on 2026-12-21, 65 on 2026-12-23. Each run below had all the tests there were at
 that time, so compare green with "Tests then", not with another row. Many new tests come with a bug we found and stay red on main until
@@ -11,8 +11,8 @@ its fix is merged.
 
 | Family | Switch | OpenWrt main | Run (UTC) | Tests then | Green | Red | Skipped, aborted |
 |---|---|---|---|---|---|---|---|
-| [RTL838x](rtl838x.md) | RTL8380M, D-Link DGS-1210-10P | 1eb91644f | 2026-12-29 22:44 | 77 | 49 | 19 | 9 |
-| [RTL838x](rtl838x.md), all our patches | the same | 1eb91644f and [144 commits](https://github.com/ehb/openwrt/blob/realtek-838x-wip-stack/STACK.md) | 2026-12-30 02:19 | 78 | 74 | 0 | 4 |
+| [RTL838x](rtl838x.md) | RTL8380M, D-Link DGS-1210-10P | 396cb9911 | 2026-12-31 03:07 | 79 | 50 | 19 | 10 |
+| [RTL838x](rtl838x.md), all our patches | the same | 396cb9911 and [155 commits](https://github.com/ehb/openwrt/blob/realtek-838x-wip-stack/STACK.md) | 2026-12-31 04:43 | 79 | 76 | 1 | 2 |
 | [RTL839x](rtl839x.md) | RTL8392M, Edgecore ECS4100-28P | 1b64222f8 | 2026-12-29 14:09 | 76 | 43 | 22 | 11 |
 | [RTL839x](rtl839x.md#hpe-1920-48g) | RTL8393M, HPE 1920-48G | b46cd5b9d | 2026-12-16 22:30 | 23 | 3 | 16 | 4 |
 | [RTL839x](rtl839x.md#netgear-gs750e) | RTL8393M, NETGEAR GS750E | b46cd5b9d | 2026-12-17 16:18 | 26 | 5 | 17 | 4 |

@@ -22,6 +22,7 @@
 #  12  host A behind a port that sends its VLAN with a tag
 #  13  fragments and IPv6 extension headers of the connection: the firewall sees them, and they get through
 #  14  more connections than the switch has room for: all go on, the rest through the CPU, and there is room again afterwards
+#  15  (with a third loop) another bridge had the same VLANs first, so the switch may keep those of this one under other VIDs
 #
 # Usage: bash l3-flowtable.sh <r1> <p1> <r2> <p2> [<r3> <p3>]
 #   Needs nft with kmod-nft-offload, and on rtl_otto the devlink parameters l3_flow_offload and l3_route_offload.
@@ -82,7 +83,7 @@ cleanup() {
 	ip link set "$P1" address "$MAC1" 2>/dev/null; ip link set "$P2" address "$MAC2" 2>/dev/null
 	[ -z "$P3" ] || ip link set "$P3" address "$MAC3" 2>/dev/null
 	for p in "$R1" "$R2" $R3; do ip link set "$p" nomaster 2>/dev/null; done
-	ip link del $BR 2>/dev/null
+	ip link del $BR 2>/dev/null; ip link del ${BR}2 2>/dev/null
 	[ -n "${FWD4:-}" ] && sysctl -qw net.ipv4.ip_forward="$FWD4"
 	[ -n "${FWD6:-}" ] && sysctl -qw net.ipv6.conf.all.forwarding="$FWD6"
 	[ -n "${UDPTO:-}" ] && sysctl -qw net.netfilter.nf_flowtable_udp_timeout="$UDPTO"
@@ -462,6 +463,27 @@ check "14a. $M connections" $ok "$GOT arrive, $h of them are in the switch$(by)"
 firewall 5000; connect 4 4700 5000; pass 4 a 4700 5000 $N
 [ "$GOT" = $N ] && [ "$OK" = $N ] && in_switch && ok=1 || ok=0
 check "14b. a new one after they are gone" $ok "$GOT of $N arrive$(by)"
+
+if [ -n "$R3" ]; then	# since 7 host B is behind the third loop
+	ip link set "$R2" nomaster; ip link add ${BR}2 type bridge vlan_filtering 1 vlan_default_pvid 0 mcast_snooping 0
+	bridge vlan del dev "$R1" vid 10; bridge vlan del dev "$R3" vid 20
+	ip link set "$R2" master ${BR}2; ip link set ${BR}2 up
+	for v in 10 20; do bridge vlan add dev "$R2" vid $v untagged; done
+	bridge vlan add dev "$R1" vid 10 pvid untagged; bridge vlan add dev "$R3" vid 20 pvid untagged
+	sleep 1; meet
+	for v in 4 6; do
+		i=a; [ $v = 6 ] && i=c
+		connect $v 4800 5000
+		for from in a b; do
+			if [ $from = a ]; then pass $v a 4800 5000 $N; else pass $v b 5000 4800 $N; i=$(echo $i | tr ac bd); fi
+			[ "$GOT" = $N ] && [ "$OK" = $N ] && in_switch && ok=1 || ok=0
+			check "15$i. IPv$v from $from, another bridge has the VLANs too" $ok "$GOT of $N arrive, $OK as a router sends them$(by)"
+			why 5000
+		done
+	done
+else
+	echo "SKIP: 15. another bridge has the VLANs too: needs a third loop"
+fi
 
 echo "SUMMARY: PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]

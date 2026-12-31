@@ -112,7 +112,8 @@
 - A stack frame above 1024 bytes is an error that only a compile shows; `struct pie_rule` takes a few hundred, so pass one in.
 - Fill and read table rows with `pack_fields_u16()` and `unpack_fields_u16()` (`linux/packing.h`) and one table per family with the
   bit numbers of the SDK, not with shifts by hand: all 188 wrong bits of the PIE were in such shifts. The macros without `_u16` also
-  check for overlaps, but each call costs the compiler 1 s and 300 MB: 23 of them took 26 s and 7.6 GB.
+  check for overlaps, but each call costs the compiler 1 s and 300 MB: 23 of them took 26 s and 7.6 GB. A value too large for its
+  field is cut, with a warning and stack trace for every row: take masks from the family's config, not from a constant.
 - Keep the values and the masks of a match in two instances of one struct, not as `x` and `x_m`.
 - Give a function no range and no parameter that no caller uses.
 - Write the setup steps that families share once, and put what only one family needs in a callback after them.

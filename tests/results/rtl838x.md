@@ -6,10 +6,11 @@ RTL8380M (D-Link DGS-1210-10P), three loops, connected to nothing but a PC.
 
 Cases passed of all cases. **Bold** is red, "skip" means that the driver or the image does not have the function, "-" that there is no result.
 
-- **main** is 1eb91644f3 (2026-12-29, kernel 6.18.71), one run of all tests: 618 cases pass, 121 fail.
+- **main** is 396cb9911d (2026-12-30, kernel 6.18.71), one run of all tests: 636 cases pass, 127 fail.
 - **WIP stack** is that main with all fixes and features that were not merged by then: branch
   [realtek-838x-wip-stack](https://github.com/ehb/openwrt/tree/realtek-838x-wip-stack), whose `STACK.md` names the commits behind each test.
-  One run of all tests, 2026-12-30: **no case is red**. The kernel log has no warnings.
+  One run of all tests, 2026-12-31: 1038 cases pass, 2 fail, both in `l3-flowtable`: they need the netfilter patch of openwrt#27039 as
+  well, with it all 29 pass. The kernel log has no warnings.
 - A test can have more cases with the stack than on main, as it skips what the driver refuses.
 
 Green means that the switch behaves as Linux does. For a few cases that means the frames go to the CPU, because the chip cannot do it by
@@ -18,35 +19,36 @@ itself. A test that is red or skipped on another family, and green here, is wort
 <!-- table -->
 | Test | main | WIP stack | Why main is red or skips it |
 |---|---|---|---|
-| `bridge-ageing` | **1/3** | 3/3 | DSA keeps the shorter ageing time when a longer one is set, fixed in Linux 7.5 |
-| `bridge-ageing-range` | **3/4** | 4/4 | 0 means "never" to the switch |
+| `bridge-ageing-range` | **4/5** | 5/5 | 0 means "never" to the switch |
 | `bridge-fdb-flush` | **1/3** | 3/3 | Linux flushes its own entries only, openwrt#27759 |
+| `bridge-mst` | **1/9** | 9/9 | bridges share the MST states of a VLAN: the ports of a second bridge stop forwarding it |
 | `bridge-multicast` | **10/11** | 11/11 | M2: DSA does not count the entries of a user port by MAC address |
 | `bridge-port-vlan-upper` | **15/26** | 26/26 | the switch also forwards the frames of `lan1.10` in the bridge that has `lan1` |
 | `bridge-vrrp` | **5/11** | 15/15 | an address that the router shares with a station is known in one place only |
 | `host-delivery` | **24/40** | 39/39 | a second address (macvlan) and a promiscuous bridge do not reach the hardware |
+| `l3-bridge-port-vlan` | **7/11** | 11/11 | the switch does not know the MAC address of a VLAN device on a port of a VLAN-aware bridge, openwrt#28164 |
 | `l3-hw-contract` | **12/15** | 15/15 | packets with IP options (openwrt#28032) and from a wrong source network (`rp_filter`) are routed in hardware |
-| `l3-ipv4-via-ipv6` | **2/5** | 6/6 | IPv4 routes with an IPv6 gateway are refused. **Reboot after it**: the driver holds the bridge of the test for good |
 | `l3-lag` | **5/16** | 16/16 | routes through a LAG stay with the CPU |
 | `l3-mtu` | **16/23** | 23/23 | the MTU of the outgoing device is ignored |
 | `lag-static-fdb` | **5/19** | 19/19 | static entries on a bond are not offloaded |
 | `rx-checksum` | **0/5** | 5/5 | the driver calls every TCP and UDP checksum right, but the switch only checks the frame, openwrt#27999 |
 | `tc-flower` | **81/89** | 142/142 | `protocol ip` also matches tagged frames; a match on port 0 or on ICMP type 0 leaves out the fragments, which have no header and count as 0 for tc. A9: a `skip_hw` rule can decide the order of two others of its pref, and the driver never sees it |
 | `tc-mirror` | **12/14** | 21/21 | the switch applies the port mirror and the flower rules side by side, whatever their order. main puts no VLAN tag on copies (16 to 21) |
-| `tc-offload-off` | **5/7** | 6/6 | a rule stays in the switch when it is deleted after `hw-tc-offload off`, all DSA drivers. **Reboot after it** |
+| `tc-offload-off` | **4/5** | 6/6 | a rule stays in the switch when it is deleted after `hw-tc-offload off`, all DSA drivers. **Reboot after it** |
 | `tc-redirect` | **26/41** | 41/41 | the redirect obeys port isolation and the VLAN tag of the target |
 | `tc-shared-block` | **3/6** | 11/11 | a rule for a block of two ports is refused for the second one |
 | `two-bridges` | **7/16** | 16/16 | one FDB per VID: VLAN-aware bridges with the same VID share it |
 | `bridge-hairpin` | skip | 40/40 | main refuses hairpin mode |
-| `l3-flowtable` | skip | skip | the driver offloads no flows on this family |
+| `l3-flowtable` | skip | **27/29** | the driver offloads no flows on this family, openwrt#26013. 8b and 11b need openwrt#27039 as well |
 | `l3-write-failure` | skip | skip | needs an image with `write-fault.diff` |
 | `ptp-hwtstamp` | skip | 13/13 | no hardware timestamps in the driver |
 | `qos-ets-qtbf` | skip | 13/13 | main offloads no ETS and no TBF here |
 | `qos-prio` | skip | 17/17 | main offloads no ETS here |
 | `qos-red` | skip | 10/10 | main offloads no RED here |
 | `tc-sample` | skip | 15/15 | main does not sample |
-| `tc-vlan-modify` | - | 27/27 | the driver refuses `vlan modify` |
+| `tc-vlan-modify` | skip | 27/27 | the driver refuses `vlan modify` |
 | `write-fault` | skip | skip | needs an image with `write-fault.diff` |
+| `bridge-ageing` | 3/3 | 3/3 |  |
 | `bridge-bad-source` | 8/8 | 8/8 |  |
 | `bridge-basics` | 18/18 | 18/18 |  |
 | `bridge-foreign-port` | 18/18 | 18/18 |  |
@@ -62,7 +64,6 @@ itself. A test that is red or skipped on another family, and green here, is wort
 | `fdb-cross-db-vlan` | 6/6 | 6/6 |  |
 | `fdb-dump` | 8/8 | 9/9 |  |
 | `l2-bucket` | 9/9 | 9/9 |  |
-| `l3-bridge-port-vlan` | 7/7 | 7/7 |  |
 | `l3-bridge-vid` | 9/9 | 9/9 |  |
 | `l3-forwarding-off` | 10/10 | 10/10 |  |
 | `l3-gateway-gone` | 4/4 | 4/4 |  |
@@ -70,9 +71,11 @@ itself. A test that is red or skipped on another family, and green here, is wort
 | `l3-gateway-late` | 7/7 | 7/7 |  |
 | `l3-gateway-move` | 2/2 | 2/2 |  |
 | `l3-ipv4-host-route` | 8/8 | 8/8 |  |
+| `l3-ipv4-via-ipv6` | 13/13 | 14/14 |  |
 | `l3-ipv6-host-route` | 10/10 | 10/10 |  |
 | `l3-ipv6-src-route` | 3/3 | 3/3 |  |
 | `l3-isolation` | 4/4 | 4/4 |  |
+| `l3-prefix-order` | 4/4 | 4/4 |  |
 | `l3-standalone-vlan-routing` | 3/3 | 3/3 |  |
 | `l3-switch-macs` | 2/2 | 2/2 |  |
 | `l3-table-full` | 4/4 | 4/4 |  |
@@ -97,7 +100,7 @@ itself. A test that is red or skipped on another family, and green here, is wort
 | `tc-vs-l3` | 12/12 | 12/12 |  |
 <!-- /table -->
 
-`cpu-forward-rate` measures how many packets per second the CPU routes: 15400 on main, 19000 to 20100 with the stack (one run each, boots differ).
+`cpu-forward-rate` measures how many packets per second the CPU routes: 15300 on main, 19000 to 20200 with the stack (one run each, boots differ).
 
 With lockdep `host-delivery` can report "inconsistent lock state" in `macvlan_process_broadcast` (the log names
 `macvlan_common_newlink`): a bug of macvlan on 32-bit CPUs. Lockdep is off after it, so run the others first.

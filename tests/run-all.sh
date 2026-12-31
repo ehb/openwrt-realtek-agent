@@ -19,7 +19,7 @@
 # without touching the configuration, so a reboot brings them back. A port that carries this ssh session is refused.
 #
 # Columns: PASS, FAIL, SKIP and NOTE are the lines a test printed. "kernel" counts warnings, oopses and the like in
-# the kernel log while it ran ("?": the log was overwritten, nothing is known). "left" is what it did not put back:
+# the kernel log while it ran ("?": the start is overwritten, the rest is clean). "left" is what it did not put back:
 # port MAC addresses, masters, network devices, namespaces, policy rules, addresses, qdiscs, forwarding. Result: ok,
 # FAIL (a case failed), ABORT (the test could not run or gave no verdict), TIME (limit), KERNEL, LEFT, or SKIP.
 # Exit code: 0 if the table holds only ok and SKIP, and ok at least once; 1 if a test failed or aborted, or was skipped
@@ -388,8 +388,10 @@ while read -r t need args <&3; do
 	late=; [ -f "$OUT/late" ] && late=1
 	s=$(($(date +%s) - s))
 	sleep 0.2
-	dmesg | awk -v m="$mark" 'seen {print} index($0, m) {seen = 1}' >"$OUT/$t.dmesg"
-	k=$(grep -c -E "$KBAD" "$OUT/$t.dmesg"); dmesg | grep -q -F "$mark" || k="?"
+	# without the mark, all that is left in the log is newer than it
+	dmesg >"$OUT/log"; first=$(grep -n -F "$mark" "$OUT/log" | tail -1 | cut -d: -f1)
+	tail -n +$((${first:-0} + 1)) "$OUT/log" >"$OUT/$t.dmesg"; rm -f "$OUT/log"
+	k=$(grep -c -E "$KBAD" "$OUT/$t.dmesg"); [ -n "$first" ] || [ "$k" != 0 ] || k="?"
 	state | sort >"$OUT/after"
 	diff "$OUT/before" "$OUT/after" | grep '^[<>]' >"$OUT/$t.left"; l=$(wc -l <"$OUT/$t.left")
 	pass=$(grep -c '^PASS' "$log"); fail=$(grep -c '^FAIL' "$log")
