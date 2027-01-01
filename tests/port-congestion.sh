@@ -10,7 +10,7 @@
 # Runs ON the switch with three cable loops, R1, R2 and R3 in one bridge:
 #   R1 <-> P1  the sender
 #   R2 <-> P2  the slow port: 10 Mbit/s, and gets 20
-#   R3 <-> P3  another port, also at 10 Mbit/s, which gets bursts of 20 frames
+#   R3 <-> P3  another port, also at 10 Mbit/s, which gets bursts of 16 frames
 # The frames are counted by the switch, as they come in at the far end.
 #
 # The CPU has one core, so whatever else it does must not stop the load, or the
@@ -24,7 +24,8 @@
 #
 # Usage: bash port-congestion.sh <r1> <p1> <r2> <p2> <r3> <p3>
 #   BURSTS=<n>    bursts per case (default 300)
-#   LEN=<frames>  frames in a burst (default 20, about 30 kB). 10 fit even into the default threshold of RTL838x
+#   LEN=<frames>  frames in a burst (default 16, about 24 kB). 10 arrive even with the default threshold of RTL838x, and 16 are
+#                 what a queue may hold on a switch with 10 ports. 20 arrived only from a CPU too slow to send them at once
 #   LOSS=<%>      what may get lost (default 1)
 set -u
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
@@ -46,7 +47,7 @@ for p in "$R1" "$P1" "$R2" "$P2" "$R3" "$P3"; do
 	[ ! -e "/sys/class/net/$p/master" ] || { echo "ABORT: $p is in a bridge"; exit 1; }
 done
 
-BURSTS=${BURSTS:-300}; LEN=${LEN:-20}; LOSS=${LOSS:-1}
+BURSTS=${BURSTS:-300}; LEN=${LEN:-16}; LOSS=${LOSS:-1}
 BR=br_cong
 A=02:00:00:00:77:01; B=02:00:00:00:77:02; C=02:00:00:00:77:03
 PASS=0
