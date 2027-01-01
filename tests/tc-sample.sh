@@ -86,12 +86,22 @@ try() {
 				{ echo "ABORT: mausezahn failed"; exit 1; }
 		done
 	else
-		local dev=$H1
+		local dev=$H1 pace=
 		[ "$2" = 2 ] && dev=$H2
-		ip netns exec "tcs_$2" mausezahn "$dev" -q -c 1 -d 1msec -a "02:00:00:00:ff:0$2" -b "$dst" -A 192.0.2.1 -B 192.0.2.2 \
+		[ "$stack" = 1 ] || [ "$7" = 1 ] && pace="-d 1msec"
+		# shellcheck disable=SC2086
+		ip netns exec "tcs_$2" mausezahn "$dev" -q -c 1 $pace -a "02:00:00:00:ff:0$2" -b "$dst" -A 192.0.2.1 -B 192.0.2.2 \
 			-t udp "sp=$first-$ID,dp=7777" -p 200 >/dev/null 2>&1 || { echo "ABORT: mausezahn failed"; exit 1; }
 	fi
-	sleep 2	# what was sent has to be through before the rule changes
+	# Wait until captures stop growing for 0.2 s (up to 2 s) before the rule changes
+	local was= cur quiet=0
+	sleep 0.15
+	for _ in $(seq 1 18); do
+		cur=$(ls -ln "$T"/[hs][12] "$T/psample" 2>/dev/null)
+		[ "$cur" = "$was" ] && quiet=$((quiet + 1)) || quiet=0
+		[ "$quiet" -ge 2 ] && break
+		was=$cur; sleep 0.1
+	done
 	echo "$1;$2;$first;$ID;$stack;$5;$6;$7;${8:-0};$far" >>"$T/expect"
 }
 
@@ -144,17 +154,18 @@ unrule "$S1"
 
 # AF_NETLINK, SOCK_RAW, NETLINK_GENERIC; SOL_NETLINK, NETLINK_ADD_MEMBERSHIP
 socat -d -d -u -b 65536 "SOCKET-DATAGRAM:16:3:16:$A,bind=$A,setsockopt-int=270:1:$GRP" "CREATE:$T/psample" 2>"$T/socat" &
-PIDS=$!
+SOCAT=$!; TDS=
 for x in "h1 $H1" "h2 $H2"; do
-	ip netns exec "tcs_${x:1:1}" tcpdump -i "${x#* }" -Q in -s 400 -w "$T/${x%% *}" 2>"$T/${x%% *}.err" & PIDS="$PIDS $!"
+	ip netns exec "tcs_${x:1:1}" tcpdump -U -i "${x#* }" -Q in -s 400 -w "$T/${x%% *}" 2>"$T/${x%% *}.err" & TDS="$TDS $!"
 done
 for x in "s1 $S1" "s2 $S2"; do
-	tcpdump -i "${x#* }" -Q in -s 400 -w "$T/${x%% *}" 2>"$T/${x%% *}.err" & PIDS="$PIDS $!"
+	tcpdump -U -i "${x#* }" -Q in -s 400 -w "$T/${x%% *}" 2>"$T/${x%% *}.err" & TDS="$TDS $!"
 done
-for _ in $(seq 1 15); do
+PIDS="$SOCAT $TDS"
+for _ in $(seq 1 150); do
 	ready=$(cat "$T"/[hs][12].err | grep -c listening)
 	grep -q "starting data transfer" "$T/socat" && [ "$ready" = 4 ] && break
-	sleep 1
+	sleep 0.1
 done
 grep -q "starting data transfer" "$T/socat" || { echo "ABORT: socat does not read psample: $(tail -1 "$T/socat")"; exit 1; }
 [ "$ready" = 4 ] || { echo "ABORT: no capture: $(cat "$T"/[hs][12].err | head -1)"; exit 1; }
@@ -196,8 +207,8 @@ else
 fi
 unrule "$S1"
 
-# shellcheck disable=SC2086
-kill $PIDS; wait 2>/dev/null; PIDS=
+cap_end -w "$TDS" "$T/h1.err" "$T/h2.err" "$T/s1.err" "$T/s2.err"
+kill "$SOCAT" 2>/dev/null; wait "$SOCAT" 2>/dev/null; PIDS=
 for x in h1 h2 s1 s2; do
 	tcpdump -nn -xx -r "$T/$x" 2>/dev/null | awk '
 		/^[ \t]+0x/ { sub(/^[ \t]+0x[0-9a-f]+:/, ""); gsub(/[ \t]/, ""); h = h $0; next }
@@ -208,8 +219,10 @@ done
 hexdump -v -e '32/1 "%02x" "\n"' "$T/psample" | tr -d ' ' >"$T/psample.hex"; rm -f "$T/psample"
 
 awk -F';' -v t="$T" -v fail="$AGAIN" -v if1="$(cat "/sys/class/net/$S1/ifindex")" -v if2="$(cat "/sys/class/net/$S2/ifindex")" '
-	function hex(s,  i, v) {
-		for (i = 1; i <= length(s); i++) v = v * 16 + index("0123456789abcdef", substr(s, i, 1)) - 1
+	function hex(s,  i, v, n) {
+		n = length(s); v = 0
+		for (i = 1; i + 1 <= n; i += 2) v = v * 256 + hbyte[substr(s, i, 2)]
+		if (i == n) v = v * 16 + hnib[substr(s, i, 1)]
 		return v + 0
 	}
 	function host(s,  i, r) {	# a number in the byte order of the CPU
@@ -236,10 +249,11 @@ awk -F';' -v t="$T" -v fail="$AGAIN" -v if1="$(cat "/sys/class/net/$S1/ifindex")
 	}
 	function say(s) { if (!(s in said)) { said[s] = 1; bad = bad "; " s } }
 	BEGIN {
-		n = split("h1 h2 s1 s2", caps, " ")
-		for (i = 1; i <= n; i++)
-			while ((getline line < (t "/" caps[i] ".hex")) > 0)
-				if (id = frame(line)) { seen[caps[i], id]++; bytes[caps[i], id] = F }
+		hc = "0123456789abcdef"
+		for (i = 0; i < 16; i++) {
+			c1 = substr(hc, i + 1, 1); hnib[c1] = i
+			for (j = 0; j < 16; j++) hbyte[c1 substr(hc, j + 1, 1)] = i * 16 + j
+		}
 		while ((getline line < (t "/psample.hex")) > 0) {
 			buf = buf line
 			while (length(buf) >= 40) {
@@ -251,6 +265,13 @@ awk -F';' -v t="$T" -v fail="$AGAIN" -v if1="$(cat "/sys/class/net/$S1/ifindex")
 				buf = substr(buf, len + 1)
 			}
 		}
+		n = split("h1 h2 s1 s2", caps, " ")
+		for (i = 1; i <= n; i++)
+			while ((getline line < (t "/" caps[i] ".hex")) > 0)
+				if (id = frame(line)) {
+					seen[caps[i], id]++
+					if (id in samples) bytes[caps[i], id] = F
+				}
 	}
 	{
 		name = $1; far = "h" (3 - $2); near = "s" $2; bad = ""; total = lost = more = 0; split("", said)

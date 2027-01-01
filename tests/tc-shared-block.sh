@@ -77,18 +77,26 @@ frame() {	# <destination MAC address> <source MAC address> <last byte of the IPv
 	for i in 0 4 8 12 16 20 24 28 32; do s=$((s + 0x${h:$i:4})); done
 	while [ $s -gt 65535 ]; do s=$(((s & 65535) + (s >> 16))); done
 	h=${h:0:20}$(printf %04x $((~s & 65535)))${h:20}
-	echo "${1//:/}${2//:/}0800${h}03e807d0001a0000$(printf %036d 0)" | sed 's/../&:/g; s/:$//'
+	colons "${1//:/}${2//:/}0800${h}03e807d0001a0000$(printf %036d 0)"
 }
+frame $M2 $M1 "${HIT##*.}"; F1_HIT=$HEX
+frame $M2 $M1 "${MISS##*.}"; F1_MISS=$HEX
+frame $M1 $M2 "${HIT##*.}"; F2_HIT=$HEX
+frame $M1 $M2 "${MISS##*.}"; F2_MISS=$HEX
 count() { grep -c "> $2\.2000:" "$T/cap$1"; }	# <host> <address>
 # Sets got: what arrived at host 2 of both kinds, then at host 1
 send() {
 	local a b c d
 	a=$(count 2 $HIT); b=$(count 2 $MISS); c=$(count 1 $HIT); d=$(count 1 $MISS)
-	ip netns exec tsb_1 mausezahn "$H1" -q -c $N "$(frame $M2 $M1 ${HIT##*.})" >/dev/null 2>&1
-	ip netns exec tsb_1 mausezahn "$H1" -q -c $N "$(frame $M2 $M1 ${MISS##*.})" >/dev/null 2>&1
-	ip netns exec tsb_2 mausezahn "$H2" -q -c $N "$(frame $M1 $M2 ${HIT##*.})" >/dev/null 2>&1
-	ip netns exec tsb_2 mausezahn "$H2" -q -c $N "$(frame $M1 $M2 ${MISS##*.})" >/dev/null 2>&1
-	sleep 1.5	# the captures still run: tcpdump gets what has arrived within a second
+	ip netns exec tsb_1 mausezahn "$H1" -q -c $N "$F1_HIT" >/dev/null 2>&1
+	ip netns exec tsb_1 mausezahn "$H1" -q -c $N "$F1_MISS" >/dev/null 2>&1
+	ip netns exec tsb_2 mausezahn "$H2" -q -c $N "$F2_HIT" >/dev/null 2>&1
+	ip netns exec tsb_2 mausezahn "$H2" -q -c $N "$F2_MISS" >/dev/null 2>&1
+	for _ in $(seq 1 15); do
+		[ $(($(count 2 $MISS) - b)) -ge $N ] && [ $(($(count 1 $MISS) - d)) -ge $N ] && break
+		sleep 0.1
+	done
+	sleep 0.15
 	got="$(($(count 2 $HIT) - a)) $(($(count 2 $MISS) - b)) $(($(count 1 $HIT) - c)) $(($(count 1 $MISS) - d))"
 }
 # <name> <S1 drops: 0 or 1> <S2 drops: 0 or 1>

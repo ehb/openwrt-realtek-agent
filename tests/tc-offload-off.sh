@@ -74,17 +74,20 @@ frame() {	# <last byte of the IPv4 destination>: IPv4 and UDP from host 1 to hos
 	for i in 0 4 8 12 16 20 24 28 32; do s=$((s + 0x${h:$i:4})); done
 	while [ $s -gt 65535 ]; do s=$(((s & 65535) + (s >> 16))); done
 	h=${h:0:20}$(printf %04x $((~s & 65535)))${h:20}
-	echo "${M2//:/}${M1//:/}0800${h}03e807d0001a0000$(printf %036d 0)" | sed 's/../&:/g; s/:$//'
+	colons "${M2//:/}${M1//:/}0800${h}03e807d0001a0000$(printf %036d 0)"
 }
+frame "${HIT##*.}"; F_HIT=$HEX
+frame "${MISS##*.}"; F_MISS=$HEX
 count() { grep -c "> $1\.2000:" "$T/cap"; }
 judge() {	# <name> <1 if the rule drops>
-	local a b ok=0
+	local a b ok=0 f
 	a=$(count $HIT); b=$(count $MISS)
-	for i in $HIT $MISS; do
-		ip netns exec too_1 mausezahn "$H1" -q -c $N "$(frame "${i##*.}")" >/dev/null 2>&1 ||
+	for f in "$F_HIT" "$F_MISS"; do
+		ip netns exec too_1 mausezahn "$H1" -q -c $N "$f" >/dev/null 2>&1 ||
 			{ echo "ABORT: mausezahn failed"; exit 1; }
 	done
-	sleep 2
+	for _ in $(seq 1 20); do [ $(($(count $MISS) - b)) -ge $N ] && break; sleep 0.1; done
+	sleep 0.15
 	a=$(($(count $HIT) - a)); b=$(($(count $MISS) - b))
 	[ $a = $(($2 ? 0 : N)) ] && [ $b = $N ] && ok=1
 	check "$1" $ok "arrived of $N: $a, others $b"
@@ -113,7 +116,7 @@ bridge fdb replace $M2 dev "$S2" master static
 tc qdisc add dev "$S1" clsact || { echo "ABORT: no clsact (kmod-sched)"; exit 1; }
 ip netns exec too_2 tcpdump -l -nn -i "$H2" -Q in "ether src $M1 and udp" >"$T/cap" 2>"$T/caperr" & TD=$!
 need_cap "$T/caperr"
-sleep 2
+sleep 0.2
 
 judge "0. no rule" 0
 [ "$FAIL" = 0 ] || { echo "ABORT: the frames do not get through, perhaps for a rule an earlier run left in the switch"; exit 1; }

@@ -94,7 +94,7 @@ try() {
 	fi
 	CASE="$1, $(tc filter show dev "$S1" ingress 2>/dev/null | grep -qw in_hw && echo "by the switch" || echo "in software")"
 	frame "$2" 1; frame "$2" 1; frame "$2" 1
-	sleep 0.5	# what was sent has to be through
+	sleep 0.15	# what was sent has to be through
 }
 isolated() { bridge link set dev "$S1" isolated "$1"; bridge link set dev "$S2" isolated "$1"; }
 us() { local t=$EPOCHREALTIME; echo "${t/[.,]/}"; }
@@ -136,7 +136,10 @@ join() {	# <port> ...
 	local p
 	for p in "$@"; do ip link set "$p" master $BR; ip link set "$p" up; done
 	case " $* " in *" $S1 "*) bridge fdb replace $M dev "$S1" master static; bridge fdb replace $M dev "$S1" master static vlan 100 2>/dev/null ;; esac
-	sleep 0.5	# forwarding on both
+	for p in "$@"; do
+		for _ in $(seq 1 20); do bridge link show dev "$p" | grep -q "state forwarding" && break; sleep 0.1; done
+	done
+	sleep 0.1
 }
 into_bond() {
 	ip link set "$1" nomaster; ip link set "$1" down
@@ -242,9 +245,9 @@ try "4d. a VLAN both have with a tag" 100
 if rule redirect; then
 	bridge vlan add dev "$S2" vid 100 untagged
 	try "4h. without a tag on the target since the rule was made" 100 keep
-	ip link set $BR type bridge vlan_filtering 0; sleep 1
+	ip link set $BR type bridge vlan_filtering 0; sleep 0.3
 	try "4i. no VLAN filtering any more" 100 keep
-	ip link set $BR type bridge vlan_filtering 1; sleep 1
+	ip link set $BR type bridge vlan_filtering 1; sleep 0.3
 fi
 bridge vlan add dev "$S2" vid 100 untagged
 try "4e. a VLAN the target has without a tag" 100
@@ -258,7 +261,7 @@ new_bridge 1; join "$S2"
 try "6. only the target is in a bridge" -
 new_bridge 0; join "$S1" "$S2"
 if rule redirect; then
-	ip link set "$S1" nomaster; sleep 1
+	ip link set "$S1" nomaster; sleep 0.3
 	try "7. the port left the bridge after the rule was made" - keep
 	join "$S1"
 	try "7a. and joined it again" - keep

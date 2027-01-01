@@ -130,7 +130,7 @@ ip -n tcm_1 addr add 192.0.2.1/24 dev "$H1"
 ip -n tcm_1 neigh add 192.0.2.254 lladdr $M2 dev "$H1" nud permanent
 ip -n tcm_1 route add 198.18.0.0/15 via 192.0.2.254 || { echo "ABORT: no route in the namespace"; exit 1; }
 need_link "$S1" "$S2" "tcm_1:$H1" "tcm_2:$H2"
-sleep 2
+sleep 0.2
 bridge fdb add $M2 dev "$S2" master static vlan 1
 tc qdisc add dev "$S1" clsact || { echo "ABORT: no clsact (kmod-sched)"; exit 1; }
 # shellcheck disable=SC2086
@@ -155,7 +155,7 @@ untold() { [ -n "$LOST" ] && echo "SKIP: $1. a frame that a rule sends to the CP
 # on some chips such a rule fits half of the blocks only, and one with a single address all of them ---
 fill() {	# <first> <last> <step>
 	for i in $(seq "$1" "$3" "$2"); do
-		echo "filter add dev $S1 ingress pref $((5000 - i)) handle 1 protocol ip flower $SW src_ip 192.0.2.1 dst_ip $(addr "$i") action drop"
+		echo "filter add dev $S1 ingress pref $((5000 - i)) handle 1 protocol ip flower $SW src_ip 192.0.2.1 dst_ip 198.18.$((i / 256)).$((i % 256)) action drop"
 	done >"$T/batch"
 	batch
 }
@@ -197,8 +197,8 @@ taken | awk -v d="$S1" '$1 != 4999 {print "filter del dev " d " ingress pref " $
 ip netns exec tcm_2 tcpdump -l -nn -i "$H2" -Q in "udp dst port 9 and dst 198.18.0.1" >"$T/cap" 2>"$T/caperr" & TD=$!
 cap_wait "$T/caperr"
 ip netns exec tcm_1 mausezahn "$H1" -q -c 0 -p 1000 -a $M1 -b $M2 -A 192.0.2.1 -B 198.18.0.1 -t udp "sp=2000,dp=9" >/dev/null 2>&1 & MZ=$!
-sleep 1; s0=$(sent); batch
-for _ in 1 2 3 4 5; do s=$(($(sent) - s0)); [ "$s" -gt 0 ] && break; sleep 1; done	# RTL931x reads its counters every 3 s
+sleep 0.3; s0=$(sent); batch
+for _ in $(seq 1 25); do s=$(($(sent) - s0)); [ "$s" -gt 0 ] && break; sleep 0.2; done	# RTL931x reads its counters every 3 s
 kill "$MZ" 2>/dev/null; wait "$MZ" 2>/dev/null; MZ=
 sleep 0.2; cap_end "$TD" "$T/caperr"; TD=
 got=$(grep -c "> 198.18.0.1.9" "$T/cap"); left=$(taken | wc -l)

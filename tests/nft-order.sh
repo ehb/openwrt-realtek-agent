@@ -81,10 +81,11 @@ probe() {	# one frame to each address from H1. The numbers that arrive at H2 go 
 	: >"$T/caperr"	# the last one says "listening" as well
 	ip netns exec nfo_2 tcpdump -l -nn -i "$H2" -Q in "udp dst port 9 and ether src $M1" >"$T/cap" 2>"$T/caperr" & TD=$!
 	cap_wait "$T/caperr"
-	ip netns exec nfo_1 bash -c 'for ((i = 0; i < $1; i++)); do echo >"/dev/udp/198.18.0.$i/9" || exit 1; done' - $N 2>"$T/err" ||
+	ip netns exec nfo_1 bash -c 'for ((i = 0; i < $1; i++)); do echo >"/dev/udp/198.18.0.$i/9" || exit 1; done; echo >/dev/udp/198.18.1.254/9' - $N 2>"$T/err" ||
 		{ echo "ABORT: not sent: $(head -1 "$T/err")"; exit 1; }
-	sleep 1.7; cap_end "$TD" "$T/caperr"; TD=
-	awk '{for (i = 1; i < NF; i++) if ($i == ">") {split($(i + 1), a, "."); if (a[1] == 198) print a[4]}}' "$T/cap" >"$T/got"
+	for _ in $(seq 1 34); do grep -q "198\.18\.1\.254\.9" "$T/cap" && break; sleep 0.05; done
+	cap_end "$TD" "$T/caperr"; TD=
+	awk '{for (i = 1; i < NF; i++) if ($i == ">") {split($(i + 1), a, "."); if (a[1] == 198 && a[3] == 0) print a[4]}}' "$T/cap" >"$T/got"
 }
 model() {	# <first|last>: the rule that decides. "<number> <1 if it arrives>" for each address
 	"$NFT" list chain netdev nfo c 2>/dev/null | awk -v n=$N -v which="$1" '
@@ -143,7 +144,7 @@ ip -n nfo_1 addr add 192.0.2.1/24 dev "$H1"
 ip -n nfo_1 neigh add 192.0.2.254 lladdr $M2 dev "$H1" nud permanent
 ip -n nfo_1 route add 198.18.0.0/15 via 192.0.2.254 || { echo "ABORT: no route in the namespace"; exit 1; }
 need_link "$S1" "$S2" "nfo_1:$H1" "nfo_2:$H2"
-sleep 2
+sleep 0.2
 bridge fdb add $M2 dev "$S2" master static vlan 1
 
 chain || { echo "SKIP: no offloaded netdev chain (CONFIG_NF_TABLES_NETDEV): $(head -1 "$T/err" | cut -c1-90)"; exit 0; }
