@@ -318,8 +318,9 @@ KBAD='WARNING:|BUG:|Oops|Call Trace|refcount|use-after-free|possible (circular|r
 echo "# run-all, tests $VER, on $* ${FREE:+free $FREE }($(uname -r), $(sed -n 's/^DISTRIB_REVISION=//p' /etc/openwrt_release 2>/dev/null | tr -d "'\""), $(date '+%F %T'), up $(cut -d. -f1 /proc/uptime) s)"
 grep -m1 -E "^(system type|machine)" /proc/cpuinfo 2>/dev/null | sed 's/^/# /'
 # The same for scripts that read the logs
-printf "%s='%s'\n" TESTS "$VER" PORTS "$PORTS" FREE "$FREE" KERNEL "$(uname -r)" START "$(date -u '+%FT%TZ')" \
-	BOARD "$(cat /tmp/sysinfo/board_name 2>/dev/null)" SOC "$(sed -nE 's/^(system type|machine)[^:]*: *//p' /proc/cpuinfo | head -1)" >"$OUT/info"
+printf "%s='%s'\n" TESTS "$VER" PORTS "$PORTS" FREE "$FREE" ONLY "$ONLY" KERNEL "$(uname -r)" START "$(date -u '+%FT%TZ')" \
+	BOARD "$(cat /tmp/sysinfo/board_name 2>/dev/null)" MODEL "$(cat /tmp/sysinfo/model 2>/dev/null)" \
+	SOC "$(sed -nE 's/^(system type|machine)[^:]*: *//p' /proc/cpuinfo | head -1)" >"$OUT/info"
 grep -E '^DISTRIB_(REVISION|TARGET)=' /etc/openwrt_release >>"$OUT/info" 2>/dev/null
 [ -z "$miss" ] || echo "# not found (the tests that need it skip or abort):$miss"
 printf "%-28s %5s %5s %5s %5s %7s %5s %5s  %s\n" test PASS FAIL SKIP NOTE kernel left sec result
@@ -368,7 +369,8 @@ while read -r t need args <&3; do
 	awk -v t="$t" '$1 != t' "$OUT/results" >"$OUT/results.new"; mv "$OUT/results.new" "$OUT/results"
 	if [ "$recheck_links" = 1 ]; then
 		if ! links; then
-			printf "%-28s %5s %5s %5s %5s %7s %5s %5s  %s\n" "$t" - - - - - - - "ABORT (no link on$nolink)"
+			row=$(printf "%-28s %5s %5s %5s %5s %7s %5s %5s  %s" "$t" - - - - - - - "ABORT (no link on$nolink)")
+			echo "$row"; echo "$t $sum $KID $row" >>"$OUT/results"
 			aborted=$((aborted + 1))
 			continue
 		fi
@@ -424,10 +426,10 @@ for f in "$OUT"/*.txt; do
 	sed "s/^</$t: was /; s/^>/$t: now /" "$OUT/$t.left" 2>/dev/null
 done
 if [ -n "$BASE" ]; then
-	# The name of a case is what stands in the first 50 columns after the verdict; measured values follow later. Below
-	# a red case stand its failed checks, one per line. They are compared too: a case that was red before can break more.
+	# The name of a case ends before two spaces; measured values follow after. Below a red case stand its failed checks,
+	# one per line. They are compared too: a case that was red before can break more.
 	cases() {
-		awk '/^(PASS|FAIL): / {n = substr($0, 7, 50); sub(/ +$/, "", n); print n "|" substr($0, 1, 4); next}
+		awk '/^(PASS|FAIL): / {n = substr($0, 7); sub(/  .*/, "", n); print n "|" substr($0, 1, 4); next}
 			/^      - / {t = substr($0, 9); sub(/arrived [0-9]+ times/, "arrived several times", t); print n " > " t "|FAIL"}' "$1"
 	}
 	echo "changed against $BASE:"

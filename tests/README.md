@@ -42,7 +42,7 @@ script that waits for a run looks for that file. Run it without and with your pa
 what is red on your family anyway does not get in the way. Post the whole output: it names the tests, the SoC and the
 OpenWrt revision. All tests with three loops take about an hour and a half on an RTL8380M.
 
-For scripts, the log directory holds `info` (device, revision, ports and start, as `NAME='value'`), `results` (one line per finished
+For scripts, the log directory holds `info` (device, model, revision, ports, `-t` filter and start, as `NAME='value'`), `results` (one line per finished
 test, the last columns as in the table) and per test `.txt`, `.dmesg` and `.left`. In a `.txt`, `PASS: ` and `FAIL: ` are followed by the
 name of the case and, after two spaces or more, by what was measured. With the same ports the names are the same in every run. Failed
 checks follow below their case, each with six spaces and a dash in front. `SKIP: `, `NOTE: ` and `ABORT: ` are followed by plain text.
