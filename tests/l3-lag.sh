@@ -114,8 +114,8 @@ flows() {
 	local i pids= g4 g6 c0
 	M1=$(far "$P1") M2=$(far "$P2") g4=$(echos4 "$4") g6=$(echos6 "$4") c0=$(routed)
 	for i in $(seq 101 $((100 + FLOWS))); do
-		ip netns exec "$1" ping -c $PER -i 0.05 -W 1 -q -I "$2.$i" "$5" >/dev/null 2>&1 & pids="$pids $!"
-		ip netns exec "$1" ping -6 -c $PER -i 0.05 -W 1 -q -I "$3::$i" "$6" >/dev/null 2>&1 & pids="$pids $!"
+		ip netns exec "$1" ping -c $PER -i 0.05 -W 0.2 -q -I "$2.$i" "$5" >/dev/null 2>&1 & pids="$pids $!"
+		ip netns exec "$1" ping -6 -c $PER -i 0.05 -W 0.2 -q -I "$3::$i" "$6" >/dev/null 2>&1 & pids="$pids $!"
 	done
 	for i in $pids; do wait "$i"; done
 	sleep 0.25
@@ -128,11 +128,21 @@ hard() { [ -n "${NOHW:-}" ] || [ "$CPU" -le 8 ]; }
 D() { echo "v4 $G4 v6 $G6 of $TOTAL, CPU $CPU, $P1=$M1 $P2=$M2"; }
 stick() { flows ll_cl 192.0.20 2001:db8:20 ll_gw 203.0.113.1 2001:db8:113::1; }
 # The first packet after a change has to find the gateway again, and the route takes a moment to follow
+offload_pair() {	# <v4 prefix> <v6 prefix> [<seconds>]
+	[ -n "${NOHW:-}" ] && return 0
+	for _ in $(seq 1 $((${3:-2} * 5))); do
+		route_flags -4 "$1" | grep -qx rt_offload && route_flags -6 "$2" | grep -qx rt_offload &&
+			{ sleep 0.3; return 0; }
+		sleep 0.2
+	done
+	return 1
+}
 settle() {
-	ping -c 2 -i 0.1 -W 2 198.51.100.2 >/dev/null 2>&1
-	ping -6 -c 2 -i 0.1 -W 2 2001:db8:10::2 >/dev/null 2>&1
-	route_wait -4 203.0.113.0/24 rt_offload 2
-	route_wait -6 2001:db8:113::/64 rt_offload 2
+	local p4 p6
+	ping -c 2 -i 0.1 -W 0.2 198.51.100.2 >/dev/null 2>&1 & p4=$!
+	ping -6 -c 2 -i 0.1 -W 0.2 2001:db8:10::2 >/dev/null 2>&1 & p6=$!
+	wait "$p4" "$p6" 2>/dev/null || :
+	offload_pair 203.0.113.0/24 2001:db8:113::/64 2
 	sleep 1	# for a member of the bond the driver may need a retry of 1 s
 }
 wait_link() { linked "$R1" "$R2" "$R3" "ll_pe:$P1" "ll_pe:$P2" "ll_c3:$P3" && bond_ready ll_sw ll_pe:bond_far; }
@@ -194,8 +204,11 @@ wait_link || { echo "ABORT: no link on one of $R1 $P1 $R2 $P2 $R3 $P3"; exit 1; 
 ip route add 203.0.113.0/24 via 198.51.100.2 dev ll_sw.10; ip -6 route add 2001:db8:113::/64 via 2001:db8:10::2 dev ll_sw.10
 ip route add 203.0.114.0/24 via 198.51.101.2 dev ll_sw; ip -6 route add 2001:db8:114::/64 via 2001:db8:11::2 dev ll_sw
 ip route add 203.0.115.0/24 via 192.0.30.2 dev "$R3.30"; ip -6 route add 2001:db8:115::/64 via 2001:db8:30::2 dev "$R3.30"
-for a in 198.51.101.2 192.0.30.2 192.0.20.2; do ping -c 1 -W 1 $a >/dev/null 2>&1; done
-for a in 2001:db8:11::2 2001:db8:30::2 2001:db8:20::2; do ping -6 -c 1 -W 1 $a >/dev/null 2>&1; done
+pids=
+for a in 198.51.101.2 192.0.30.2 192.0.20.2; do ping -c 1 -W 0.2 $a >/dev/null 2>&1 & pids="$pids $!"; done
+for a in 2001:db8:11::2 2001:db8:30::2 2001:db8:20::2; do ping -6 -c 1 -W 0.2 $a >/dev/null 2>&1 & pids="$pids $!"; done
+# shellcheck disable=SC2086
+wait $pids 2>/dev/null || :
 settle
 known() { ip neigh show dev "$2" to "$1" | grep -q lladdr; }
 known 198.51.100.2 ll_sw.10 && known 2001:db8:10::2 ll_sw.10 && known 198.51.101.2 ll_sw && known 192.0.20.2 ll_sw.20 &&
@@ -215,7 +228,7 @@ once && hard && ok=1 || ok=0
 check "1a. ... with a route older than the first member" $ok "$(D) $(flag 203.0.116.0/24)"
 # Half of the requests have 98 bytes and half 118, a tag would add 4. An ARP or ND frame in between is shorter.
 ip neigh replace 198.51.101.2 lladdr $UMAC nud permanent dev ll_sw; ip neigh replace 2001:db8:11::2 lladdr $UMAC nud permanent dev ll_sw
-route_wait -4 203.0.114.0/24 rt_offload 2; route_wait -6 2001:db8:114::/64 rt_offload 2
+offload_pair 203.0.114.0/24 2001:db8:114::/64 2
 b=$(far_all bytes)
 flows ll_cl 192.0.20 2001:db8:20 ll_pe 203.0.114.1 2001:db8:114::1
 n=$((M1 + M2)); b=$(($(far_all bytes) - b)); [ $n -gt 0 ] && b=$((b * 10 / n))
@@ -226,16 +239,23 @@ check "3. VLAN 20 of the bond to its untagged gateway" $ok \
 # bridge look up tagged frames in VID 0 as well. The broadcasts show that the counters work.
 PAD=$(printf '42:%.0s' $(seq 1 63))42
 # Nothing else may be on the way: the router asks its neighbours again some seconds after it used them
-was=x
-for _ in $(seq 1 10); do n=$(far_all packets); [ "$n" = "$was" ] && break; was=$n; sleep 1; done
+was=x; quiet=0
+for _ in $(seq 1 10); do
+	n=$(far_all packets)
+	[ "$n" = "$was" ] && quiet=$((quiet + 1)) || quiet=0
+	[ $quiet -ge 2 ] && break
+	was=$n; sleep 0.3
+done
 n=$(far_all packets)
-mausezahn ll_sw -q -c 10 "ff:ff:ff:ff:ff:ff 02:00:00:00:1a:98 88:b5 $PAD" >/dev/null 2>&1; sleep 1
+mausezahn ll_sw -q -c 10 "ff:ff:ff:ff:ff:ff 02:00:00:00:1a:98 88:b5 $PAD" >/dev/null 2>&1
+for _ in $(seq 1 10); do [ $(($(far_all packets) - n)) -ge 10 ] && break; sleep 0.1; done
+sleep 0.15
 control=$(($(far_all packets) - n)); n=$(far_all packets)
 for p in "$P1" "$P2"; do
 	pe mausezahn "$p" -q -c 10 "$UMAC 02:00:00:00:1a:99 81:00 00:0a 88:b5 $PAD" >/dev/null 2>&1
 	pe mausezahn "$p" -q -c 10 "$UMAC 02:00:00:00:1a:99 88:b5 $PAD" >/dev/null 2>&1
 done
-sleep 1; back=$(($(far_all packets) - n))
+sleep 0.5; back=$(($(far_all packets) - n))
 [ $control -ge 10 ] && [ $control -le 14 ] && [ $back -le 4 ] && ok=1 || ok=0
 check "3a. a frame for that gateway does not come back" $ok "$back of 40 came back, control $control of 10"
 # As long as $R3 receives that address, the switch has it for the CPU and the route has to stay there. Nothing reports the end
@@ -290,8 +310,9 @@ once && hard && [ "$M1" -gt 0 ] && [ "$M2" -gt 0 ] && ok=1 || ok=0
 check "10. $R1 joins again" $ok "$(D)"
 
 ip link add $BR type bridge vlan_filtering 0 mcast_snooping 0; ip link set $BR up
-ip link set ll_sw master $BR; sleep 1
-ip link set ll_sw nomaster; sleep 1; settle; stick
+ip link set ll_sw master $BR
+for _ in $(seq 1 20); do bridge link show dev ll_sw | grep -q "state forwarding" && break; sleep 0.1; done; sleep 0.2
+ip link set ll_sw nomaster; sleep 0.3; settle; stick
 once && hard && ok=1 || ok=0
 check "11. the bond was in a bridge and left it" $ok "$(D)"
 ip link del $BR

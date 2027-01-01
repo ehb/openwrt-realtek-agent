@@ -35,13 +35,13 @@ if [ "${1:-}" = --send ]; then	# <port> <own MAC> <other MAC> <other end: 1 or 2
 	port=$2; own=$3; other=$4; n=$5; i=0
 	for v in u $VIDS; do
 		[ "$v" = u ] && d=$port || d=sep$v
+		ping -c 2 -i 0.05 -W 0.2 -q -I "$d" "198.18.$i.$n" >/dev/null 2>&1 &
+		ping -c 2 -i 0.05 -W 0.2 -q -I "$d" 224.0.0.1 >/dev/null 2>&1 &
+		ping -6 -c 2 -i 0.05 -W 0.2 -q -I "$d" "2001:db8:$i::$n" >/dev/null 2>&1 &
+		ping -6 -c 2 -i 0.05 -W 0.2 -q -I "$d" ff02::1 >/dev/null 2>&1 &
 		for dst in "$other" 01:02:03:04:05:06 ff:ff:ff:ff:ff:ff; do
 			mausezahn "$d" -q -c 2 "$dst $own 88:b5 53:45:50:41:52:41:54:45" >/dev/null 2>&1
 		done
-		ping -c 2 -i 0.2 -W 1 -q -I "$d" "198.18.$i.$n" >/dev/null 2>&1 &
-		ping -c 2 -i 0.2 -W 1 -q -I "$d" 224.0.0.1 >/dev/null 2>&1 &
-		ping -6 -c 2 -i 0.2 -W 1 -q -I "$d" "2001:db8:$i::$n" >/dev/null 2>&1 &
-		ping -6 -c 2 -i 0.2 -W 1 -q -I "$d" ff02::1 >/dev/null 2>&1 &
 		i=$((i + 1))
 	done
 	wait
@@ -179,17 +179,21 @@ host() {	# <namespace> <port> <own number> <own MAC> <other number> <other MAC>
 	# no duplicate address detection: an address still being checked sends nothing, and that looks like separation
 	ip netns exec "$1" sh -c 'echo 0 > /proc/sys/net/ipv6/conf/default/dad_transmits; echo 0 > /proc/sys/net/ipv6/conf/all/dad_transmits; echo 0 > /proc/sys/net/ipv6/conf/'"$2"'/dad_transmits'
 	ip -n "$1" link set "$2" address "$4"; ip -n "$1" link set "$2" up
-	for v in u $VIDS; do
-		d=$2
-		if [ "$v" != u ]; then
-			d=sep$v
-			ip -n "$1" link add link "$2" name $d type vlan id "$v"; ip -n "$1" link set $d up
-		fi
-		ip -n "$1" addr add "198.18.$i.$3/24" dev "$d"; ip -n "$1" -6 addr add "2001:db8:$i::$3/64" dev "$d" nodad
-		ip -n "$1" neigh replace "198.18.$i.$5" lladdr "$6" dev "$d" nud permanent
-		ip -n "$1" -6 neigh replace "2001:db8:$i::$5" lladdr "$6" dev "$d" nud permanent
-		i=$((i + 1))
-	done
+	{
+		for v in u $VIDS; do
+			d=$2
+			if [ "$v" != u ]; then
+				d=sep$v
+				echo "link add link $2 name $d type vlan id $v"
+				echo "link set $d up"
+			fi
+			echo "addr add 198.18.$i.$3/24 dev $d"
+			echo "addr add 2001:db8:$i::$3/64 dev $d nodad"
+			echo "neigh replace 198.18.$i.$5 lladdr $6 dev $d nud permanent"
+			echo "neigh replace 2001:db8:$i::$5 lladdr $6 dev $d nud permanent"
+			i=$((i + 1))
+		done
+	} | ip -n "$1" -batch -
 }
 ip link set "$S1" up; ip link set "$S2" up
 host sep_h1 "$H1" 1 $MAC1 2 $MAC2

@@ -104,7 +104,7 @@ send() {	# <address> [count]: sets SENT, GOT (arrived at the gateway) and CPU (f
 	case $1 in *:*) fam=-6 ;; esac
 	e0=$(echos); c0=$(tx); s0=$(left)
 	# -S: with its own small buffer ping stops when the driver does not free what it has sent (eth-tx-reclaim.sh)
-	ip netns exec tcl_cl ping $fam -S 200000 -c "$n" -i 0.05 -W 1 -q "$1" >/dev/null 2>&1 || true
+	ip netns exec tcl_cl ping $fam -S 200000 -c "$n" -i 0.02 -W 0.2 -q "$1" >/dev/null 2>&1 || true
 	sleep 0.2
 	GOT=$(($(echos) - e0)); CPU=$(($(tx) - c0))
 	for _ in $(seq 1 25); do SENT=$(($(left) - s0)); [ "$SENT" -ge "$n" ] && break; sleep 0.2; done	# RTL931x reads its counters every 3 s
@@ -264,14 +264,14 @@ order "10. pref 10 drop, added after pref 20 trap" trap drop none
 
 # Does the switch keep a VLAN apart that Linux does not route? VLAN 30 is only bridged.
 bridge vlan add dev "$R2" vid 30 pvid untagged; sleep 2; send $A; sep=$GOT
-bridge vlan add dev "$R2" vid 20 pvid untagged; bridge vlan del dev "$R2" vid 30; sleep 2
+bridge vlan add dev "$R2" vid 20 pvid untagged; bridge vlan del dev "$R2" vid 30; sleep 0.5
 
 for i in $(seq 1 "${FILL:-1500}"); do
 	echo "filter add dev $R2 ingress protocol ip pref 50 handle $i flower $SKIP_SW dst_ip 198.18.$((i / 250)).$((i % 250 + 1)) action drop"
 done >"$BATCH"
 tc -batch "$BATCH" >/dev/null 2>&1	# stops at the first rule the driver refuses
 full=$(tc filter show dev "$R2" ingress pref 50 | grep -c "dst_ip")
-sleep 2; send $A
+sleep 0.3; send $A
 [ "$GOT" -ge "$N" ] && in_hw && ok=1 || ok=0
 check "11. the route with $full tc rules in place" $ok "gw=$GOT/$N cpu_tx=$CPU"
 if [ "$sep" -eq 0 ]; then

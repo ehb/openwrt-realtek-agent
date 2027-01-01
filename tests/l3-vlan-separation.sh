@@ -84,7 +84,7 @@ send() {	# <client device>: N echo requests through it, sets SENT, GOT and CPU (
 	local e0 e1 c0 s0
 	e0=$(echos); c0=$(tx); s0=$(left "$1")
 	# -S: with its own small buffer ping stops when the driver does not free what it has sent (eth-tx-reclaim.sh)
-	ip netns exec sep_cl ping -S 200000 -c "$N" -i 0.05 -W 1 -q -I "$1" $DST >/dev/null 2>&1 || true
+	ip netns exec sep_cl ping -S 200000 -c "$N" -i 0.02 -W 0.2 -q -I "$1" $DST >/dev/null 2>&1 || true
 	sleep 0.2
 	e1=$(echos)
 	GOT=$((e1 - e0)); CPU=$(($(tx) - c0))
@@ -172,13 +172,13 @@ route; need_offload -4 203.0.113.0/24; cpu_calm $BR.10
 via 192.0.20.1 "$P2"; send "$P2"
 check "1. VLAN 20, $BR.20 up, untagged on the port" hw
 
-bridge vlan add dev "$R2" vid 30 pvid untagged; sleep 1
+bridge vlan add dev "$R2" vid 30 pvid untagged; sleep 0.5
 via 192.0.30.1 "$P2"; send "$P2"
 check "2. VLAN 30 only bridged, untagged on the port" none
 via 192.0.40.1 "$P2.40"; send "$P2.40"
 check "3. VLAN 40 only bridged, tagged" none
 
-ip link add link $BR name $BR.30 type vlan id 30; ip addr add 192.0.30.1/24 dev $BR.30; ip link set $BR.30 up; sleep 1
+ip link add link $BR name $BR.30 type vlan id 30; ip addr add 192.0.30.1/24 dev $BR.30; ip link set $BR.30 up; sleep 0.5
 via 192.0.30.1 "$P2"; send "$P2"
 check "4. $BR.30 up, but $BR no member of VLAN 30" none
 bridge vlan add dev $BR vid 30 self; sleep 0.5; send "$P2"
@@ -195,7 +195,7 @@ check "8. VLAN 30 becomes the untagged PVID of $BR" hw
 ip link set $BR down; sleep 0.5; send "$P2"
 check "8b. $BR down" none
 ip link set $BR up; ip link set $BR.30 down; sleep 0.8
-ping -c 2 -W 1 198.51.100.2 >/dev/null; route; route_wait -4 203.0.113.0/24 rt_offload 3; cpu_calm $BR.10; send "$P2"
+ping -c 2 -i 0.1 -W 0.2 198.51.100.2 >/dev/null; route; route_wait -4 203.0.113.0/24 rt_offload 3; cpu_calm $BR.10; send "$P2"
 check "8c. $BR up again, its untagged PVID back in hardware" hw
 bridge vlan add dev $BR vid 30 self; sleep 2; send "$P2"
 check "9. VLAN 30 tagged on $BR again, $BR.30 down" none
