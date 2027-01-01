@@ -184,7 +184,7 @@ send $A
 if [ "$GOT" -ge "$N" ] && ! in_hw; then
 	# no flag at all: a driver that offloads no routes
 	[ -n "$(state -4 203.0.113.0/24)" ] || { echo "SKIP: the driver offloads no routes (NOHW=1 tests the forwarding by the CPU)"; exit 0; }
-	echo "FAIL: 1. the route alone: not done by the switch, gw=$GOT/$N cpu_tx=$CPU $(state -4 203.0.113.0/24)"
+	check "1. the route alone" 0 "not done by the switch, gw=$GOT/$N cpu_tx=$CPU $(state -4 203.0.113.0/24)"
 	exit 1
 fi
 [ "$GOT" -ge "$N" ] && ok=1 || ok=0

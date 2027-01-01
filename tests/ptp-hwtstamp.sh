@@ -71,8 +71,8 @@ T=$(mktemp -d); PIDS=
 PASS=0 FAIL=0
 MACA=$(cat "/sys/class/net/$A/address"); MACB=$(cat "/sys/class/net/$B/address")
 BR=br_ptp
-ok() { echo "PASS: $*"; PASS=$((PASS + 1)); }
-bad() { echo "FAIL: $*"; FAIL=$((FAIL + 1)); }
+ok() { PASS=$((PASS + 1)); if [ $# -gt 1 ]; then printf "PASS: %-52s  %s\n" "$1" "$2"; else echo "PASS: $1"; fi; }
+bad() { FAIL=$((FAIL + 1)); if [ $# -gt 1 ]; then printf "FAIL: %-52s  %s\n" "$1" "$2"; else echo "FAIL: $1"; fi; }
 
 cleanup() {
 	trap "" INT TERM
@@ -104,13 +104,13 @@ time_ms() { awk '{for (i = 1; i < NF; i++) if ($i == "is" && $(i - 1) == "time")
 offs() { awk '/offset from CLOCK_REALTIME is/ {v = $NF; sub(/ns$/, "", v)} END {print v}'; }
 
 out=$(clk set 1000 wait 1.5 get); t=$(echo "$out" | time_ms)
-if [ -z "$t" ]; then bad "1. set and read the clock: $(echo "$out" | tail -1)"
-elif [ "$t" -ge 1001490 ] && [ "$t" -le 1001800 ]; then ok "1. set to 1000 s, 1.5 s later it shows $t ms"
-else bad "1. set to 1000 s, 1.5 s later it shows $t ms"; fi
+if [ -z "$t" ]; then bad "1. set and read the clock" "$(echo "$out" | tail -1)"
+elif [ "$t" -ge 1001490 ] && [ "$t" -le 1001800 ]; then ok "1. set and read the clock" "1.5 s after 1000 s it shows $t ms"
+else bad "1. set and read the clock" "1.5 s after 1000 s it shows $t ms"; fi
 
 out=$(clk set 2000 adj 5.25 get adj -3.5 get); t=$(echo "$out" | time_ms)
-if [ "${t:-0}" -ge 2001750 ] && [ "${t:-0}" -le 2002000 ]; then ok "2. steps of +5.25 s and -3.5 s from 2000 s: $t ms"
-else bad "2. steps of +5.25 s and -3.5 s from 2000 s: ${t:-nothing} ms, not 2001750"; fi
+if [ "${t:-0}" -ge 2001750 ] && [ "${t:-0}" -le 2002000 ]; then ok "2. steps of +5.25 s and -3.5 s from 2000 s" "$t ms"
+else bad "2. steps of +5.25 s and -3.5 s from 2000 s" "${t:-nothing} ms, not 2001750"; fi
 
 # <ppb>: by how many ns the clock leaves the system clock in 2 s
 drift() {
@@ -120,21 +120,21 @@ drift() {
 }
 d0=$(drift 0); dp=$(drift 200000); dm=$(drift -200000)
 if [ -z "$d0" ] || [ -z "$dp" ] || [ -z "$dm" ]; then
-	bad "3. change the frequency  phc_ctl shows no offset"
+	bad "3. change the frequency" "phc_ctl shows no offset"
 else
 	# 200 ppm are 400 us in 2 s. The time between the commands counts too, so allow a third more.
 	u=$((dp - d0)); v=$((dm - d0)); u1=$((u < 0 ? -u : u)); v1=$((v < 0 ? -v : v))
-	txt="3. change the frequency  +200 ppm: $((u / 1000)) us in 2 s, -200 ppm: $((v / 1000)) us, untouched: $((d0 / 1000)) us"
+	txt="+200 ppm: $((u / 1000)) us in 2 s, -200 ppm: $((v / 1000)) us, untouched: $((d0 / 1000)) us"
 	if [ $((u < 0)) != $((v < 0)) ] && [ $u1 -ge 380000 ] && [ $u1 -le 530000 ] && [ $v1 -ge 380000 ] && [ $v1 -le 530000 ]; then
-		ok "$txt"
+		ok "3. change the frequency" "$txt"
 	else
-		bad "$txt (400 expected, in opposite directions)"
+		bad "3. change the frequency" "$txt (400 expected, in opposite directions)"
 	fi
 fi
 if [ -n "${LONG:-}" ]; then
 	a=$(clk freq 0 set cmp | offs); sleep 80; b=$(clk cmp | offs)
 	d=$((b - a)); d=$((d < 0 ? -d : d))
-	if [ $d -lt 20000000 ]; then ok "4. 80 s without a reader: $((d / 1000)) us off"; else bad "4. 80 s without a reader: $((d / 1000)) us off"; fi
+	if [ $d -lt 20000000 ]; then ok "4. 80 s without a reader" "$((d / 1000)) us off"; else bad "4. 80 s without a reader" "$((d / 1000)) us off"; fi
 fi
 clk freq 0 set >/dev/null
 
@@ -177,8 +177,8 @@ noted() {
 		done
 	done
 	hwstamp_ctl -i "$A" -t 0 -r 0 >/dev/null 2>&1; hwstamp_ctl -i "$B" -t 0 -r 0 >/dev/null 2>&1
-	if [ -z "$ntx$nrx$still" ]; then ok "5a. the switch notes each kind of message, sent and received, with and without the two-step flag"; return; fi
-	bad "5a. what the switch notes:${ntx:+ nothing about sent ${ntx#, };}${nrx:+ nothing about received ${nrx#, };}${still:+ no new time for ${still#, };}"
+	if [ -z "$ntx$nrx$still" ]; then ok "5a. what the switch notes" "each kind of message, sent and received, with and without the two-step flag"; return; fi
+	bad "5a. what the switch notes" "${ntx:+nothing about sent ${ntx#, }; }${nrx:+nothing about received ${nrx#, }; }${still:+no new time for ${still#, };}"
 }
 if hw_soc && [ -n "$(ptp_regs "$A")" ] && [ -n "$(ptp_regs "$B")" ] && command -v devmem >/dev/null 2>&1 && command -v mausezahn >/dev/null 2>&1; then
 	noted
@@ -209,7 +209,7 @@ sync_test() {
 	# shellcheck disable=SC2086
 	ip netns exec ptp_b ptp4l $opt -i "$B$dev" -s --uds_address="$T/b" --uds_ro_address="$T/br" >"$T/client" 2>&1 & PIDS="$PIDS $!"
 	sleep "$SECS"
-	for x in $PIDS; do kill -0 "$x" 2>/dev/null || { bad "$1. $3: ptp4l ended: $(cat "$T/server" "$T/client" | tail -1)"; return; }; done
+	for x in $PIDS; do kill -0 "$x" 2>/dev/null || { bad "$1. $3" "ptp4l ended: $(cat "$T/server" "$T/client" | tail -1)"; return; }; done
 	# shellcheck disable=SC2086
 	kill $PIDS; wait 2>/dev/null; PIDS=
 	[ -n "${KEEP:-}" ] && sed 's/^/  server: /' "$T/server" && sed 's/^/  client: /' "$T/client"
@@ -230,15 +230,15 @@ sync_test() {
 		}
 		END {
 			if (n <= 10) {
-				printf "FAIL: %s: only %d measurements, %d timestamps missing%s\n", name, n, lost, who
+				printf "FAIL: %-52s  only %d measurements, %d timestamps missing%s\n", name, n, lost, who
 				exit 1
 			}
-			txt = sprintf("%s: %d measurements, offset %d to %d ns, delay %d to %d ns, %d timestamps missing%s",
-				      name, n, omin, omax, dmin, dmax, lost, who)
+			txt = sprintf("%d measurements, offset %d to %d ns, delay %d to %d ns, %d timestamps missing%s",
+				      n, omin, omax, dmin, dmax, lost, who)
 			if (lost > 1 + n / 100) bad = bad "; more than one in a hundred"
 			if (omin < -maxoff || omax > maxoff) bad = bad "; offset beyond " maxoff " ns"
 			if (dmin <= 0 || dmax > maxdelay) bad = bad "; delay not within 1 to " maxdelay " ns"
-			print (bad == "" ? "PASS: " : "FAIL: ") txt bad
+			printf "%s: %-52s  %s%s\n", (bad == "" ? "PASS" : "FAIL"), name, txt, bad
 			exit bad != ""
 		}' "$T/client"
 	if [ $? = 0 ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); fi
@@ -270,7 +270,7 @@ for x in "a $A" "b $B"; do
 	r=$(ip netns exec "ptp_$1" hwstamp_ctl -i "$2" -t 0 -r 0 2>&1) || out="$out $2: $(echo "$r" | tail -1)"
 	echo "$r" | tail -2 | grep -q 'rx_filter 0' || out="$out $2: still on"
 done
-if [ -z "$out" ]; then ok "7. timestamps turned off again"; else bad "7. timestamps turned off again:$out"; fi
+if [ -z "$out" ]; then ok "7. timestamps turned off again"; else bad "7. timestamps turned off again" "${out# }"; fi
 
 # ---------- a port of a bridge: A <-> B, C <-> D, B and C in the bridge
 HEAD="01:1b:19:00:00:00 02:00:00:00:5e:01 88:f7"
@@ -287,8 +287,8 @@ bridged() {
 	kill $PIDS; wait 2>/dev/null; PIDS=
 	b=$(tcpdump -nn -r "$T/capb" 2>/dev/null | wc -l); d=$(tcpdump -nn -r "$T/capd" 2>/dev/null | wc -l)
 	: >"$T/errb"; : >"$T/errd"
-	if { [ "$2" = - ] || [ "$b" = "$2" ]; } && [ "$d" = "$3" ]; then ok "$1: 40 sent, the CPU got $b, the far side of the bridge $d"
-	else bad "$1: 40 sent, the CPU got $b (expected: $2), the far side of the bridge $d (expected: $3)"; fi
+	if { [ "$2" = - ] || [ "$b" = "$2" ]; } && [ "$d" = "$3" ]; then ok "$1" "40 sent, the CPU got $b, the far side of the bridge $d"
+	else bad "$1" "40 sent, the CPU got $b (expected: $2), the far side of the bridge $d (expected: $3)"; fi
 }
 # Messages of another clock that go D -> C -> bridge -> B -> A. A switch may take one without the two-step flag for its own and
 # write a time into it.
@@ -309,8 +309,8 @@ foreign() {
 		if echo "$got" | grep -q "^$x"; then count=$((count + 1)); else bad="$bad, $m"; fi
 	done <<<"$all"
 	x=$(echo "$got" | grep -c .)
-	if [ $count = 8 ] && [ "$x" = 8 ]; then ok "$1: 8 sent, 8 arrive unchanged"
-	else bad "$1: 8 sent, $x arrive, $count of them unchanged${bad:+, not: ${bad#, }}"; fi
+	if [ $count = 8 ] && [ "$x" = 8 ]; then ok "$1" "8 sent, 8 arrive unchanged"
+	else bad "$1" "8 sent, $x arrive, $count of them unchanged${bad:+, not: ${bad#, }}"; fi
 }
 if [ -n "$D" ]; then
 	ip -n ptp_b link set "$B" netns $$; ip netns add ptp_d; ip link set "$D" netns ptp_d

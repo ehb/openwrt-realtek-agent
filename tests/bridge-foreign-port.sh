@@ -87,7 +87,7 @@ flood() {	# <name> <destination, or "new"> <copies on the dummy device> [<VLAN t
 	if [ -z "$BAD" ]; then
 		PASS=$((PASS + 1)); echo "PASS: $1"
 	else
-		FAIL=$((FAIL + 1)); echo "FAIL: $1${BAD/;/:} (of $N)"
+		FAIL=$((FAIL + 1)); printf "FAIL: %-52s  %s (of %d)\n" "$1" "${BAD#; }" "$N"
 	fi
 }
 cpu_idle() {	# <case>: did the CPU get the frames of the last case?

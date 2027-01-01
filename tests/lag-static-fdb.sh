@@ -143,7 +143,7 @@ sleep 0.4
 
 frames
 [ $((A + B)) = 0 ] || { echo "SKIP: frames to unknown addresses arrive in spite of \"flood off\", $((A + B)) of $N"; exit 0; }
-PASS=$((PASS + 1)); echo "PASS: 0. no entry (control): nothing arrives"
+PASS=$((PASS + 1)); printf "PASS: %-54s  %s\n" "0. no entry (control)" "nothing arrives"
 bridge fdb add $STATION dev lsf_bond master static || { echo "ABORT: no static entry on the bond"; exit 1; }
 sleep 0.4	# DSA passes it on in the background
 
@@ -176,9 +176,9 @@ W=$(warnings)
 ip link del lsf_bond; sleep 0.4
 W=$(($(warnings) - W))
 if [ $W = 0 ]; then
-	PASS=$((PASS + 1)); echo "PASS: 13. the bond removed: no warning in the kernel log"
+	PASS=$((PASS + 1)); printf "PASS: %-54s  %s\n" "13. the bond removed" "no warning in the kernel log"
 else
-	FAIL=$((FAIL + 1)); echo "FAIL: 13. the bond removed: $W warnings in the kernel log, $(dmesg | grep "WARNING:.*net/dsa/" | tail -1 | sed 's/.*WARNING: //' | cut -c1-70)"
+	FAIL=$((FAIL + 1)); printf "FAIL: %-54s  %s\n" "13. the bond removed" "$W warnings in the kernel log, $(dmesg | grep "WARNING:.*net/dsa/" | tail -1 | sed 's/.*WARNING: //' | cut -c1-70)"
 fi
 
 ip link del $BR; build 1

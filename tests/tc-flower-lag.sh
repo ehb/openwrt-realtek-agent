@@ -145,7 +145,7 @@ if ip link set "$R1" master $BOND 2>"$T/err"; then
 	ip link set "$R1" up; wait_link
 	probe "6. $R1 joined again" "0 $N $N / $INTO2"
 else
-	PASS=$((PASS + 1)); echo "PASS: 6. $R1 may not join $R2 with that rule: $(head -1 "$T/err" | cut -c1-90)"
+	PASS=$((PASS + 1)); printf "PASS: %-58s  %s\n" "6. $R1 may not join $R2 with that rule" "$(head -1 "$T/err" | cut -c1-90)"
 	tc filter del dev "$R1" ingress 2>/dev/null; X1=$N
 	ip link set "$R1" master $BOND || { echo "ABORT: $R1 does not join the bond without a rule either"; exit 1; }
 	ip link set "$R1" up; wait_link
@@ -175,13 +175,13 @@ if ip link set "$R2" master $BOND 2>"$T/err"; then
 	probe "10. $R2 joined again with that rule" "$WANT"
 	ip link set "$R2" nomaster; ip link set "$R2" down
 else
-	PASS=$((PASS + 1)); echo "PASS: 10. $R2 may not join $R1 with that rule: $(head -1 "$T/err" | cut -c1-90)"
+	PASS=$((PASS + 1)); printf "PASS: %-58s  %s\n" "10. $R2 may not join $R1 with that rule" "$(head -1 "$T/err" | cut -c1-90)"
 fi
 
 ip link set "$R1" nomaster; ip link set "$R1" down
 : >"$T/r2"
 if ! ip link set "$R2" master $BOND 2>"$T/err"; then
-	PASS=$((PASS + 1)); echo "PASS: 11. $R2 may not join the empty bond with that rule: $(head -1 "$T/err" | cut -c1-90)"
+	PASS=$((PASS + 1)); printf "PASS: %-58s  %s\n" "11. $R2 may not join the empty bond with that rule" "$(head -1 "$T/err" | cut -c1-90)"
 	tc filter del dev "$R2" ingress 2>/dev/null
 	ip link set "$R2" master $BOND || { echo "ABORT: $R2 does not join the empty bond without a rule either"; exit 1; }
 else
@@ -191,7 +191,7 @@ ip link set "$R1" master $BOND 2>"$T/err" || { echo "ABORT: $R1 does not join th
 for p in "$R1" "$R2"; do ip link set "$p" up; done; wait_link
 if [ -s "$T/r2" ]; then
 	if [ "$(grep -l Warning "$T/err" "$T/err2" | wc -l)" -eq 1 ]; then
-		FAIL=$((FAIL + 1)); echo "FAIL: 11. $R2 joined first, with that rule, then $R1: one of them is in the switch, the other is not"
+		FAIL=$((FAIL + 1)); printf "FAIL: %-58s  %s\n" "11. $R2 joined first, with that rule, then $R1" "one of them is in the switch, the other is not"
 	else
 		probe "11. $R2 joined first, with that rule, then $R1" "$WANT"
 	fi

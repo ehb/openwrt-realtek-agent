@@ -160,9 +160,9 @@ for _ in $(seq 1 150); do
 	sleep 0.2
 done
 if [ "$left" = 0 ]; then
-	PASS=$((PASS + 1)); echo "PASS: S4. deleted: none is left"
+	PASS=$((PASS + 1)); printf "PASS: %-52s  %s\n" "S4. deleted" "none is left"
 else
-	FAIL=$((FAIL + 1)); echo "FAIL: S4. deleted: $left are left"
+	FAIL=$((FAIL + 1)); printf "FAIL: %-52s  %s\n" "S4. deleted" "$left are left"
 fi
 
 learn_both
