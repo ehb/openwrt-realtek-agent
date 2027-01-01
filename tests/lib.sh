@@ -142,7 +142,7 @@ route_wait() {
 need_offload() {	# <-4|-6> <prefix> [<seconds>]
 	route_wait "$1" "$2" rt_offload "${3:-10}" && return
 	[ -n "$(route_flag "$1" "$2")" ] || { echo "SKIP: the driver offloads no routes (NOHW=1 tests the forwarding by the CPU)"; exit 0; }
-	echo "FAIL: 0. the route is not offloaded: $(route_flag "$1" "$2")"
+	printf "FAIL: %s  %s\n" "0. the route is not offloaded" "$(route_flag "$1" "$2")"
 	exit 1
 }
 

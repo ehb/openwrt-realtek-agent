@@ -13,9 +13,14 @@
 #    does not take the CPU's time (1b, 1c)
 # 2  without a tag, in the lower bridge: once at H2 and at H3
 # 3  S1.20 and S2.20 are in a third bridge, where A is behind H2: each bridge finds its own
-# 4  A moves to a port of the second bridge that is none of the switch, such as a WLAN, and back
-# 5  S1.10 and S2.10 are isolated, 6 S2.10 is in STP state listening, 7 it is down, 8 it has left the bridge: nothing of VLAN 10 at H2
-# 9  S1.10 and S2.10 are gone: the frames are the lower bridge's again
+# 4  A moves to a port of the second bridge that is none of the switch, such as a WLAN, and back; then without a broadcast, which
+#    the switch must not keep to itself: the CPU has frames for A as well
+# 5  S1.10 and S2.10 are isolated: nothing between them, all to and from S3.10, which is not (5e to 5i, say the port of the router).
+#    That takes none of the CPU's time either. 5j: the ports below are isolated, which is no matter of VLAN 10
+# 6  S2.10 is in STP state listening, 7 it is down, 8 it has left the bridge: nothing of VLAN 10 at H2
+# 9  S1.10 and S2.10 are gone, while they were isolated: the frames are the lower bridge's again, and a new bridge, which can get the
+#    VID the switch had for them, forwards between S1 and S2 (9b)
+# 10 S1 and S2 are a LAG in the lower bridge, with a VLAN device of its own: to and from S3.10, isolated or not
 #
 # Usage: bash port-vlan-bridge.sh <s1> <h1> <s2> <h2> <s3> <h3>
 set -u
@@ -39,7 +44,7 @@ done
 
 BR=br_pvb
 N=20	# frames per case
-A=02:00:00:00:cb:0a B=02:00:00:00:cb:0b X=02:00:00:00:cb:99 ALL=ff:ff:ff:ff:ff:ff MC=01:00:5e:01:02:03
+A=02:00:00:00:cb:0a B=02:00:00:00:cb:0b C=02:00:00:00:cb:0c D=02:00:00:00:cb:0d X=02:00:00:00:cb:99 ALL=ff:ff:ff:ff:ff:ff MC=01:00:5e:01:02:03
 PASS=0
 FAIL=0
 ID=0
@@ -53,7 +58,8 @@ cleanup() {
 	for p in "$S1" "$S2" "$S3"; do
 		ip link del "$p.10" 2>/dev/null; ip link del "$p.20" 2>/dev/null; ip link set "$p" nomaster 2>/dev/null
 	done
-	for b in $BR ${BR}10 ${BR}20 pvb_veth; do ip link del $b 2>/dev/null; done
+	for b in pvb_bond.10 pvb_bond $BR ${BR}10 ${BR}20 ${BR}30 pvb_veth; do ip link del $b 2>/dev/null; done
+	for p in "$S1" "$S2"; do ip link set "$p" up 2>/dev/null; done	# a bond leaves its members down
 	rm -rf "${T:?}"
 }
 trap cleanup EXIT
@@ -86,14 +92,18 @@ got() {	# <capture>: frames of the last call, with their tag
 		grep -c "length $((LEN + 18)): vlan $VID," "$T/$1"
 	fi
 }
-expect() {	# <name> <CPU> <H1> <H2> <H3> [<behind the other port>]: - for "does not matter"
+expect() {	# <name> <CPU> <H1> <H2> <H3> [<behind the other port>]: - for "does not matter", few for what the switch forwards
 	local name=$1 ok=1 text= i n; shift
 	for i in cpu 1 2 3 f; do
 		[ $# -gt 0 ] || break
 		[ $i = f ] && [ ! -e "$T/f" ] && break
 		n=$(got $i)
-		[ $i = cpu ] && n=$((n + $(got cpu2)))
-		[ "$1" = - ] || [ "$n" = "$1" ] || ok=0
+		[ $i = cpu ] && n=$((n + $(got cpu2) + $(got cpu3)))
+		case $1 in
+		-) ;;
+		few) [ "$n" -le 3 ] || ok=0 ;;	# the CPU may want to see who is new
+		*) [ "$n" = "$1" ] || ok=0 ;;
+		esac
 		text="$text, $i $n ($1)"
 		shift
 	done
@@ -130,60 +140,117 @@ if ip link add pvb_veth type veth peer name pvb_peer 2>/dev/null; then
 	listen f pvb_f pvb_peer
 fi
 listen 1 pvb_1 "$H1"; listen 2 pvb_2 "$H2"; listen 3 pvb_3 "$H3"
-listen cpu - "$S1" -p; listen cpu2 - "$S2" -p
+listen cpu - "$S1" -p; listen cpu2 - "$S2" -p; listen cpu3 - "$S3" -p
 for e in $ERRS; do need_cap "$e"; done
 sleep 1
 
 send 1 $ALL $A 10;	expect "1a. VLAN 10, broadcast" $N 0 $N 0
-send 2 $A $B 10;	expect "1b. VLAN 10, B to A: the switch forwards" 0 $N 0 0
-send 1 $B $A 10;	expect "1c. VLAN 10, A to B: the switch forwards" 0 0 $N 0
+send 2 $A $B 10;	expect "1b. VLAN 10, B to A: the switch forwards" few $N 0 0
+send 1 $B $A 10;	expect "1c. VLAN 10, A to B: the switch forwards" few 0 $N 0
 send 1 $X $A 10;	expect "1d. VLAN 10, unknown address" $N 0 $N 0
 send 1 $MC $A 10;	expect "1e. VLAN 10, multicast" $N 0 $N 0
 send 1 $ALL $A -;	expect "2a. no tag, broadcast" - 0 $N $N
-send 2 $A $B -;		expect "2b. no tag, B to A: the switch forwards" 0 $N 0 0
+send 2 $A $B -;		expect "2b. no tag, B to A: the switch forwards" few $N 0 0
 send 1 $X $A -;		expect "2c. no tag, unknown address" - 0 $N $N
 send 1 $MC $A -;	expect "2d. no tag, multicast" - 0 $N $N
 
 send 2 $ALL $A 20;	expect "3a. VLAN 20, broadcast, A is behind H2 there" $N $N 0 0
-send 1 $A $B 20;	expect "3b. VLAN 20, to A" 0 0 $N 0
-send 2 $A $B 10;	expect "3c. VLAN 10, to A" 0 $N 0 0
+send 1 $A $B 20;	expect "3b. VLAN 20, to A" few 0 $N 0
+send 2 $A $B 10;	expect "3c. VLAN 10, to A" few $N 0 0
 
 if [ -e "$T/f" ]; then
 	send f $ALL $A -;	expect "4a. A moves to another kind of port" - $N $N 0 0
 	send 2 $A $B 10;	expect "4b. to A there" $N 0 0 0 $N
 	send 1 $ALL $A 10;	expect "4c. A is back" $N 0 $N 0 $N
-	send 2 $A $B 10;	expect "4d. to A" 0 $N 0 0 0
+	send 2 $A $B 10;	expect "4d. to A" few $N 0 0 0
+
+	send f $B $A -;		expect "4e. A moves there with frames to B only" - 0 $N 0 0
+	send 2 $A $B 10;	expect "4f. to A there" $N 0 0 0 $N
+	send 1 $B $A 10;	expect "4g. A comes back in the same way" - 0 $N 0 0
+	send f $A $X -;		expect "4h. to A from the other port" - $N 0 0 0
+	send 1 $ALL $C 10
+	send 2 $C $A 10;	expect "4i. A moves to H2 with frames to C only" - $N 0 0 0
+	send f $A $X -;		expect "4j. to A from the other port" - 0 $N 0 0
+	send 1 $ALL $A 10
 else
-	echo "SKIP: 4a to 4d. no veth"
+	echo "SKIP: 4a to 4j. no veth"
 fi
 
 for p in "$S1" "$S2"; do bridge link set dev "$p.10" isolated on; done; sleep 1; meet
-send 1 $B $A 10;	expect "5a. both isolated, A to B" - 0 0 0
+send 1 $B $A 10;	expect "5a. both isolated, A to B" few 0 0 0
 send 1 $ALL $A 10;	expect "5b. both isolated, broadcast" - 0 0 0
 bridge link set dev "$S2.10" isolated off; sleep 1; meet
-send 1 $B $A 10;	expect "5c. only S1.10 isolated, A to B" - 0 $N 0
+send 1 $B $A 10;	expect "5c. only S1.10 isolated, A to B" few 0 $N 0
 bridge link set dev "$S1.10" isolated off; sleep 1; meet
-send 1 $B $A 10;	expect "5d. no longer isolated" 0 0 $N 0
+send 1 $B $A 10;	expect "5d. no longer isolated" few 0 $N 0
+
+ip link add link "$S3" name "$S3.10" type vlan id 10 && ip link set "$S3.10" up && ip link set "$S3.10" master ${BR}10 ||
+	{ echo "ABORT: $S3.10"; exit 1; }
+for p in "$S1" "$S2"; do bridge link set dev "$p.10" isolated on; done; sleep 1; meet; send 3 $ALL $D 10
+send 1 $D $A 10;	expect "5e. S1.10 and S2.10 isolated, A to D at S3.10" few 0 0 $N
+send 3 $A $D 10;	expect "5f. D to A" few $N 0 0
+send 1 $B $A 10;	expect "5g. A to B" few 0 0 0
+send 1 $ALL $A 10;	expect "5h. broadcast from A" $N 0 0 $N
+send 3 $ALL $D 10;	expect "5i. broadcast from D" $N $N $N 0
+ip link del "$S3.10"
+for p in "$S1" "$S2"; do bridge link set dev "$p.10" isolated off; bridge link set dev "$p" isolated on; done; sleep 1; meet
+send 1 $B $A 10;	expect "5j. S1 and S2 isolated in the lower bridge, A to B" $N 0 $N 0
+for p in "$S1" "$S2"; do bridge link set dev "$p" isolated off; done; sleep 1; meet
 
 # not "blocking": without STP the kernel has such a port forward at once
 bridge link set dev "$S2.10" state 1; sleep 1
 bridge link show dev "$S2.10" | grep -q "state listening" || { echo "ABORT: $S2.10 is not listening"; exit 1; }
 send 1 $B $A 10;	expect "6a. S2.10 listening, A to B" - 0 0 0
 bridge link set dev "$S2.10" state 3; sleep 1; meet
-send 1 $B $A 10;	expect "6b. S2.10 forwards again" 0 0 $N 0
+send 1 $B $A 10;	expect "6b. S2.10 forwards again" few 0 $N 0
 
 ip link set "$S2.10" down; sleep 1
 send 1 $B $A 10;	expect "7a. S2.10 down, A to B" - 0 0 0
 ip link set "$S2.10" up; sleep 1; meet
-send 1 $B $A 10;	expect "7b. S2.10 up again" 0 0 $N 0
+send 1 $B $A 10;	expect "7b. S2.10 up again" few 0 $N 0
 
 ip link set "$S2.10" nomaster; sleep 1
 send 1 $B $A 10;	expect "8.  S2.10 has left the bridge, A to B" $N 0 0 0
 
+ip link set "$S2.10" master ${BR}10
+for p in "$S1" "$S2"; do bridge link set dev "$p.10" isolated on; done; sleep 1; meet
 ip link del "$S1.10"; ip link del "$S2.10"; sleep 1
-send 1 $ALL $A 10;	expect "9.  no VLAN devices, broadcast in the lower bridge" - 0 $N $N
+send 1 $ALL $A 10;	expect "9a. no VLAN devices, broadcast in the lower bridge" - 0 $N $N
+ip link del "$S1.20"; ip link del "$S2.20"; sleep 1
+ip link add ${BR}30 type bridge vlan_filtering 0 mcast_snooping 0 && ip link set ${BR}30 up || { echo "ABORT: no bridge"; exit 1; }
+for p in "$S1" "$S2"; do ip link set "$p" nomaster; ip link set "$p" master ${BR}30 || { echo "ABORT: $p"; exit 1; }; done
+sleep 1; send 1 $ALL $A -; send 2 $ALL $B -
+send 1 $B $A -;		expect "9b. S1 and S2 in a new bridge, A to B" few 0 $N 0
 
 # shellcheck disable=SC2086
-cap_end "$TDS" $ERRS; TDS=
+cap_end "$TDS" $ERRS; TDS= ERRS=
+ip link del ${BR}30
+for p in "$S1" "$S2"; do ip link set "$p" down; done	# a bond takes only ports that are down
+if ip link add pvb_bond type bond mode balance-xor miimon 100 xmit_hash_policy layer2+3 2>/dev/null; then
+	for p in "$S1" "$S2"; do ip link set "$p" master pvb_bond || { echo "ABORT: $p does not join the bond"; exit 1; }; done
+	ip link set pvb_bond up; ip link set pvb_bond master $BR || { echo "ABORT: the bond is in no bridge"; exit 1; }
+	for p in pvb_bond "$S3"; do
+		ip link add link "$p" name "$p.10" type vlan id 10 && ip link set "$p.10" up && ip link set "$p.10" master ${BR}10 ||
+			{ echo "ABORT: $p.10"; exit 1; }
+	done
+	need_link "$S1" "$S2" "$S3" "pvb_1:$H1" "pvb_2:$H2" "pvb_3:$H3"
+	bond_ready pvb_bond || { echo "ABORT: the bond is not ready"; exit 1; }
+	listen 1 pvb_1 "$H1"; listen 2 pvb_2 "$H2"; listen 3 pvb_3 "$H3"
+	listen cpu - "$S1" -p; listen cpu2 - "$S2" -p; listen cpu3 - "$S3" -p
+	for e in $ERRS; do need_cap "$e"; done
+	sleep 1; meet; send 3 $ALL $D 10
+	send 1 $D $A 10;	expect "10a. LAG, A behind its first port to D at S3.10" few 0 0 $N
+	send 2 $D $B 10;	expect "10b. LAG, B behind its second port to D" few 0 0 $N
+	bridge link set dev "$S3.10" isolated on; sleep 1; meet; send 3 $ALL $D 10
+	send 1 $D $A 10;	expect "10c. only S3.10 isolated, A to D" few 0 0 $N
+	bridge link set dev pvb_bond.10 isolated on; sleep 1; meet; send 3 $ALL $D 10
+	send 1 $D $A 10;	expect "10d. both isolated, A to D" few 0 0 0
+	send 2 $D $B 10;	expect "10e. both isolated, B to D" few 0 0 0
+	send 3 $A $D 10;	expect "10f. both isolated, D to A" few 0 0 0
+	# shellcheck disable=SC2086
+	cap_end "$TDS" $ERRS; TDS=
+else
+	echo "SKIP: 10a to 10f. cannot create a bond (kmod-bonding)"
+fi
 echo "SUMMARY: PASS=$PASS FAIL=$FAIL"
 [ "$FAIL" -eq 0 ]
