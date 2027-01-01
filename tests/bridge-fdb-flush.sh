@@ -66,15 +66,21 @@ send() {	# <from host> <destination> <source> <vid> <count>
 }
 learn() {
 	send 1 $D $A10 10 1; send 1 $D $A20 20 1; send 2 $C $B 10 1
-	sleep 0.5
+	sleep 0.15
 }
 look() {	# KNOWN: which of A10, A20, B and C the switch has
-	local x n
+	local x n dwas
 	declare -A was
 	for x in "1 $A10" "1 $A20" "2 $B" "1 $C"; do was[$x]=$(grep -c "> ${x#* }" "$T/h${x% *}"); done
+	dwas=$(grep -c "> $D" "$T/h2")
 	send 2 $A10 02:0a:00:00:0f:f2 10 3; send 2 $A20 02:0a:00:00:0f:f2 20 3; send 2 $C 02:0a:00:00:0f:f2 10 3
-	send 1 $B 02:0a:00:00:0f:f1 10 3
-	sleep 1
+	send 1 $B 02:0a:00:00:0f:f1 10 3; send 1 $D 02:0a:00:00:0f:f1 10 1
+	for _ in $(seq 1 20); do
+		[ $(($(grep -c "> $C" "$T/h1") - ${was["1 $C"]})) -ge 3 ] &&
+			[ $(($(grep -c "> $D" "$T/h2") - dwas)) -ge 1 ] && break
+		sleep 0.05
+	done
+	sleep 0.1
 	KNOWN=
 	for x in "A10 1 $A10" "A20 1 $A20" "B 2 $B" "C 1 $C"; do
 		n=${x#* }
@@ -88,7 +94,7 @@ try() {	# <name> <hard|soft> <what stays known> <command> ...
 	learn; look
 	[ "$KNOWN" = "A10 A20 B C" ] || { echo "ABORT: $name: the switch knows only \"$KNOWN\" before the flush"; exit 1; }
 	if ! "$@" 2>"$T/err"; then echo "SKIP: $name: $(head -1 "$T/err")"; return; fi
-	sleep 0.5; look
+	sleep 0.2; look
 	if [ "$KNOWN" = "$want" ]; then
 		PASS=$((PASS + 1)); echo "PASS: $name: still known: $KNOWN"
 	elif [ "$kind" = soft ] && [ -z "${STRICT:-}" ] && [ "$KNOWN" = "A10 A20 B C" ]; then
@@ -117,7 +123,7 @@ ip link set $BR up
 bridge fdb replace $C dev "$S1" master static vlan 10 &&
 	for v in 10 20; do bridge fdb replace $D dev "$S2" master static vlan $v; done || { echo "ABORT: no static entries"; exit 1; }
 need_link "$S1" "$S2" "ff_1:$H1" "ff_2:$H2"
-sleep 1
+sleep 0.2
 for n in 1 2; do
 	d=$H1; [ $n = 2 ] && d=$H2
 	: >"$T/e$n"	# a capture says "listening" once it runs

@@ -119,28 +119,32 @@ hush() {
 	cap_end "$TDS" "$T/e2" "$T/e3"; TDS=
 }
 round() {	# <when>: the sender sends N frames to M; keeps what went wrong in BAD
-	local g x
-	listen
+	local g x o2 o3
+	o2=$(wc -l <"$T/2"); o3=$(wc -l <"$T/3")
 	send 1 "$P1" $FROM $M $N "$TAG"; send 1 "$P1" $FROM $BC 2 "$TAG"
-	hush
-	g=$(count 2 $M)
+	for _ in $(seq 1 20); do [ "$(tail -n +$((o2 + 1)) "$T/2" | grep -c "$FROM > $BC,")" -ge 2 ] && break; sleep 0.05; done
+	sleep 0.15
+	g=$(tail -n +$((o2 + 1)) "$T/2" | grep -c "$FROM > $M,")
 	[ "$g" -eq $N ] || BAD="$BAD      - $1: $g of $N arrived\n"
-	[ "$(count 2 $BC)" -eq 2 ] || BAD="$BAD      - $1: $(count 2 $BC) of 2 broadcasts arrived\n"
-	x=$(grep -c "$FROM >" "$T/3"); [ "$x" -eq 0 ] || BAD="$BAD      - $1: $x frames in the other bridge\n"
+	g=$(tail -n +$((o2 + 1)) "$T/2" | grep -c "$FROM > $BC,")
+	[ "$g" -eq 2 ] || BAD="$BAD      - $1: $g of 2 broadcasts arrived\n"
+	x=$(tail -n +$((o3 + 1)) "$T/3" | grep -c "$FROM >"); [ "$x" -eq 0 ] || BAD="$BAD      - $1: $x frames in the other bridge\n"
 }
 both() {	# <when> [tag bytes of the twin]: M has spoken, then its twin
 	speak 2 "$P2"; TAG=${2:-} speak 3 "$P3"; round "$1"
 }
 pinned() {	# <when> <expected>: M and G have entries for the port of the sender, so that nothing may arrive
-	local d g
-	listen
+	local d g o2
+	o2=$(wc -l <"$T/2")
 	for d in $M $G; do send 1 "$P1" $FROM $d $N "$TAG"; done
 	send 1 "$P1" $FROM $BC 2 "$TAG"
-	hush
+	for _ in $(seq 1 20); do [ "$(tail -n +$((o2 + 1)) "$T/2" | grep -c "$FROM > $BC,")" -ge 2 ] && break; sleep 0.05; done
+	sleep 0.15
 	for d in $M $G; do
-		g=$(count 2 $d); [ "$g" -eq "$2" ] || BAD="$BAD      - $1: $g of $N to $d arrived, not $2\n"
+		g=$(tail -n +$((o2 + 1)) "$T/2" | grep -c "$FROM > $d,"); [ "$g" -eq "$2" ] || BAD="$BAD      - $1: $g of $N to $d arrived, not $2\n"
 	done
-	[ "$(count 2 $BC)" -eq 2 ] || BAD="$BAD      - $1: $(count 2 $BC) of 2 broadcasts arrived\n"
+	g=$(tail -n +$((o2 + 1)) "$T/2" | grep -c "$FROM > $BC,")
+	[ "$g" -eq 2 ] || BAD="$BAD      - $1: $g of 2 broadcasts arrived\n"
 }
 way() {	# <when> <host> <port> <source> <destination> <tag bytes> <host> <port> <what arrives there: "vlan <id>", untagged or nothing>
 	local got want="$N $9"
@@ -214,6 +218,7 @@ echo "# two-bridges on $R1-$P1 / $R2-$P2 / $R3-$P3 ($(uname -r), $(date '+%F %T'
 for p in "$R1" "$R2" "$R3"; do ip link set "$p" up; done
 host 1 "$P1" $FROM; host 2 "$P2" $M; host 3 "$P3" $M
 need_link "$R1" "$R2" "$R3" "tb_1:$P1" "tb_2:$P2" "tb_3:$P3"
+listen
 
 TAG=
 bridges 0 0; twins "1. both VLAN-unaware"
@@ -241,9 +246,9 @@ for vf in 0 1; do
 			[ $vf -eq 1 ] || break
 			bridge vlan add dev "$R3" vid 1; sleep 0.25; bridge vlan add dev "$R3" vid 1 pvid untagged; sleep 0.25
 		fi
-		g=$(ip netns exec tb_1 ping -c 5 -i 0.2 -W 1 198.18.1.1 2>/dev/null | awk -F', ' '/received/{split($2, f, " "); print f[1]}')
+		g=$(ip netns exec tb_1 ping -c 5 -i 0.05 -W 1 198.18.1.1 2>/dev/null | awk -F', ' '/received/{split($2, f, " "); print f[1]}')
 		[ "${g:-0}" -eq 5 ] || BAD="$BAD      - vlan_filtering=$vf, bridge A: ${g:-0} of 5 answers\n"
-		g=$(ip netns exec tb_3 ping -c 5 -i 0.2 -W 1 198.18.2.1 2>/dev/null | awk -F', ' '/received/{split($2, f, " "); print f[1]}')
+		g=$(ip netns exec tb_3 ping -c 5 -i 0.05 -W 1 198.18.2.1 2>/dev/null | awk -F', ' '/received/{split($2, f, " "); print f[1]}')
 		[ "${g:-0}" -eq 5 ] || BAD="$BAD      - vlan_filtering=$vf, bridge B: ${g:-0} of 5 answers\n"
 	done
 	ip -n tb_1 addr del 198.18.1.2/24 dev "$P1"; ip -n tb_3 addr del 198.18.2.2/24 dev "$P3"
@@ -336,6 +341,7 @@ sleep 0.4; pinned "deleted in both" $N
 TAG=
 result "$CASE" "$BAD" 9
 apart
+hush
 
 V10="81:00 00:0a"
 CASE="13. as 4, M is on an access port"; BAD=

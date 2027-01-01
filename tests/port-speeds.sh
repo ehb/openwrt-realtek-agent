@@ -67,13 +67,25 @@ send() {	# <a, b or c> <length> <number> [mausezahn options]: with a number of t
 	"${ns[@]}" mausezahn "$dev" -q -c "$3" "${@:4}" "$HEX" >/dev/null 2>"$T/err" ||
 		{ echo "ABORT: not sent: $(head -1 "$T/err")"; exit 1; }
 }
-got() { tcpdump -nn -xx -r "$T/$1" 2>/dev/null | grep -c "0x0010:  f10e 6c6c $(printf %04x "$2")"; }	# <host> <number>
 verdict() {	# <name> <host that gets them> <frames sent of each> <what>=<number> ...
-	local name=$1 host=$2 want=$3 x g ok=1 s=
+	local name=$1 host=$2 want=$3 x g ok=1 s= ids= all_ok counts line k
 	shift 3
-	sleep 1.5	# the capture still runs: tcpdump gets what has arrived within a second
+	for x in "$@"; do ids="$ids $(printf %04x "${x#*=}")"; done
+	for _ in $(seq 1 15); do
+		counts=$(tcpdump -nn -xx -r "$T/$host" 2>/dev/null | awk -v ids="$ids" '
+			BEGIN { m = split(ids, a, " "); for (i = 1; i <= m; i++) need[a[i]] = 1 }
+			/0x0010:  f10e 6c6c / { k = substr($0, index($0, "f10e 6c6c ") + 10, 4); if (k in need) n[k]++ }
+			END { for (i = 1; i <= m; i++) printf "%s=%d ", a[i], n[a[i]] + 0 }')
+		all_ok=1
+		for x in $counts; do [ "${x#*=}" -ge "$want" ] || { all_ok=0; break; }; done
+		[ $all_ok = 1 ] && break
+		sleep 0.1
+	done
 	for x in "$@"; do
-		g=$(got "$host" "${x#*=}"); s="$s ${x%=*}:$g"
+		k=$(printf %04x "${x#*=}")
+		g=0
+		for line in $counts; do [ "${line%=*}" = "$k" ] && g=${line#*=}; done
+		s="$s ${x%=*}:$g"
 		[ "$g" -eq "$want" ] || ok=0
 	done
 	if [ $ok = 1 ]; then PASS=$((PASS + 1)); printf "PASS: %-52s%s of %d\n" "$name" "$s" "$want"
@@ -109,7 +121,8 @@ speed() {	# <Mbit/s>: S2 and H2, 1 if they do not take it
 		{ echo "cannot be set: $(head -1 "$T/err")"; return 1; }
 	linked "$S1" "$S2" "psp_1:$H1" "psp_2:$H2" || { echo "no link"; return 1; }
 	[ "$(cat "/sys/class/net/$S2/speed" 2>/dev/null)" = "$1" ] || { echo "$S2 runs at $(cat "/sys/class/net/$S2/speed" 2>/dev/null)"; return 1; }
-	sleep 2	# forwarding again
+	for _ in $(seq 1 20); do bridge link show dev "$S2" | grep -q "state forwarding" && break; sleep 0.1; done
+	sleep 0.2	# forwarding again
 }
 
 echo "# port-speeds on $H1-$S1 / $S2-$H2 ($(uname -r), $(date '+%F %T'))"
