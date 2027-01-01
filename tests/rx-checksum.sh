@@ -70,16 +70,19 @@ packet() {	# <udp|tcp|icmp|udp6|icmp6> <0, or what to change in the checksum>: t
 	*) h=4500$(printf %04x $((l + 20)))0000400040$p; f=0800$h$(sum "${h}0000$S4$D4")$S4$D4 ;;
 	esac
 	f=$DA$SA$f$a$c$b
-	sed 's/../&:/g; s/:$//' <<<"$f"
+	colons "$f"
+	echo "$HEX"
 }
 run() {	# <name> <packet> <counter of those taken> <counter of the wrong ones>
 	local t w ok
 	t=$($3); w=$($4)
-	mausezahn "$P1" -q -c $N -d 1msec "$(packet "$2" 0)" >/dev/null 2>&1; sleep 0.5
+	mausezahn "$P1" -q -c $N -d 1msec "$(packet "$2" 0)" >/dev/null 2>&1
+	for _ in $(seq 1 20); do [ $(($($3) - t + $($4) - w)) -ge $N ] && break; sleep 0.05; done
 	t=$(($($3) - t)); w=$(($($4) - w))
 	[ $t = $N ] && [ $w = 0 ] || { FAIL=$((FAIL + 1)); printf "FAIL: %-18s right checksum: %d of %d taken, %d called wrong\n" "$1" $t $N $w; return; }
 	t=$($3); w=$($4)
-	mausezahn "$P1" -q -c $N -d 1msec "$(packet "$2" 0x5555)" >/dev/null 2>&1; sleep 0.5
+	mausezahn "$P1" -q -c $N -d 1msec "$(packet "$2" 0x5555)" >/dev/null 2>&1
+	for _ in $(seq 1 20); do [ $(($($3) - t + $($4) - w)) -ge $N ] && break; sleep 0.05; done
 	t=$(($($3) - t)); w=$(($($4) - w))
 	if [ $t = 0 ] && [ $w = $N ]; then PASS=$((PASS + 1)); ok=PASS; else FAIL=$((FAIL + 1)); ok=FAIL; fi
 	printf "%s: %-18s wrong checksum: %d of %d taken, %d noticed\n" $ok "$1" $t $N $w
@@ -97,7 +100,7 @@ ip netns add rxc_1 && ip link set "$R1" netns rxc_1 || { echo "ABORT: $R1 does n
 ip netns exec rxc_1 sysctl -qw net.ipv6.conf.all.disable_ipv6=0 net.ipv6.conf.default.disable_ipv6=0 2>/dev/null
 ip -n rxc_1 link set lo up; ip -n rxc_1 link set "$R1" up; ip link set "$P1" up
 ip -n rxc_1 addr add $IP4 dev "$R1" && ip -n rxc_1 -6 addr add $IP6 dev "$R1" nodad || { echo "ABORT: no address on $R1"; exit 1; }
-need_link "rxc_1:$R1" "$P1"; sleep 1
+need_link "rxc_1:$R1" "$P1"; sleep 0.2
 run "1. UDP" udp udp_t udp_w
 run "2. TCP" tcp tcp_t tcp_w
 run "3. ICMP" icmp icmp_t icmp_w

@@ -42,10 +42,12 @@ trap "exit 130" INT TERM
 check() {	# <name> <ok> <detail>
 	if [ "$2" = 1 ]; then PASS=$((PASS + 1)); printf "PASS: %-44s  %s\n" "$1" "$3"; else FAIL=$((FAIL + 1)); printf "FAIL: %-44s  %s\n" "$1" "$3"; fi
 }
+colons "$(printf '42%.0s' {1..60})"
+PAD=$HEX
 send() {	# <source>
 	local d
 	for d in $BC $UNKNOWN $KNOWN; do
-		mausezahn "$H1" -q -c $N -d 2msec "$d $1 88:b5 $(printf '42:%.0s' {1..60} | sed 's/:$//')" >/dev/null 2>&1
+		mausezahn "$H1" -q -c $N "$d $1 88:b5 $PAD" >/dev/null 2>&1
 	done
 }
 got() { grep -c "$1 > $2" "$W/cap"; }
@@ -59,24 +61,29 @@ judge() {	# <name> <source> <frames that should arrive of each kind>
 
 echo "# bridge-bad-source on $H1-$S1 / $S2-$H2 ($(uname -r), $(date '+%F %T'))"
 for p in "$@"; do echo 1 2>/dev/null >"/proc/sys/net/ipv6/conf/$p/disable_ipv6"; ip link set "$p" up; done
+need_link "$@"
 for f in 0 1; do
 	ip link add $BR type bridge vlan_filtering $f mcast_snooping 0
 	for p in "$S1" "$S2"; do ip link set "$p" master $BR; done
 	ip link set $BR up
-	need_link "$@"; sleep 1
+	sleep 0.2
 	bridge fdb replace $KNOWN dev "$S2" master static || { echo "ABORT: no static entry"; exit 1; }
 	: >"$W/err"
 	tcpdump -i "$H2" -nne -l ether proto 0x88b5 >"$W/cap" 2>"$W/err" & CAP=$!
 	need_cap "$W/err"
 	rx=$(cat "/sys/class/net/$S1/statistics/rx_packets")
-	for s in 02:00:00:00:5d:01 01:00:5e:00:5d:01 $BC 00:00:00:00:00:00; do send $s; done
-	sleep 0.7; cap_end $CAP "$W/err"; CAP=
+	for s in 01:00:5e:00:5d:01 $BC 00:00:00:00:00:00 02:00:00:00:5d:01; do send $s; done
+	for _ in $(seq 1 20); do [ "$(got 02:00:00:00:5d:01 $KNOWN)" -ge $N ] && break; sleep 0.05; done
+	cap_end $CAP "$W/err"; CAP=
 	m=$((f + 1)); [ $f = 0 ] && t="no VLANs" || t="VLANs"
 	judge "${m}a. ordinary source, $t" 02:00:00:00:5d:01 $N
 	judge "${m}b. group address, $t" 01:00:5e:00:5d:01 0
 	judge "${m}c. broadcast, $t" $BC 0
 	judge "${m}d. all zeros, $t" 00:00:00:00:00:00 0
-	sleep 3	# the counters of a port in sysfs may be that much behind
+	for _ in $(seq 1 50); do	# the counters of a port in sysfs may be up to 3 s behind
+		[ $(($(cat "/sys/class/net/$S1/statistics/rx_packets") - rx)) -ge $((N * 12)) ] && break
+		sleep 0.1
+	done
 	rx=$(($(cat "/sys/class/net/$S1/statistics/rx_packets") - rx))
 	[ $rx -ge $((N * 12)) ] || check "$m. all frames reached $S1" 0 "$rx of $((N * 12))"
 	ip link del $BR

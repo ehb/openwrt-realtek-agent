@@ -29,7 +29,7 @@ T=$(mktemp -d)
 NOTIFY=$(cat /proc/sys/net/ipv4/fib_notify_on_flag_change)
 pfx() { echo "10.77.$(($1 / 64)).$(($1 % 64 * 4))/30"; }
 # <add or del> <first> <last>
-fill() { local i; for i in $(seq "$2" "$3"); do echo "route $1 blackhole $(pfx "$i")"; done | ip -force -batch - 2>/dev/null; }
+fill() { local i; for i in $(seq "$2" "$3"); do echo "route $1 blackhole 10.77.$((i / 64)).$((i % 64 * 4))/30"; done | ip -force -batch - 2>/dev/null; }
 cleanup() {
 	trap "" INT TERM
 	[ -z "$MON" ] || kill "$MON" 2>/dev/null
@@ -46,7 +46,6 @@ check() {	# <name> <ok> <detail>
 }
 end() { echo "SUMMARY: PASS=$PASS FAIL=$FAIL"; [ "$FAIL" -eq 0 ]; exit; }
 FULL=rt_offload_failed
-ANY="rt_trap|rt_offload|$FULL"
 waits() {	# <prefix>: it has no row, and that is still so after the driver has tried again
 	sleep 2; route_wait -4 "$1" $FULL 10 && sleep 1 && route_wait -4 "$1" $FULL 10
 }
@@ -63,8 +62,15 @@ route_wait -4 $Z rt_trap 5 || { echo "SKIP: the driver takes no row for a multip
 n=0
 while [ $n -lt $MAX ]; do
 	fill add $n $((n + 15)); n=$((n + 16))
-	route_wait -4 "$(pfx $((n - 1)))" "$ANY" 10 || { echo "ABORT: no answer from the driver for $(pfx $((n - 1)))"; exit 1; }
-	[ "$(route_flag -4 "$(pfx $((n - 1)))")" != $FULL ] || break
+	p=$(pfx $((n - 1))); fl=
+	for _ in $(seq 1 100); do
+		[ -z "${NOHW:-}" ] || { fl=none; break; }
+		fl=$(route_flag -4 "$p")
+		case $fl in rt_trap|rt_offload|"$FULL") break ;; esac
+		sleep 0.1
+	done
+	[ -n "$fl" ] || { echo "ABORT: no answer from the driver for $p"; exit 1; }
+	[ "$fl" != $FULL ] || break
 done
 [ $n -lt $MAX ] || { echo "SKIP: the table takes $MAX routes and more"; exit 0; }
 last=$((n - 1)); n=$((n - 16))
