@@ -23,6 +23,13 @@
 #      as well, and it stops too. What A sets in its instance 1 changes nothing for B
 #   9  a LAG with R3 is in B in place of R2, and its instance 1 forwards. Then R2 joins the LAG and R3 leaves it: the bridge
 #      has set the state of the LAG before R2 came
+#  10  the same with a LAG that had no port of the switch: R2 is the first, also the first one in the whole bridge
+#  11  A and B have VLAN 3010, in B it is in instance 1 and R2 is blocked. B deletes the VLAN and adds it again: it is in no
+#      instance now, and forwards. A had the VLAN all the time
+#  12  R1 and R2 are isolated from each other: nothing passes, whatever the state of the instance. Without that it does again
+#  13  VLAN 3020 is blocked at R2 in an instance, then R2 gets VLAN 3010, which is in the same instance. Linux starts that one in the
+#      state the port has without an instance, a switch may block it (not checked). VLAN 3020 stays blocked, also when A moves
+#      its own VLAN 3020, and at a port that joins the LAG in place of R2
 #
 # Usage: bash bridge-mst.sh <r1> <p1> <r2> <p2> <r3> <p3>       Needs iproute2 6.11 (bridge mst)
 set -u
@@ -92,7 +99,7 @@ sent() {	# <VLAN>
 	[ "$1" = $V0 ] || tag="81:00 $(printf %02x:%02x $(($1 >> 8)) $(($1 & 255)))"
 	ip netns exec ms_1 mausezahn "$P1" -q -c $N "$TO $FROM $tag 88:b5 4d:53:54" >/dev/null 2>&1 || echo "$CASE" >>"$T/failed"
 }
-arrive() {	# <when> <frames in VLAN V0> <in V1> <in V2>
+arrive() {	# <when> <frames in VLAN V0> <in V1> <in V2>, - for any number
 	local v g want i=0
 	sleep 0.3
 	: >"$T/err"
@@ -103,6 +110,7 @@ arrive() {	# <when> <frames in VLAN V0> <in V1> <in V2>
 	for v in $V0 $V1 $V2; do
 		i=$((i + 1)); shift
 		want=$1
+		[ "$want" != - ] || continue
 		[ $v = $V0 ] && g=$(grep "$FROM > $TO" "$T/cap" | grep -vc "vlan ") || g=$(grep "$FROM > $TO" "$T/cap" | grep -c "vlan $v,")
 		CHECKS=$((CHECKS + 1))
 		[ "$g" -eq "$want" ] || BAD="$BAD      - $WHEN: VLAN $v: $g of $N arrived, not $want\n"
@@ -215,9 +223,75 @@ if ip link add $L type bond mode balance-xor miimon 100 xmit_hash_policy layer2+
 	need_link "$R2"; bond_ready $L || echo "NOTE: 9. the LAG is not up"
 	look "only the new port is left" $N $N $N
 	result
+	ip link del $B; ip link del $L
+
+	begin "10. a port joins a LAG that had none of the switch"
+	must ip link add $L type bond mode balance-xor miimon 100 xmit_hash_policy layer2+3
+	ip link set $L up
+	mk $B 1 "$R1" $L
+	must msti $B $V1 1; must state "$R1" 1 forwarding; must state $L 1 forwarding
+	ip link set "$R2" down; must ip link set "$R2" master $L
+	need_link "$R2"; bond_ready $L || echo "NOTE: 10. the LAG is not up"
+	look "the first port" $N $N $N
+	must ip link set "$R2" nomaster; must ip link set "$R1" nomaster
+	ip link set "$R2" down; must ip link set "$R2" master $L
+	must ip link set "$R1" master $B
+	must bridge vlan add dev "$R1" vid $V1; must bridge vlan add dev "$R1" vid $V2; must state "$R1" 1 forwarding
+	need_link "$R1" "$R2"; bond_ready $L || echo "NOTE: 10. the LAG is not up"
+	look "the first port of the whole bridge" $N $N $N
+	result
+	ip link del $B; ip link del $L
+	for p in "$R2" "$R3"; do ip link set "$p" up; done	# a bond leaves its members down
+	need_link "$R2" "$R3"
 else
-	echo "NOTE: 9. left out, no bond (kmod-bonding)"
+	echo "NOTE: 9. and 10. left out, no bond (kmod-bonding)"
 fi
+
+begin "11. a bridge deletes a VLAN and adds it again"
+mk $A 0 "$R3"; mk $B 1 "$R1" "$R2"
+must msti $B $V1 1; must state "$R1" 1 forwarding; must state "$R2" 1 blocking
+look "instance 1 blocked at $R2" $N 0 $N
+for p in "$R1" "$R2"; do must bridge vlan del dev "$p" vid $V1; done
+for p in "$R1" "$R2"; do must bridge vlan add dev "$p" vid $V1; done
+look "the VLAN is back, in no instance" $N $N $N
+result
+
+begin "12. isolated ports in an instance"
+must msti $B $V1 1; must state "$R1" 1 forwarding; must state "$R2" 1 forwarding
+for p in "$R1" "$R2"; do must bridge link set dev "$p" isolated on; done
+look "isolated, instance 1 forwards" 0 0 0
+must state "$R2" 1 blocking
+for p in "$R1" "$R2"; do must bridge link set dev "$p" isolated off; done
+look "not isolated, instance 1 blocked at $R2" $N 0 $N
+must state "$R2" 1 forwarding
+look "and forwarding" $N $N $N
+result
+ip link del $A; ip link del $B
+
+begin "13. a VLAN that joins a blocked instance later"
+mk $A 1 "$R3"; mk $B 1 "$R1" "$R2"
+must bridge vlan del dev "$R2" vid $V1
+must msti $B $V1 1; must msti $B $V2 1; must state "$R1" 1 forwarding; must state "$R2" 1 blocking
+must bridge vlan add dev "$R2" vid $V1
+look "instance 1 blocked at $R2" $N - 0
+must msti $A $V2 1
+look "the other bridge moves its VLAN 3020" $N - 0
+ip link del $A; ip link del $B
+if ip link add $L type bond mode balance-xor miimon 100 xmit_hash_policy layer2+3 2>/dev/null; then
+	ip link set "$R2" down; ip link set "$R3" down
+	must ip link set "$R3" master $L; ip link set $L up
+	mk $B 1 "$R1" $L
+	must bridge vlan del dev $L vid $V1
+	must msti $B $V1 1; must msti $B $V2 1; must state "$R1" 1 forwarding; must state $L 1 blocking
+	need_link "$R3"; bond_ready $L	# VLAN 3010 takes over the state of the port, and that is disabled without a link
+	for _ in $(seq 1 30); do bridge link show dev $L | grep -q "state forwarding" && break; sleep 0.1; done
+	must bridge vlan add dev $L vid $V1
+	must ip link set "$R2" master $L
+	must ip link set "$R3" nomaster
+	need_link "$R2"; bond_ready $L || echo "NOTE: 13. the LAG is not up"
+	look "a new port in the LAG" $N - 0
+fi
+result
 
 [ -s "$T/failed" ] && { echo "ABORT: not everything was sent, the result above does not count:"; sort "$T/failed" | uniq -c; FAIL=$((FAIL + 1)); }
 echo "SUMMARY: PASS=$PASS FAIL=$FAIL"
