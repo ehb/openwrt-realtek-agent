@@ -89,7 +89,7 @@ rule() {	# <redirect|mirror>: 1 if the driver refuses it
 # <name> <tag> [<redirect|mirror|keep>]: three frames with the rule. "keep": the rule that is there already
 try() {
 	if [ "${3:-redirect}" != keep ] && ! rule "${3:-redirect}"; then
-		echo "-;$1: refused, $(grep -v '^We have an error' "$T/err" | head -1 | sed 's/;/,/g' | cut -c1-60);0;" >>"$T/expect"
+		echo "-;$1  refused, $(grep -v '^We have an error' "$T/err" | head -1 | sed 's/;/,/g' | cut -c1-60);0;" >>"$T/expect"
 		return
 	fi
 	CASE="$1, $(tc filter show dev "$S1" ingress 2>/dev/null | grep -qw in_hw && echo "by the switch" || echo "in software")"
@@ -308,9 +308,9 @@ awk -F';' -v seen="$T/seen" -v nohw="${NOHW:-}" '
 		for (i = 1; i <= cases; i++) if (order[i] ~ /, by the switch$/) taken = 1
 		for (i = 1; i <= cases; i++) {
 			c = order[i]
-			if (c in bad) { f++; printf "FAIL: %-66s%s\n", c, bad[c] }
-			else if (c ~ /: refused, / && !taken && nohw == "") printf "SKIP: %s\n", c
-			else if (c ~ /: refused, /) { p++; printf "PASS: %s\n", c }
+			if (c in bad) { f++; printf "FAIL: %-66s %s\n", c, bad[c] }
+			else if (c ~ /  refused, / && !taken && nohw == "") printf "SKIP: %s\n", c
+			else if (c ~ /  refused, /) { p++; printf "PASS: %s\n", c }
 			else { p++; printf "PASS: %-66s  %d frames\n", c, n[c] }
 		}
 		printf "SUMMARY: PASS=%d FAIL=%d\n", p, f

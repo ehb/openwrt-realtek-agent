@@ -242,7 +242,7 @@ awk -F';' -v dir="$T" -v nohw="${NOHW:-}" '
 	END {
 		for (i = 1; i <= cases; i++) {
 			c = order[i]
-			if (c in bad) { f++; printf "FAIL: %s:%s\n", c, substr(bad[c], 1, 200) }
+			if (c in bad) { f++; printf "FAIL: %-64s %s\n", c, substr(bad[c], 1, 200) }
 			else { p++; printf "PASS: %-64s  %d frames%s\n", c, n[c], c in cpu && !nohw ? ", " cpu[c] " by the CPU" : "" }
 		}
 		printf "SUMMARY: PASS=%d FAIL=%d\n", p, f

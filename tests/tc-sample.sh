@@ -200,7 +200,7 @@ if tc filter add dev "$S2" ingress pref 2 protocol all matchall action mirred eg
 	try "9a. a mirror to the CPU added and deleted: no copy" 2 100 $M1 0 0 0
 	try "9b. and the samples of the other port go on" 1 100 $M2 100 100 1
 	tc filter add dev "$S2" ingress pref 2 protocol all matchall action mirred egress mirror dev ${BR}x 2>"$T/err" ||
-		{ echo "FAIL: 9c. the mirror cannot be added again: $(grep -v '^We have an error' "$T/err" | head -1)"; AGAIN=1; }
+		{ printf "FAIL: %-47s  %s\n" "9c. the mirror cannot be added again" "$(grep -v '^We have an error' "$T/err" | head -1)"; AGAIN=1; }
 	tc filter del dev "$S2" ingress pref 2 2>/dev/null
 else
 	echo "NOTE: 9. no mirror to ${BR}x: $(grep -v '^We have an error' "$T/err" | head -1 | cut -c1-90)"

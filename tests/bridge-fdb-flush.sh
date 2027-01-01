@@ -96,11 +96,11 @@ try() {	# <name> <hard|soft> <what stays known> <command> ...
 	if ! "$@" 2>"$T/err"; then echo "SKIP: $name: $(head -1 "$T/err")"; return; fi
 	sleep 0.2; look
 	if [ "$KNOWN" = "$want" ]; then
-		PASS=$((PASS + 1)); echo "PASS: $name: still known: $KNOWN"
+		PASS=$((PASS + 1)); printf "PASS: %-36s  still known: %s\n" "$name" "$KNOWN"
 	elif [ "$kind" = soft ] && [ -z "${STRICT:-}" ] && [ "$KNOWN" = "A10 A20 B C" ]; then
 		echo "NOTE: $name: Linux does not tell the switch, it still knows all of them"
 	else
-		FAIL=$((FAIL + 1)); echo "FAIL: $name: still known: $KNOWN (expected: $want)"
+		FAIL=$((FAIL + 1)); printf "FAIL: %-36s  still known: %s (expected: %s)\n" "$name" "$KNOWN" "$want"
 		bridge fdb show dev "$S1" | grep -i "02:0a:00:00:0f:[12]0" | sed 's/^/      /'
 	fi
 }
@@ -138,8 +138,8 @@ try "2. bridge_slave fdb_flush" hard "B C" ip link set dev "$S1" type bridge_sla
 try "3. bridge fdb flush of one VLAN" soft "A20 B C" bridge fdb flush dev "$S1" master vlan 10 dynamic
 try "4. fdb_flush of the whole bridge" soft C ip link set dev $BR type bridge fdb_flush
 learn; look
-if [ "$KNOWN" = "A10 A20 B C" ]; then PASS=$((PASS + 1)); echo "PASS: 5. all learnt again"
-else FAIL=$((FAIL + 1)); echo "FAIL: 5. learnt again: only $KNOWN"; fi
+if [ "$KNOWN" = "A10 A20 B C" ]; then PASS=$((PASS + 1)); printf "PASS: %-36s  %s\n" "5. all learnt again" "$KNOWN"
+else FAIL=$((FAIL + 1)); printf "FAIL: %-36s  only %s\n" "5. all learnt again" "$KNOWN"; fi
 
 cap_end "$TD" "$T/e1" "$T/e2"; TD=
 echo "SUMMARY: PASS=$PASS FAIL=$FAIL"

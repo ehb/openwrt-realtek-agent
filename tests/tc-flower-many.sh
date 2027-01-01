@@ -187,7 +187,7 @@ again=$(taken | wc -l)
 probe 1 $all; want $all
 compare "F3. added again between the others" "$again of $have"
 if [ "$again" -lt "$have" ]; then
-	FAIL=$((FAIL + 1)); echo "FAIL: F3. the entries of deleted rules are free again: only $again of $have fit"
+	FAIL=$((FAIL + 1)); printf "FAIL: %-58s  %s\n" "F3. the entries of deleted rules are free again" "only $again of $have fit"
 fi
 
 # Address 1 has the rule with the last pref. Frames to it all the time, and none may get through.

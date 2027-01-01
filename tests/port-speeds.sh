@@ -88,8 +88,8 @@ verdict() {	# <name> <host that gets them> <frames sent of each> <what>=<number>
 		s="$s ${x%=*}:$g"
 		[ "$g" -eq "$want" ] || ok=0
 	done
-	if [ $ok = 1 ]; then PASS=$((PASS + 1)); printf "PASS: %-52s%s of %d\n" "$name" "$s" "$want"
-	else FAIL=$((FAIL + 1)); BAD=1; printf "FAIL: %-52s%s of %d\n" "$name" "$s" "$want"; fi
+	if [ $ok = 1 ]; then PASS=$((PASS + 1)); printf "PASS: %-54s  %s of %d\n" "$name" "${s# }" "$want"
+	else FAIL=$((FAIL + 1)); BAD=1; printf "FAIL: %-54s  %s of %d\n" "$name" "${s# }" "$want"; fi
 }
 errors() {
 	{ ethtool -S "$S1" | sed "s/^ */$S1 /"; ethtool -S "$S2" | sed "s/^ */$S2 /"

@@ -75,9 +75,9 @@ round() {	# <name> <seconds> <known|forgotten> [<port that then goes to a bridge
 	new; send 1 ff:ff:ff:ff:ff:ff "$A" 1; sleep 5; ask
 	[ "$N" -gt 0 ] && is=known
 	if [ "$is" = "$3" ]; then
-		PASS=$((PASS + 1)); echo "PASS: $1: $is after 5 s"
+		PASS=$((PASS + 1)); printf "PASS: %-52s  %s after 5 s\n" "$1" "$is"
 	else
-		FAIL=$((FAIL + 1)); echo "FAIL: $1: $is after 5 s, $N of 3 frames arrived"
+		FAIL=$((FAIL + 1)); printf "FAIL: %-52s  %s after 5 s, %d of 3 frames arrived\n" "$1" "$is" "$N"
 	fi
 }
 

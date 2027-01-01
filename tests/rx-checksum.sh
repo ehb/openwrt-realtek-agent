@@ -79,13 +79,13 @@ run() {	# <name> <packet> <counter of those taken> <counter of the wrong ones>
 	mausezahn "$P1" -q -c $N -d 1msec "$(packet "$2" 0)" >/dev/null 2>&1
 	for _ in $(seq 1 20); do [ $(($($3) - t + $($4) - w)) -ge $N ] && break; sleep 0.05; done
 	t=$(($($3) - t)); w=$(($($4) - w))
-	[ $t = $N ] && [ $w = 0 ] || { FAIL=$((FAIL + 1)); printf "FAIL: %-18s right checksum: %d of %d taken, %d called wrong\n" "$1" $t $N $w; return; }
+	[ $t = $N ] && [ $w = 0 ] || { FAIL=$((FAIL + 1)); printf "FAIL: %-18s  right checksum: %d of %d taken, %d called wrong\n" "$1" $t $N $w; return; }
 	t=$($3); w=$($4)
 	mausezahn "$P1" -q -c $N -d 1msec "$(packet "$2" 0x5555)" >/dev/null 2>&1
 	for _ in $(seq 1 20); do [ $(($($3) - t + $($4) - w)) -ge $N ] && break; sleep 0.05; done
 	t=$(($($3) - t)); w=$(($($4) - w))
 	if [ $t = 0 ] && [ $w = $N ]; then PASS=$((PASS + 1)); ok=PASS; else FAIL=$((FAIL + 1)); ok=FAIL; fi
-	printf "%s: %-18s wrong checksum: %d of %d taken, %d noticed\n" $ok "$1" $t $N $w
+	printf "%s: %-18s  wrong checksum: %d of %d taken, %d noticed\n" $ok "$1" $t $N $w
 }
 udp_t() { snmp Udp NoPorts; }; udp_w() { snmp Udp InCsumErrors; }
 tcp_t() { snmp Tcp OutRsts; }; tcp_w() { snmp Tcp InCsumErrors; }

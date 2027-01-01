@@ -58,9 +58,9 @@ run() {	# <name> [ping options]: sends N frames that nobody answers
 	ip netns exec txr ping "$@" -c $N -i 0.05 -W 1 -q 192.0.2.2 >/dev/null 2>&1
 	t=$(($(awk '{print int($1 * 10)}' /proc/uptime) - t)); n=$(($(sent) - s))
 	if [ "$n" -ge $N ]; then
-		PASS=$((PASS + 1)); printf "PASS: %-52s sent=%s/%s in %s.%s s\n" "$name" "$n" $N $((t / 10)) $((t % 10))
+		PASS=$((PASS + 1)); printf "PASS: %-52s  sent=%s/%s in %s.%s s\n" "$name" "$n" $N $((t / 10)) $((t % 10))
 	else
-		FAIL=$((FAIL + 1)); printf "FAIL: %-52s sent=%s/%s in %s.%s s\n" "$name" "$n" $N $((t / 10)) $((t % 10))
+		FAIL=$((FAIL + 1)); printf "FAIL: %-52s  sent=%s/%s in %s.%s s\n" "$name" "$n" $N $((t / 10)) $((t % 10))
 	fi
 }
 
@@ -82,9 +82,9 @@ ip netns exec txr ping -c 5 -i 0.05 -W 1 -q 192.0.2.2 >/dev/null 2>&1
 ip netns del txr; t=0
 while [ ! -d "/sys/class/net/$P1" ] && [ $t -lt 30 ]; do sleep 1; t=$((t + 1)); done
 if [ $t -le 3 ]; then
-	PASS=$((PASS + 1)); printf "PASS: %-52s after %s s\n" "3. the port comes back from a deleted namespace" $t
+	PASS=$((PASS + 1)); printf "PASS: %-52s  after %s s\n" "3. the port comes back from a deleted namespace" $t
 else
-	FAIL=$((FAIL + 1)); printf "FAIL: %-52s after %s s\n" "3. the port comes back from a deleted namespace" "$([ $t -ge 30 ] && echo "more than ")$t"
+	FAIL=$((FAIL + 1)); printf "FAIL: %-52s  after %s s\n" "3. the port comes back from a deleted namespace" "$([ $t -ge 30 ] && echo "more than ")$t"
 fi
 
 echo "SUMMARY: PASS=$PASS FAIL=$FAIL"

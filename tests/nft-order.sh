@@ -167,7 +167,7 @@ chain; random_rules 48
 compare "3. overlapping rules in small transactions"
 
 "$NFT" -a list chain netdev nfo c | awk '/ip daddr/ && ++n % 3 == 0 {print "delete rule netdev nfo c handle " $NF}' | "$NFT" -f - 2>"$T/err" ||
-	{ FAIL=$((FAIL + 1)); echo "FAIL: 4. rules not deleted: $(head -1 "$T/err" | cut -c1-90)"; }
+	{ FAIL=$((FAIL + 1)); printf "FAIL: %-52s  %s\n" "4. rules not deleted" "$(head -1 "$T/err" | cut -c1-90)"; }
 random_rules 24
 compare "4. some deleted, others added"
 

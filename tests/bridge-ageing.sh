@@ -83,9 +83,9 @@ result() {	# <name> <known or forgotten>
 	[ "$n" -gt 0 ] && is=known
 	if [ "$n" -gt 0 ] && [ "$c" -gt 0 ] && [ -z "${NOHW:-}" ]; then is="known to the CPU only"; fi
 	if [ "$is" = "$2" ]; then
-		PASS=$((PASS + 1)); echo "PASS: $1: $is"
+		PASS=$((PASS + 1)); printf "PASS: %-52s  %s\n" "$1" "$is"
 	else
-		FAIL=$((FAIL + 1)); echo "FAIL: $1: $is, $n of 3 frames arrived, $c sent by the CPU"
+		FAIL=$((FAIL + 1)); printf "FAIL: %-52s  %s, %d of 3 frames arrived, %d sent by the CPU\n" "$1" "$is" "$n" "$c"
 	fi
 }
 
