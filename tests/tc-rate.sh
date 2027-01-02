@@ -85,6 +85,8 @@ csum() {	# <header in hex>: the IPv4 header checksum
 H=45000404000000004011; IPS=c0000201c0000202	# 1028 bytes, UDP, 192.0.2.1 to 192.0.2.2
 BODY=0800$H$(csum "${H}0000$IPS")$IPS$(printf "%04x%04x%04x%04x" 7 9 1008 0)$(printf "%02000d" 0)
 IP4=$BODY; NOIP=88b5${BODY#0800}
+IPG=c0000201ef7f0d0d	# to 239.127.13.13, the group of $MC: a switch may drop a group address with a unicast IP address behind it
+GROUP=0800$H$(csum "${H}0000$IPG")$IPG$(printf "%04x%04x%04x%04x" 7 9 1008 0)$(printf "%02000d" 0)
 H15=450005dc000000004011	# 1500 bytes
 FULL=0800$H15$(csum "${H15}0000$IPS")$IPS$(printf "%04x%04x%04x%04x" 7 9 1480 0)$(printf "%02944d" 0)
 rx() { ip netns exec tcr_2 cat "/sys/class/net/$1/statistics/rx_packets"; }	# <tcr_a or tcr_b>
@@ -200,8 +202,8 @@ ALL=ff:ff:ff:ff:ff:ff
 if rule 1 flower dst_mac $ALL action police pkts_rate $PPS pkts_burst 32; then
 	load $ALL; b=$FPS; near "$b" $PPS && ok=1 || ok=0
 	load $M2; u=$FPS; [ "$u" -ge $((PPS * 2)) ] || ok=0
-	load $MC; [ "$FPS" -ge $((PPS * 2)) ] || ok=0
-	check "4. broadcast police in frames per second" $ok "$b broadcasts/s, unicast $u, multicast $FPS frames/s"
+	BODY=$GROUP; load $MC; BODY=$IP4; m=$FPS; [ "$m" -ge $((PPS * 2)) ] || ok=0
+	check "4. broadcast police in frames per second" $ok "$b broadcasts/s, unicast $u, multicast $m frames/s"
 	if rule 2 flower dst_mac $ALL action police pkts_rate $((PPS / 4)) pkts_burst 8; then
 		load $ALL; near "$FPS" $PPS && ok=1 || ok=0
 		check "4a. a second broadcast rule behind it does not act" $ok "$FPS broadcasts/s"
@@ -210,6 +212,7 @@ if rule 1 flower dst_mac $ALL action police pkts_rate $PPS pkts_burst 32; then
 	unrule 1
 	load $ALL; [ "$FPS" -ge $((PPS * 2)) ] && ok=1 || ok=0
 	check "4b. the broadcast rule deleted" $ok "$FPS broadcasts/s"
+	[ "$m" -ge $((PPS * 2)) ] || { BODY=$GROUP; load $MC; BODY=$IP4; echo "NOTE: 4. multicast without the rule: $FPS frames/s"; }
 	if rule 1 flower dst_mac $ALL action police pkts_rate 16777266 pkts_burst 32; then	# 50 more than 18 or 24 bits hold
 		load $ALL; [ "$FPS" -ge $((PPS * 2)) ] && ok=1 || ok=0
 		check "4c. broadcast police with 16777266 frames/s" $ok "$FPS broadcasts/s"
